@@ -57,6 +57,7 @@ class TrialOutputTest(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("trial", TRIAL)
         cls.trial = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.trial)
+        cls.cargo_runner = cls.trial.load_runner("cargo")
 
     def test_quiet_output_records_failed_test_name(self):
         output = """
@@ -76,7 +77,10 @@ failures:
 
 test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out
 """
-        result = self.trial.test_outcome(output, 101, "mutant.log")
+        with tempfile.TemporaryDirectory() as temp:
+            log = Path(temp) / "mutant.log"
+            log.write_text(output)
+            result = self.cargo_runner.parse(log, 101)
         self.assertEqual(result["status"], "tests-failed")
         self.assertEqual(result["failures"], ["checks::expects_42"])
 
@@ -100,7 +104,10 @@ failures:
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out
 error: doctest failed
 """
-        result = self.trial.test_outcome(output, 101, "mutant.log")
+        with tempfile.TemporaryDirectory() as temp:
+            log = Path(temp) / "mutant.log"
+            log.write_text(output)
+            result = self.cargo_runner.parse(log, 101)
         self.assertEqual(result["status"], "inconclusive")
 
     def test_success_with_expected_panic_is_reused_after_json_round_trip(self):
@@ -124,16 +131,16 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
             prior.mkdir()
             log = prior / "baseline.log"
             log.write_text(output)
-            result = self.trial.test_outcome(output, 0, log.name)
+            result = self.cargo_runner.parse(log, 0)
             result["log_sha256"] = self.trial.digest_file(log)
             conditions = {"command": ["cargo", "test"], "commit": "fixture"}
             (prior / "result.json").write_text(
                 json.dumps({"execution_conditions": conditions, "baseline": result})
             )
             destination = prior.parent / log.name
-            reused = self.trial.PreviousBatch(prior, conditions).copy_success(
-                None, destination
-            )
+            reused = self.trial.PreviousBatch(
+                prior, conditions, self.cargo_runner
+            ).copy_success(None, destination)
             self.assertIsNotNone(reused)
             self.assertEqual(reused["reused_from"], str(log))
             self.assertEqual(destination.read_bytes(), log.read_bytes())

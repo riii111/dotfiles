@@ -1,12 +1,15 @@
 # test-value-audit の保守メモ
 
-既存テストがどんな不具合を見逃すかは ytakano 氏の `rust-coverage-meaningful-tests` の手順で探す。
+Rust の既存テストがどんな不具合を見逃すかは ytakano 氏の `rust-coverage-meaningful-tests` の手順で探す。
+元版の英文は転載せず、[Rust ガイド](references/rust.md) から固定版を参照する。
 このスキルでは仮説の検証からテストの削除判断と結果の報告までを扱う。
-[参照している元版](https://github.com/ytakano/rust_skills/blob/9692ab77d916cb5aeb7f190651b76861c8a876f0/skills/rust-coverage-meaningful-tests/SKILL.md)
 
 仮説の検証にはミューテーションテストを使う。
 スクリプトは元のコードと不具合を入れたコードで同じテストを実行する。
 既存テストが不具合を見逃した場合はテストを追加し、不具合を入れたときだけ失敗することを確かめる。
+
+Bun 対応はこのリポジトリで追加した。
+Rust と Bun の共通手順は `SKILL.md` に置き、Bun 固有の実行手順と結果の判定方法は [Bun ガイド](references/bun.md) にまとめる。
 
 ## 元版との差分
 
@@ -34,4 +37,5 @@
 ## 参照先を更新するとき
 
 固定したコミットと更新先の差分を読み、元版の探索手順とこのスキルの追加手順が両立するかを確認する。
-確認後は `SKILL.md` とこのメモのリンクを同じコミットに揃える。
+確認後は `references/rust.md` のリンクと参照先のコミット番号を揃える。
+Bun の挙動を変えるときはテストの選択、JUnit の結果、失敗の判定について `references/bun.md` の説明を実装と照合する。

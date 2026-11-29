@@ -1,19 +1,24 @@
-"""Replay Rust mutations against selected tests in disposable checkouts."""
+"""Replay mutations against selected tests in disposable checkouts."""
 
 import argparse
 from contextlib import contextmanager, suppress
 from functools import cache
 import hashlib
+import importlib
 import json
 import os
 import platform
 from pathlib import Path
-import re
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
 
 
 def git(*args, cwd=None, env=None):
@@ -24,6 +29,41 @@ def git(*args, cwd=None, env=None):
 def checkout_environment():
     local_keys = set(git("rev-parse", "--local-env-vars").splitlines())
     return {k: v for k, v in os.environ.items() if k not in local_keys}
+
+
+def load_runner(name, bun_install=False):
+    module = importlib.import_module(f"{name}_runner")
+    if name == "bun":
+        return module.Runner(bun_install)
+    if name == "cargo":
+        return module
+    raise ValueError(f"unsupported runner: {name}")
+
+
+def runner_module(runner):
+    if hasattr(runner, "__file__"):
+        return runner
+    return sys.modules[type(runner).__module__]
+
+
+def run_process(tree, argv, stream, timeout, extra_env=None):
+    proc = subprocess.Popen(
+        argv,
+        cwd=tree,
+        stdout=stream,
+        stderr=subprocess.STDOUT,
+        env={**checkout_environment(), **(extra_env or {})},
+        start_new_session=True,
+    )
+    try:
+        return proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return None
+    finally:
+        if proc.returncode is None:
+            with suppress(ProcessLookupError):
+                os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait()
 
 
 def apply_patch(tree, patch):
@@ -38,96 +78,25 @@ def apply_patch(tree, patch):
     )
 
 
-def verify_manifest(tree, command):
-    # Cargo resolves this option in the checkout and stops parsing its flags at --.
-    args = iter(command[2:])
-    manifest = Path("Cargo.toml")
-    for arg in args:
-        if arg == "--":
-            break
-        if arg == "--manifest-path":
-            manifest = Path(next(args, ""))
-        elif arg.startswith("--manifest-path="):
-            manifest = Path(arg.partition("=")[2])
-        else:
+def stage_result(runner, tree, command_args, log, timeout):
+    result = runner.run(tree, command_args, log, timeout, run_process)
+    return attach_evidence(runner, log, result)
+
+
+def attach_evidence(runner, log, result):
+    evidence = runner.evidence(log)
+    for field, path in evidence.items():
+        path = Path(path)
+        if not path.is_file():
+            if result.get("status") == "passed":
+                return {
+                    **result,
+                    "status": "inconclusive",
+                    "error": f"missing test evidence: {path.name}",
+                }
             continue
-        if manifest.is_absolute():
-            raise ValueError("use a checkout-relative --manifest-path")
-    path = (tree / manifest).resolve()
-    if not path.is_relative_to(tree.resolve()) or not path.is_file():
-        raise ValueError(
-            f"manifest must be a file in the disposable checkout: {manifest}"
-        )
-
-
-def test_run(tree, command, log, timeout):
-    verify_manifest(tree, command)
-    with log.open("wb") as stream:
-        proc = subprocess.Popen(
-            command,
-            cwd=tree,
-            stdout=stream,
-            stderr=subprocess.STDOUT,
-            env={
-                **checkout_environment(),
-                "CARGO_TERM_COLOR": "never",
-                "RUST_BACKTRACE": "0",
-                "INSTA_UPDATE": "no",
-                "CARGO_BUILD_BUILD_DIR": str(tree.parent / "target"),
-            },
-            start_new_session=True,
-        )
-        try:
-            code = proc.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            return {"status": "timeout", "log": log.name}
-        finally:
-            if proc.returncode is None:
-                with suppress(ProcessLookupError):
-                    os.killpg(proc.pid, signal.SIGKILL)
-                proc.wait()
-
-    return test_outcome(log.read_text(errors="replace"), code, log.name)
-
-
-def test_outcome(output, code, log_name):
-    summaries = re.findall(
-        r"^test result: (?:ok|FAILED)\. (\d+) passed; (\d+) failed;", output, re.M
-    )
-    passed = sum(int(ok) for ok, _ in summaries)
-    failed = sum(int(bad) for _, bad in summaries)
-    failures = [
-        name if name else terse_name
-        for name, terse_name in re.findall(
-            r"^(?:test (.+?) \.\.\. |(.+?) --- )FAILED$", output, re.M
-        )
-    ]
-    panics = re.findall(
-        r"^thread '([^']+)'(?: \(\d+\))? panicked at ([^\n]+)", output, re.M
-    )
-    if code == 0 and passed and not failed:
-        status = "passed"
-    elif (
-        code
-        and failed
-        and failures
-        and not (
-            "error: doctest failed" in output
-            and "Couldn't compile the test." in output.splitlines()
-        )
-    ):
-        status = "tests-failed"
-    else:
-        status = "inconclusive"
-    return {
-        "status": status,
-        "exit": code,
-        "passed": passed,
-        "failed": failed,
-        "failures": failures,
-        "panic_sites": [list(site) for site in panics],
-        "log": log_name,
-    }
+        result[field] = digest_file(path)
+    return result
 
 
 @contextmanager
@@ -156,11 +125,11 @@ def checkout(repo, commit):
         yield tree
 
 
-def run_variant(repo, commit, command, patches, log, timeout):
+def run_variant(repo, commit, runner, command_args, patches, log, timeout):
     with checkout(repo, commit) as tree:
         for patch in patches:
             apply_patch(tree, patch)
-        return test_run(tree, command, log, timeout)
+        return stage_result(runner, tree, command_args, log, timeout)
 
 
 def digest_file(path):
@@ -171,49 +140,42 @@ def digest_file(path):
     return digest.hexdigest()
 
 
-def fingerprint(repo, commit, command, timeout, inputs):
+def fingerprint(repo, commit, runner_name, runner, command_args, timeout, inputs):
     temp = Path(tempfile.gettempdir()).resolve()
-    cargo_home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo"))
-    rustup_home = Path(os.environ.get("RUSTUP_HOME", Path.home() / ".rustup"))
-    config_dirs = [cargo_home, *(p / ".cargo" for p in (temp, *temp.parents))]
-    tracked = {
-        Path(__file__),
-        *(p.resolve() for p in inputs),
-    }
-    configs = [p / name for p in config_dirs for name in ("config", "config.toml")]
-    configs.append(rustup_home / "settings.toml")
-    tracked.update(p for p in configs if p.is_file())
-    tools = ["cargo", "rustc", "git"]
-    for variable in ("RUSTC", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER"):
-        if os.environ.get(variable):
-            tools.append(os.environ[variable])
+    module_path = Path(runner_module(runner).__file__).resolve()
+    tools, configs, versions_to_probe = runner.tool_inputs(temp)
+    tracked = {Path(__file__).resolve(), module_path}
+    tracked.update(p.resolve() for p in inputs)
+    tracked.update(Path(p).resolve() for p in configs if Path(p).is_file())
     for tool in tools:
         executable = shutil.which(tool)
         if executable:
-            tracked.add(Path(executable).absolute())
+            tracked.add(Path(executable).resolve())
 
     versions = {}
     with checkout(repo, commit) as tree:
-        for tool, flag in (("cargo", "-Vv"), ("rustc", "-vV")):
-            if shutil.which(tool):
-                try:
-                    probe = subprocess.run(
-                        [tool, flag],
-                        cwd=tree,
-                        env=checkout_environment(),
-                        capture_output=True,
-                        timeout=min(timeout, 10),
-                    )
-                except (OSError, subprocess.TimeoutExpired):
-                    return None
-                if probe.returncode:
-                    return None
-                versions[tool] = hashlib.sha256(probe.stdout).hexdigest()
+        for tool, flag in versions_to_probe:
+            try:
+                probe = subprocess.run(
+                    [tool, flag],
+                    cwd=tree,
+                    env=checkout_environment(),
+                    capture_output=True,
+                    timeout=min(timeout, 10),
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                return None
+            if probe.returncode:
+                return None
+            versions[tool] = hashlib.sha256(probe.stdout).hexdigest()
 
+    setup = getattr(runner, "setup", None)
     return {
+        "runner": runner_name,
+        "setup": setup,
         "repo": repo,
         "commit": commit,
-        "command": command,
+        "command": command_args,
         "timeout_seconds": timeout,
         "host": list(platform.uname()[:5]),
         "temp_root": str(temp),
@@ -234,12 +196,15 @@ def read_report(path):
 
 
 class PreviousBatch:
-    def __init__(self, directory, context):
+    def __init__(self, directory, context, runner):
         self.logs = {}
+        self.runner = runner
         if directory is None:
             return
         report = read_report(directory / "result.json")
-        if report.get("execution_conditions") != context:
+        if report.get("execution_conditions") != context or report.get(
+            "runner"
+        ) != context.get("runner"):
             return
         self.logs[None] = (directory / "baseline.log", report.get("baseline"))
         for p in (directory / "cases").glob("*/result.json"):
@@ -252,6 +217,7 @@ class PreviousBatch:
                 isinstance(mutation, str)
                 and case.get("commit") == context["commit"]
                 and case.get("command") == context["command"]
+                and case.get("runner") == context["runner"]
             ):
                 self.logs[mutation] = (
                     p.parent / "existing-mutant.log",
@@ -271,34 +237,50 @@ class PreviousBatch:
             or record["failed"] != 0
         ):
             return None
+        source_evidence = self.runner.evidence(source)
+        destination_evidence = self.runner.evidence(destination)
+        if source_evidence.keys() != destination_evidence.keys():
+            return None
         try:
-            data = source.read_bytes()
-        except OSError:
+            for field, source_path in source_evidence.items():
+                source_path = Path(source_path)
+                destination_path = Path(destination_evidence[field])
+                if not source_path.is_file() or not isinstance(record.get(field), str):
+                    raise ValueError("missing prior test evidence")
+                destination_path.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(source_path, destination_path)
+            for field, destination_path in destination_evidence.items():
+                destination_path = Path(destination_path)
+                if digest_file(destination_path) != record[field]:
+                    raise ValueError("copied test evidence digest mismatch")
+            verified = self.runner.parse(destination, 0)
+        except (OSError, ValueError, SyntaxError):
+            for path in destination_evidence.values():
+                with suppress(OSError):
+                    Path(path).unlink()
             return None
-        if hashlib.sha256(data).hexdigest() != record.get("log_sha256"):
-            return None
-        verified = test_outcome(data.decode(errors="replace"), 0, destination.name)
-        if verified["status"] != "passed" or any(
-            record.get(k) != v for k, v in verified.items()
+        if verified.get("status") != "passed" or any(
+            record.get(key) != value for key, value in verified.items()
         ):
+            for path in destination_evidence.values():
+                with suppress(OSError):
+                    Path(path).unlink()
             return None
-        destination.write_bytes(data)
         return {
             **verified,
-            "log_sha256": record["log_sha256"],
+            **{field: record[field] for field in destination_evidence},
             "reused_from": str(source),
         }
 
 
-def broad_run(repo, commit, command, patches, log, timeout, previous, mutation):
+def broad_run(
+    repo, commit, runner, command_args, patches, log, timeout, previous, mutation
+):
     if previous is not None:
         success = previous.copy_success(mutation, log)
         if success is not None:
             return success
-    result = run_variant(repo, commit, command, patches, log, timeout)
-    if result["status"] == "passed":
-        result["log_sha256"] = digest_file(log)
-    return result
+    return run_variant(repo, commit, runner, command_args, patches, log, timeout)
 
 
 def write_result(out, report):
@@ -307,14 +289,12 @@ def write_result(out, report):
     print(path)
 
 
-def cargo_command(flags):
-    return ["cargo", "test", "--no-fail-fast", "--target-dir", "../target", *flags]
-
-
 def run_case(
     repo,
     commit,
-    command,
+    runner_name,
+    runner,
+    command_args,
     mutation,
     tests,
     out,
@@ -324,9 +304,14 @@ def run_case(
     previous=None,
 ):
     out.mkdir(parents=True, exist_ok=False)
-    report = {"commit": commit, "command": command, "patches": {}}
+    report = {
+        "runner": runner_name,
+        "commit": commit,
+        "command": command_args,
+        "patches": {},
+    }
     try:
-        focused_command = command
+        focused_command = command_args
         if focused_args is not None:
             if tests is None:
                 raise ValueError("focused arguments require a test patch")
@@ -339,7 +324,7 @@ def run_case(
                 raise ValueError(
                     f"{focused_args}: expected a nonempty JSON array of arguments"
                 )
-            focused_command = cargo_command(flags)
+            focused_command = runner.command(flags)
             report["focused_command"] = focused_command
 
         for name, source in [("mutation", mutation), ("tests", tests)]:
@@ -350,7 +335,7 @@ def run_case(
 
         mutant = out / "mutation.diff"
         test_patches = [out / "tests.diff"] if tests is not None else []
-        stages = [("existing-mutant", command, [mutant])] if batch else []
+        stages = [("existing-mutant", command_args, [mutant])] if batch else []
         if not batch or test_patches:
             stages.extend(
                 [
@@ -365,6 +350,7 @@ def run_case(
                 result = broad_run(
                     repo,
                     commit,
+                    runner,
                     stage_command,
                     patches,
                     log,
@@ -373,7 +359,9 @@ def run_case(
                     report["patches"]["mutation"],
                 )
             else:
-                result = run_variant(repo, commit, stage_command, patches, log, timeout)
+                result = run_variant(
+                    repo, commit, runner, stage_command, patches, log, timeout
+                )
             report[name] = result
             if result["status"] == "passed":
                 continue
@@ -387,19 +375,43 @@ def run_case(
         write_result(out, report)
 
 
-def run_batch(repo, commit, command, cases, out, timeout, reuse_from=None, inputs=()):
+def run_batch(
+    repo,
+    commit,
+    runner_name,
+    runner,
+    command_args,
+    cases,
+    out,
+    timeout,
+    reuse_from=None,
+    inputs=(),
+):
     out.mkdir(parents=True, exist_ok=False)
     report = {
+        "runner": runner_name,
         "commit": commit,
-        "command": command,
+        "command": command_args,
         "cases": dict.fromkeys(case.name for case in cases),
     }
     try:
-        context = fingerprint(repo, commit, command, timeout, inputs)
+        context = fingerprint(
+            repo, commit, runner_name, runner, command_args, timeout, inputs
+        )
         report["execution_conditions"] = context
-        previous = PreviousBatch(reuse_from if context is not None else None, context)
+        previous = PreviousBatch(
+            reuse_from if context is not None else None, context, runner
+        )
         baseline = broad_run(
-            repo, commit, command, [], out / "baseline.log", timeout, previous, None
+            repo,
+            commit,
+            runner,
+            command_args,
+            [],
+            out / "baseline.log",
+            timeout,
+            previous,
+            None,
         )
         report["baseline"] = baseline
         if baseline["status"] != "passed":
@@ -411,7 +423,9 @@ def run_batch(repo, commit, command, cases, out, timeout, reuse_from=None, input
             code, case_report = run_case(
                 repo,
                 commit,
-                command,
+                runner_name,
+                runner,
+                command_args,
                 case / "production.diff",
                 tests if tests.exists() or tests.is_symlink() else None,
                 dest,
@@ -468,16 +482,29 @@ def main():
         "--focused-args",
         type=Path,
         metavar="FILE",
-        help="JSON array of cargo test arguments used with --tests",
+        help="JSON array of runner arguments used with --tests",
+    )
+    parser.add_argument(
+        "--runner",
+        choices=("cargo", "bun"),
+        default="cargo",
+        help="test runner (default: cargo)",
+    )
+    parser.add_argument(
+        "--bun-install",
+        action="store_true",
+        help="run Bun dependency installation in each disposable checkout",
     )
     parser.add_argument(
         "--out", type=Path, required=True, help="new evidence directory"
     )
     parser.add_argument("--timeout", type=int, default=600, help="seconds per test run")
-    parser.add_argument("cargo_args", nargs=argparse.REMAINDER)
+    parser.add_argument("runner_args", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     if args.timeout <= 0:
         parser.error("--timeout must be positive")
+    if args.bun_install and args.runner != "bun":
+        parser.error("--bun-install requires --runner bun")
     if args.focused_args is not None and (args.batch or args.tests is None):
         parser.error("--focused-args requires --mutation and --tests")
     if not args.batch and (args.reuse_from or args.input):
@@ -495,13 +522,19 @@ def main():
         parser.error("--out must be a new directory")
     repo = git("rev-parse", "--show-toplevel")
     commit = git("rev-parse", "--verify", "--end-of-options", args.ref + "^{commit}")
-    flags = args.cargo_args
-    command = cargo_command(flags[1:] if flags[:1] == ["--"] else flags)
+    flags = args.runner_args
+    runner = load_runner(args.runner, args.bun_install)
+    try:
+        command_args = runner.command(flags[1:] if flags[:1] == ["--"] else flags)
+    except ValueError as error:
+        parser.error(str(error))
     if args.batch:
         return run_batch(
             repo,
             commit,
-            command,
+            args.runner,
+            runner,
+            command_args,
             [p.resolve() for p in args.batch],
             out,
             args.timeout,
@@ -511,7 +544,9 @@ def main():
     code, _ = run_case(
         repo,
         commit,
-        command,
+        args.runner,
+        runner,
+        command_args,
         args.mutation,
         args.tests,
         out,
