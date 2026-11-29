@@ -62,8 +62,9 @@ Scheduled Taskの作業ディレクトリは`~/agent-desk/`とし、gitでは管
 全実行で同じlockを使う。
 作れなければ待たずに、次に従う。
 
-- `started_at`から`limits.run_minutes`の2倍を過ぎている：lockを作り直す。
-  その回は起動・送信をせず、前回の実行が残っていたことを記録する。
+- `started_at`から`limits.run_minutes`の2倍を過ぎている、または時刻を読めない：自動でlockを削除・再取得しない。
+  時刻だけでは親やdispatchの停止が分からないため、作業中の記録を書き換えず、起動・送信せず終了する。
+  復旧時は前の保持者が停止したことをAppで確認し、結果不明の操作を照合してから、残ったlockを除く。
 - まだ過ぎていない：何も書かずに終了する。
   返事への対応では、少し後に再度返事するようスレッドで伝える。
   予定作成の実行は[Scheduled Taskの扱い](references/schedule.md#scheduled-taskの扱い)に従う。
