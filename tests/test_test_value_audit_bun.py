@@ -266,6 +266,27 @@ class BunTrialCliTest(unittest.TestCase):
                 )
                 self.assertEqual(list(output.glob("*.xml")), [])
 
+    def test_coverage_output_does_not_overwrite_external_file(self):
+        coverage_dir = self.temp / "coverage"
+        coverage_dir.mkdir()
+        lcov = coverage_dir / "lcov.info"
+        original = b"existing coverage\n"
+        lcov.write_bytes(original)
+        (self.repo / "bunfig.toml").write_text(
+            '[test]\ncoverage = true\ncoverageReporter = ["lcov"]\n'
+            f"coverageDir = {json.dumps(str(coverage_dir))}\n"
+        )
+        self.git("add", "bunfig.toml")
+        self.git("commit", "-qm", "configure coverage output outside checkout")
+
+        self.run_trial(
+            "external-coverage",
+            "--mutation",
+            str(self.case / "production.diff"),
+            expected=2,
+        )
+        self.assertEqual(lcov.read_bytes(), original)
+
     def test_ignored_explicit_file_makes_trial_inconclusive(self):
         (self.repo / "ignored.test.ts").write_text(
             'import { test } from "bun:test";\ntest("ignored", () => {});\n'

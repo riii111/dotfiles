@@ -64,6 +64,39 @@ def _config_error(tree, paths):
                 f"Bun JUnit output configured in {config_path.relative_to(root)} is unsupported; "
                 "remove the reporter setting to protect files outside the checkout."
             )
+        coverage = test.get("coverage", False)
+        if not isinstance(coverage, bool):
+            return (
+                f"Unsupported Bun coverage setting in {config_path.relative_to(root)}."
+            )
+        if coverage:
+            reporters = test.get("coverageReporter", ["text"])
+            if isinstance(reporters, str):
+                reporters = [reporters]
+            if not isinstance(reporters, list) or any(
+                not isinstance(reporter, str) for reporter in reporters
+            ):
+                return f"Unsupported Bun coverage reporter in {config_path.relative_to(root)}."
+            unknown = sorted(set(reporters) - {"text", "lcov"})
+            if unknown:
+                return (
+                    f"Unsupported Bun coverage reporter in {config_path.relative_to(root)}: "
+                    + ", ".join(unknown)
+                    + "."
+                )
+            if "lcov" in reporters:
+                coverage_dir = test.get("coverageDir", "coverage")
+                if not isinstance(coverage_dir, str) or not coverage_dir:
+                    return f"Unsupported Bun coverage directory in {config_path.relative_to(root)}."
+                coverage_path = Path(coverage_dir).expanduser()
+                if not coverage_path.is_absolute():
+                    coverage_path = root / coverage_path
+                lcov_file = (coverage_path / "lcov.info").resolve()
+                if not lcov_file.is_relative_to(root):
+                    return (
+                        f"Bun LCOV output in {config_path.relative_to(root)} "
+                        "would leave the disposable checkout."
+                    )
     return None
 
 
@@ -215,6 +248,16 @@ def _executed_files(root):
     )
 
 
+def _resolved_files(tree, paths):
+    root = Path(tree).resolve()
+    return sorted(
+        {
+            _normalize_file((root / path).resolve().relative_to(root).as_posix())
+            for path in paths
+        }
+    )
+
+
 def _failure_name(case):
     parts = [case.attrib.get("file", "")]
     class_name = case.attrib.get("classname", "")
@@ -359,6 +402,7 @@ class Runner:
         flags = command[3:]
         _check_paths(tree, flags)
         paths, _ = _parse_flags(flags)
+        expected_files = _resolved_files(tree, paths)
         config_error = _config_error(tree, paths)
         if config_error:
             log.write_text(config_error + "\n")
@@ -414,7 +458,6 @@ class Runner:
             raw_report.unlink()
         result = parse(log, code)
         if "executed_files" in result:
-            expected_files = sorted({_normalize_file(path) for path in paths})
             executed_files = result["executed_files"]
             missing = sorted(set(expected_files) - set(executed_files))
             extra = sorted(set(executed_files) - set(expected_files))
@@ -429,7 +472,7 @@ class Runner:
         elif code is not None:
             result["error"] = (
                 "Bun JUnit did not identify requested test files: "
-                + ", ".join(sorted({_normalize_file(path) for path in paths}))
+                + ", ".join(expected_files)
             )
         return result
 

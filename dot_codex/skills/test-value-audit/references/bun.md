@@ -32,6 +32,8 @@ The runner writes each stage's JUnit report to `<stage>.xml` and checks the coun
 A project `bunfig.toml` setting `[test.reporter].junit` can override the CLI report path.
 When that setting is present, the runner stops before starting Bun and reports the stage as inconclusive to keep the report inside the evidence directory.
 
+Text-only coverage is allowed, but with `[test].coverage = true` the runner resolves file reporters such as `coverageReporter = ["lcov"]` to `coverageDir/lcov.info` (default `coverage/lcov.info`) and rejects output paths outside the checkout or unknown reporter formats whose paths cannot be verified.
+
 A named JUnit `AssertionError` with matching counts is a candidate test failure, including an assertion thrown from `beforeEach` or `afterEach` and reported under the test body's name. Check the log location and assertion against the expected mutation; only the intended assertion counts as evidence. An unrelated assertion, including one from a hook, does not establish a miss.
 
 The failure can be the only completed test, with zero passes and one failure. Load or setup errors, timeouts, crashes, unnamed failures, non-assertion failures and incomplete JUnit reports are inconclusive.
