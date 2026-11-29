@@ -16,6 +16,7 @@ description: |
    T3 Codeでは`t3_project_list`を使う。
 2. [起動依頼JSON](references/request.md)を保存する。
 3. `harnexus-crew launch --request <JSONの絶対パス>`をサンドボックス外で一度実行する。
+   - 目的単位の委任では、[定時dispatchの対象外](../task-orchestration/references/goal-delegation.md#定時dispatchの対象外だと確かめる)と確かめた項目だけ起動する。
    - ローカルCrewで[目的単位の委任](../task-orchestration/references/goal-delegation.md)を新規に始めるときだけ、`launch --help`と`outcome --help`で対応を確認し、launchに`--record-parent`を加える。
    - 対応を確認できなければ目的単位の経路としては起動しない。
      既存workerへ後付けせず、結果不明時も通常launchへ切り替えない。
