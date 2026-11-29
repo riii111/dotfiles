@@ -22,9 +22,10 @@ description: |
 
 ## 追加の手順
 
-- 上の別入力が存在し、インストールした版が対応している場合のみ `agents-retro agent-rework --input <agent-rework.jsonl> --days <日数>` を実行する。
+- 上の別入力が存在し、`agents-retro agent-rework --help`で対応を確認できた場合のみ `agents-retro agent-rework --input <agent-rework.jsonl> --days <日数>` を実行する。
   項目は `case_id`、`incident_id`、`at`（UTC）、`cause`、`action`、`status`（`resolved` / `unresolved`）、`evidence`。
-  未提供の場合は未集計とし、0件と扱わない。
+  未提供・未対応・入力エラーは未集計とし、0件と扱わない。
+  通常のownerの振り返りは続ける。
 - 同じ案件・事件を複数の介入として数えない。
   agent内での解決・未解決、人の介入、後戻りや不具合を区別し、介入が減ったことだけで品質も改善したと判断しない。
 

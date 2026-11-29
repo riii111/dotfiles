@@ -1,7 +1,8 @@
 # 既存workerへの続行
 
 人の判断を待たずに続行できるworkerを対象とし、OKは不要とする。
-送信予定・理由の判定前と送信直前に `orchestration_ref` の有無を確認する。
+送信予定・理由の判定前と送信直前に、共有lockを保持してitemを読み、`orchestration_ref` の有無を確認する。
+送信履歴の永続化と送信が終わるまで同じlockを解放しない。
 [親管理の項目](item.md#親管理の項目)には、`stopped`・`resume`など理由を問わずdispatchから送らない。
 [PRのある項目](item.md#prのある項目)には送らない。
 
