@@ -42,6 +42,8 @@ description: |
 
 合意・制約・依存成果・担当境界は文書へ記録し、worktreeへ入らない資料や規約もdocumentRefsで渡す。
 先頭はタスク管理元とする。
+[目的単位の委任](../task-orchestration/references/goal-delegation.md)が明示された案件は、許可記録と更新可能な計画、親・返却先を別の参照として渡す。
+起動結果が不明な場合の手順は変更しない。
 harnexus-crewが[起動依頼](references/worker.md)とtask-workerの実在するリンクから定型文を作り、そのまま送る。
 未導入なら停止して不足を報告する。
 

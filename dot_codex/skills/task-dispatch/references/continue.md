@@ -1,6 +1,8 @@
 # 既存workerへの続行
 
 人の判断を待たずに続行できるworkerを対象とし、OKは不要とする。
+送信予定・理由の判定前と送信直前に `orchestration_ref` の有無を確認する。
+[親管理の項目](item.md#親管理の項目)には、`stopped`・`resume`など理由を問わずdispatchから送らない。
 [PRのある項目](item.md#prのある項目)には送らない。
 
 | 理由    | 条件                                                                                                          | ref                                                                           |
