@@ -2,9 +2,69 @@
 
 import os
 from pathlib import Path, PureWindowsPath
+import posixpath
 import re
 import shutil
+import tomllib
 import xml.etree.ElementTree as ET
+
+
+def _without_sgr(output):
+    return re.sub(r"\x1b\[[0-9;:]*m", "", output)
+
+
+def _normalize_file(value):
+    value = value.replace("\\", "/")
+    while value.startswith("./"):
+        value = value[2:]
+    return posixpath.normpath(value)
+
+
+def _config_error(tree, paths):
+    root = Path(tree).resolve()
+    directories = {root}
+    for value in paths:
+        directory = (root / value).resolve().parent
+        while directory.is_relative_to(root):
+            directories.add(directory)
+            if directory == root:
+                break
+            directory = directory.parent
+
+    for directory in sorted(directories, key=str):
+        config_path = directory / "bunfig.toml"
+        if not config_path.is_file():
+            continue
+        if not config_path.resolve().is_relative_to(root):
+            return "Bun test configuration must stay inside the disposable checkout."
+        try:
+            with config_path.open("rb") as stream:
+                config = tomllib.load(stream)
+        except (OSError, tomllib.TOMLDecodeError):
+            return f"Cannot inspect Bun test configuration: {config_path.relative_to(root)}."
+        test = config.get("test", {})
+        if not isinstance(test, dict):
+            return (
+                f"Unsupported Bun test configuration: {config_path.relative_to(root)}."
+            )
+        configured_root = test.get("root")
+        if configured_root:
+            if not isinstance(configured_root, str):
+                return f"Unsupported Bun test root in {config_path.relative_to(root)}."
+            test_root = Path(configured_root).expanduser()
+            if not test_root.is_absolute():
+                test_root = root / test_root
+            if not test_root.resolve().is_relative_to(root):
+                return f"Bun test root in {config_path.relative_to(root)} leaves the disposable checkout."
+        reporter = test.get("reporter", {})
+        if not isinstance(reporter, dict):
+            return f"Unsupported Bun reporter configuration: {config_path.relative_to(root)}."
+        if reporter.get("junit"):
+            return (
+                f"Bun JUnit output configured in {config_path.relative_to(root)} is unsupported; "
+                "remove the reporter setting to protect files outside the checkout."
+            )
+    return None
 
 
 def _bun_executable():
@@ -88,6 +148,7 @@ def _int_attribute(node, name):
 
 
 def _summary(output):
+    output = _without_sgr(output)
     run_lines = [
         (index, match)
         for index, line in enumerate(output.splitlines())
@@ -111,7 +172,7 @@ def _summary(output):
         if not stripped:
             break
         match = re.fullmatch(
-            r"(\d+)\s+(pass|passes|skip|skips|todo|todos|fail|fails|error|errors)",
+            r"(\d+)\s+(pass|passes|skip|skips|todo|todos|fail|fails|error|errors|filtered out)",
             stripped,
         )
         if match:
@@ -126,6 +187,7 @@ def _summary(output):
                 "fails": "fail",
                 "error": "error",
                 "errors": "error",
+                "filtered out": "filtered_out",
             }[match.group(2)]
             if label in counts:
                 raise ValueError("Bun test summary has duplicate counters")
@@ -138,8 +200,19 @@ def _summary(output):
         "passed": counts["pass"],
         "failed": counts["fail"],
         "skipped": counts.get("skip", 0) + counts.get("todo", 0),
+        "filtered_out": counts.get("filtered_out", 0),
         "errors": counts.get("error", 0),
     }
+
+
+def _executed_files(root):
+    return sorted(
+        {
+            _normalize_file(path)
+            for suite in root.iter("testsuite")
+            if (path := suite.attrib.get("file"))
+        }
+    )
 
 
 def _failure_name(case):
@@ -157,6 +230,7 @@ def parse(log, code):
     log = Path(log)
     junit = log.with_suffix(".xml")
     output = log.read_text(errors="replace") if log.is_file() else ""
+    normalized_output = _without_sgr(output)
     result = {
         "status": "inconclusive",
         "exit": code,
@@ -183,10 +257,13 @@ def parse(log, code):
             "failures": _int_attribute(root, "failures"),
             "skipped": _int_attribute(root, "skipped"),
         }
-        summary = _summary(output)
         cases = list(root.iter("testcase"))
+        executed_files = _executed_files(root)
+        summary = _summary(output)
     except (ET.ParseError, OSError, ValueError):
         return result
+
+    result["executed_files"] = executed_files
 
     failed_cases = [
         case
@@ -199,6 +276,7 @@ def parse(log, code):
         passed=summary["passed"],
         failed=summary["failed"],
         skipped=summary["skipped"],
+        filtered_out=summary["filtered_out"],
         failures=[_failure_name(case) for case in failed_cases],
     )
 
@@ -206,15 +284,18 @@ def parse(log, code):
         expected["tests"] != len(cases)
         or expected["failures"] != len(failed_cases)
         or expected["skipped"] != len(skipped_cases)
-        or summary["tests"] != len(cases)
+        or summary["tests"]
+        != summary["passed"] + summary["failed"] + summary["skipped"]
+        or summary["tests"] + summary["filtered_out"] != len(cases)
         or summary["passed"] != passed_cases
         or summary["failed"] != len(failed_cases)
-        or summary["skipped"] != len(skipped_cases)
+        or summary["skipped"] + summary["filtered_out"] != len(skipped_cases)
         or passed_cases < 0
         or summary["errors"]
-        or "# Unhandled error between tests" in output
+        or "# Unhandled error between tests" in normalized_output
         or not cases
         or summary["files"] == 0
+        or summary["files"] != len(executed_files)
     ):
         return result
 
@@ -275,7 +356,22 @@ class Runner:
         setup_log = log.with_name(f"{log.stem}.setup.log")
         for path in (log, junit, raw_report, setup_log, setup_log.with_suffix(".xml")):
             path.unlink(missing_ok=True)
-        _check_paths(tree, command[3:])
+        flags = command[3:]
+        _check_paths(tree, flags)
+        paths, _ = _parse_flags(flags)
+        config_error = _config_error(tree, paths)
+        if config_error:
+            log.write_text(config_error + "\n")
+            return {
+                "status": "inconclusive",
+                "exit": None,
+                "passed": 0,
+                "failed": 0,
+                "skipped": 0,
+                "failures": [],
+                "log": log.name,
+                "error": config_error,
+            }
 
         if self.setup is not None:
             root = Path(tree).resolve()
@@ -305,7 +401,6 @@ class Runner:
                 result = parse(setup_log, setup_code)
                 result["setup_log"] = setup_log.name
                 return result
-
         argv = [
             *command,
             "--reporter=junit",
@@ -318,8 +413,24 @@ class Runner:
             shutil.copyfile(raw_report, junit)
             raw_report.unlink()
         result = parse(log, code)
-        if self.setup is not None:
-            result["setup_log"] = setup_log.name
+        if "executed_files" in result:
+            expected_files = sorted({_normalize_file(path) for path in paths})
+            executed_files = result["executed_files"]
+            missing = sorted(set(expected_files) - set(executed_files))
+            extra = sorted(set(executed_files) - set(expected_files))
+            if missing or extra:
+                details = []
+                if missing:
+                    details.append("not reported by Bun JUnit: " + ", ".join(missing))
+                if extra:
+                    details.append("unexpected Bun JUnit source: " + ", ".join(extra))
+                result["error"] = "; ".join(details)
+                result["status"] = "inconclusive"
+        elif code is not None:
+            result["error"] = (
+                "Bun JUnit did not identify requested test files: "
+                + ", ".join(sorted({_normalize_file(path) for path in paths}))
+            )
         return result
 
     def evidence(self, log):

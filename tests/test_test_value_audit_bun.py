@@ -202,6 +202,9 @@ class BunTrialCliTest(unittest.TestCase):
         return output
 
     def test_only_matching_successes_are_reused_and_focused_tests_run_again(self):
+        self.env.pop("NO_COLOR", None)
+        self.env["FORCE_COLOR"] = "1"
+
         def stages(path):
             batch = json.loads((path / "result.json").read_text())
             case = json.loads((path / "cases/case/result.json").read_text())
@@ -263,11 +266,46 @@ class BunTrialCliTest(unittest.TestCase):
                 )
                 self.assertEqual(list(output.glob("*.xml")), [])
 
-    def test_nonmatching_filter_does_not_pass(self):
+    def test_ignored_explicit_file_makes_trial_inconclusive(self):
+        (self.repo / "ignored.test.ts").write_text(
+            'import { test } from "bun:test";\ntest("ignored", () => {});\n'
+        )
+        (self.repo / "bunfig.toml").write_text(
+            '[test]\npathIgnorePatterns = ["**/ignored.test.ts"]\n'
+        )
+        self.git("add", "ignored.test.ts", "bunfig.toml")
+        self.git("commit", "-qm", "ignore one selected test file")
+
         output = self.run_trial(
-            "unmatched",
+            "ignored-file",
             "--mutation",
             str(self.case / "production.diff"),
+            flags=("./existing.test.ts", "./ignored.test.ts"),
+            expected=2,
+        )
+        result = json.loads((output / "result.json").read_text())["baseline"]
+        self.assertEqual(result["status"], "inconclusive")
+
+    def test_name_filter_counts_only_tests_that_run(self):
+        (self.repo / "existing.test.ts").write_text(
+            'import { test } from "bun:test";\n'
+            'test("selected", () => {});\n'
+            'test("filtered", () => {});\n'
+        )
+        self.git("add", "existing.test.ts")
+        self.git("commit", "-qm", "define two selectable tests")
+
+        mutation = ("--mutation", str(self.case / "production.diff"))
+        output = self.run_trial(
+            "selected", *mutation, flags=("./existing.test.ts", "-t", "^selected$")
+        )
+        result = json.loads((output / "result.json").read_text())["baseline"]
+        self.assertEqual(result["status"], "passed")
+        self.assertEqual(result["passed"], 1)
+
+        output = self.run_trial(
+            "unmatched",
+            *mutation,
             flags=("./existing.test.ts", "-t", "^does-not-match$"),
             expected=2,
         )
