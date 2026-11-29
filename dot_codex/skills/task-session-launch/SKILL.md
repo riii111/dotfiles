@@ -16,9 +16,12 @@ description: |
    T3 Codeでは`t3_project_list`を使う。
 2. [起動依頼JSON](references/request.md)を保存する。
 3. `harnexus-crew launch --request <JSONの絶対パス>`をサンドボックス外で一度実行する。
-   Codexは`sandbox_permissions: require_escalated`を付ける。
-   Claudeはそのまま実行する（サンドボックス対象外）。
-   パイプ・リダイレクト・`cd`などを付けず単独で実行する（付けると対象外にならない）。
+   - ローカルCrewで[目的単位の委任](../task-orchestration/references/goal-delegation.md)を新規に始めるときだけ、`launch --help`と`outcome --help`で対応を確認し、launchに`--record-parent`を加える。
+   - 対応を確認できなければ目的単位の経路としては起動しない。
+     既存workerへ後付けせず、結果不明時も通常launchへ切り替えない。
+     Codexは`sandbox_permissions: require_escalated`を付ける。
+     Claudeはそのまま実行する（サンドボックス対象外）。
+     パイプ・リダイレクト・`cd`などを付けず単独で実行する（付けると対象外にならない）。
    - モデルと思考量は`harnexus-crew`の既定に任せる。
      ユーザーが別モデルを指定した場合だけ`--model`・`--thinking`を渡す。
      T3 Codeでは`--thinking`を渡さず、思考量の指定はworkerの作成後にT3 Codeで設定するようユーザーに伝える。
