@@ -13,6 +13,9 @@ Codex Cloudで起動されたworkerは、先に末尾の「Codex Cloud」を読�
 参照文書の先頭をタスク管理元とし、対象タスク・合意・依存成果・関連規約を確認する。
 再開時は必要な文書を読み直す。
 起動依頼の「進めてよい範囲」を到達点とする。
+通常は親への通知や完了記録を扱わない。
+[目的単位の委任](../task-orchestration/references/goal-delegation.md)を明示された案件では、調査のみの場合も、指定の返却先へ証拠を返す。
+結果と許可を取り違えず、次の指示は担当親から受ける。
 参照文書に[調査の進め方](references/research.md)がある場合は、それに従い、以降の実装・レビュー・PRの手順は使わない。
 ただし、続行の指示が調査の進め方を使わず到達点を変えると伝えた場合は、その到達点で以降の手順に従う。
 割り当てられたGit worktreeでConventionalな英語branchを作り、実装する。
@@ -22,7 +25,6 @@ Codex Cloudで起動されたworkerは、先に末尾の「Codex Cloud」を読�
 `implementation`（実装・検証まで）の場合は検証結果とcommitを報告して完了する。
 `draft_pr`（Draft PR・CI成功まで）と`merge`（マージまで）の場合は[task-review-cycle](../task-review-cycle/SKILL.md)を読み、独立レビューを受ける。
 参照資料の相対パスは、そのSKILL.mdのディレクトリを基準に解決する。
-親への通知や完了記録は扱わない。
 
 ## 修正と完了
 

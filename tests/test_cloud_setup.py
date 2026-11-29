@@ -92,6 +92,7 @@ class CloudSetupTest(unittest.TestCase):
             "ai-code-review",
             "adr-review",
             "task-review-cycle",
+            "task-shaping",
             "task-worker",
         ):
             with self.subTest(name=name):
@@ -102,7 +103,24 @@ class CloudSetupTest(unittest.TestCase):
         self.assertTrue(
             (skills / "task-review-cycle/references/reply-Cloud.md").exists()
         )
-        for name in ("pr-review", "task-orchestration", "task-worker", "pr-watch-link"):
+        for relpath in (
+            "references/experiments.md",
+            "references/examples.md",
+            "LICENSE.pstack",
+            "UPSTREAM.md",
+        ):
+            with self.subTest(shaping_reference=relpath):
+                self.assertEqual(
+                    (skills / "task-shaping" / relpath).read_bytes(),
+                    (ROOT / "dot_codex/skills/task-shaping" / relpath).read_bytes(),
+                )
+        for name in (
+            "pr-review",
+            "task-orchestration",
+            "task-shaping",
+            "task-worker",
+            "pr-watch-link",
+        ):
             with self.subTest(claude=name):
                 link = self.home / ".claude/skills" / name
                 self.assertEqual(link.resolve(), (skills / name).resolve())

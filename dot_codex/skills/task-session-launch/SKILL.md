@@ -16,9 +16,13 @@ description: |
    T3 Codeでは`t3_project_list`を使う。
 2. [起動依頼JSON](references/request.md)を保存する。
 3. `harnexus-crew launch --request <JSONの絶対パス>`をサンドボックス外で一度実行する。
-   Codexは`sandbox_permissions: require_escalated`を付ける。
-   Claudeはそのまま実行する（サンドボックス対象外）。
-   パイプ・リダイレクト・`cd`などを付けず単独で実行する（付けると対象外にならない）。
+   - 目的単位の委任では、[定時dispatchの対象外](../task-orchestration/references/goal-delegation.md#定時dispatchの対象外だと確かめる)と確かめた項目だけ起動する。
+   - ローカルCrewで[目的単位の委任](../task-orchestration/references/goal-delegation.md)を新規に始めるときだけ、`launch --help`と`outcome --help`で対応を確認し、launchに`--record-parent`を加える。
+   - 対応を確認できなければ目的単位の経路としては起動しない。
+     既存workerへ後付けせず、結果不明時も通常launchへ切り替えない。
+   - Codexは`sandbox_permissions: require_escalated`を付ける。
+     Claudeはそのまま実行する（サンドボックス対象外）。
+     パイプ・リダイレクト・`cd`などを付けず単独で実行する（付けると対象外にならない）。
    - モデルと思考量は`harnexus-crew`の既定に任せる。
      ユーザーが別モデルを指定した場合だけ`--model`・`--thinking`を渡す。
      T3 Codeでは`--thinking`を渡さず、思考量の指定はworkerの作成後にT3 Codeで設定するようユーザーに伝える。
@@ -42,6 +46,8 @@ description: |
 
 合意・制約・依存成果・担当境界は文書へ記録し、worktreeへ入らない資料や規約もdocumentRefsで渡す。
 先頭はタスク管理元とする。
+[目的単位の委任](../task-orchestration/references/goal-delegation.md)が明示された案件は、許可記録と更新可能な計画、親・返却先を別の参照として渡す。
+起動結果が不明な場合の手順は変更しない。
 harnexus-crewが[起動依頼](references/worker.md)とtask-workerの実在するリンクから定型文を作り、そのまま送る。
 未導入なら停止して不足を報告する。
 

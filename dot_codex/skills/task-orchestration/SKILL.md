@@ -14,6 +14,8 @@ description: |
 workerとreviewerの起動はtask-session-launchとtask-review-cycleの設定に従う。
 
 開始時と再開時に、ユーザーが指定したタスク管理元を読む。
+目的単位で明示的に委任された案件では[定時dispatchの対象外](references/goal-delegation.md#定時dispatchの対象外だと確かめる)だと確認してから、起動・続行へ進む。
+新しい目的がIssue未満の粒度で届いた時や、証拠で計画を切り直す時は、[task-shaping](../task-shaping/SKILL.md)を直接読み、次の一片だけを起動に渡す。
 ローカルのCodexで統括する場合は、起動可否を判断する前に各taskの[Codex Cloud workerの登録](references/codex-cloud.md)を確認する。
 タスク管理元に記載された依存関係を確認する。
 依存が満たされていて、互いに並行して進められるtaskをすべて開始対象にする。
@@ -35,6 +37,7 @@ T3 Codeでは`t3_thread_wait`・`t3_thread_read`・`t3_thread_send`を使う。
 idleやtimeoutだけで停止と判断せず、worker/reviewerの結果受取方式を変更しない。
 harnexus-crewの結果不明・モデル不一致は再送せず、ユーザーへ確認を求める。
 merge通知の自動受信や親Taskの自動再開は扱わない。
+目的単位の案件で証拠を受け取ったときは、[委任と成果の受け入れ](references/goal-delegation.md)に従う。
 
 ## Claude CodeのCloud
 
