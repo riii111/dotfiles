@@ -238,7 +238,7 @@ class TrialCliTest(unittest.TestCase):
     def test_rejects_absolute_outward_and_symlinked_manifests(self):
         flags_to_reject = (
             ("--manifest-path", str(self.manifest)),
-            ("--manifest-path=../Cargo.toml",),
+            ("--manifest-path=../../outside.toml",),
             ("--manifest-path", "external.toml"),
         )
         for index, flags in enumerate(flags_to_reject):
