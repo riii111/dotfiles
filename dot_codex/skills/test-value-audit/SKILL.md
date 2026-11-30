@@ -41,7 +41,7 @@ State which code and test layers you inspected and which you actually exercised.
 
 - **Domain** names the business or product area in the project's own terms.
 - **Behavior** names the specific operation or rule within that area.
-- **Next action** says which case to add, strengthen, combine or remove, or what still needs investigation.
+- **Next action** uses one short label in the report's language (e.g., 追加・強化・統合・削除・要調査).
 - **Case change** gives the proposed net change in executed cases, such as `+1`, `0` for an assertion added to an existing case, or `-2`. Use `undecided` for an open investigation.
 - **Potential regression** states which input triggers an incorrect outcome and what the user or caller would observe.
 - **Evidence** points to the assertion or trial log that supports that consequence.
