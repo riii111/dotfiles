@@ -6,6 +6,8 @@ Use `--runner gradle` for Kotlin/JVM tests executed by a Gradle `Test` task. Rea
 
 Start at the Git root. Pass one fully qualified task path after `--`, preceded by `--project-dir` if the Gradle wrapper is in a subdirectory. Without `--tests`, Gradle runs the selected task's normal suite. Use repeated `--tests` filters to select relevant classes or methods. Use the declared package and class names and verify which test cases actually executed in the XML, especially for nested, parameterized and skipped tests.
 
+Before writing a mutation patch, confirm that the selected tests pass in a fresh checkout of the pinned commit. Use the project's JDK, Gradle wrapper, task and filters. Only tracked files are present initially, so follow the project's setup for inputs such as a dictionary or a test database. Check the new JUnit XML for the expected cases and zero skips. If setup fails, resolve it or report what blocked the baseline. A successful run already recorded under these conditions satisfies this check.
+
 ```sh
 python3 <skill>/scripts/trial.py --runner gradle --ref HEAD \
   --batch cases/page-size --out run-1 -- \
@@ -14,7 +16,7 @@ python3 <skill>/scripts/trial.py --runner gradle --ref HEAD \
   --tests 'example.catalog.CatalogQueryTest'
 ```
 
-For an added check, `focused-args.json` lists the project directory, task and filters for the focused run. The runner also accepts `--offline`, `--max-workers N` and Gradle project properties such as `-Pname=value`. Use the repository's JDK and Gradle wrapper. The disposable checkout contains tracked files only. Arrange any required generated sources, dependencies, configuration and isolated test services using the project's documented setup.
+For an added check, `focused-args.json` lists the project directory, task and filters for the focused run. The runner also accepts `--offline`, `--max-workers N` and Gradle project properties such as `-Pname=value`.
 
 ## Choose the test layer
 
