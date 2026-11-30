@@ -10,7 +10,7 @@ Install [Nix](https://nixos.org/download/) and chezmoi, then run:
 chezmoi init --source ~/ghq/github.com/riii111/dotfiles
 chezmoi apply
 ~/bin/dotctl sync-nix-profile
-sudo nix run nix-darwin/master#darwin-rebuild -- switch --flake ~/ghq/github.com/riii111/dotfiles#personal
+sudo nix run --inputs-from ~/ghq/github.com/riii111/dotfiles nix-darwin#darwin-rebuild -- switch --flake ~/ghq/github.com/riii111/dotfiles#personal
 exec zsh
 ```
 

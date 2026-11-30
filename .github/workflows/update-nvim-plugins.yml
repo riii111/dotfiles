@@ -25,11 +25,7 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
 
-      # Fetch the official installer to a file with HTTP failure checks and retries.
-      - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b # v31.11.3
-        with:
-          install_url: https://releases.nixos.org/nix/nix-2.34.7/install
-          extra_nix_config: accept-flake-config = true
+      - uses: ./.github/actions/install-nix
 
       - name: Update and verify with temporary XDG directories
         run: >-
@@ -67,7 +63,7 @@ jobs:
           [[ "$VERIFIED_BASE" =~ ^[0-9a-f]{40}$ ]]
           if ! git diff --quiet "$VERIFIED_BASE" HEAD -- \
             private_dot_config/nvim flake.nix flake.lock 'scripts/nvim*' tests/nvim \
-            .github/workflows/update-nvim-plugins.yml; then
+            .github/actions/install-nix .github/workflows/update-nvim-plugins.yml; then
             echo 'Neovim update inputs changed during verification. Re-run this workflow.' >&2
             exit 1
           fi
