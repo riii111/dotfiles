@@ -35,11 +35,15 @@ Name external files that influence the test with repeated `--input FILE` options
 
 Before removing or combining cases, identify a realistic regression that only one case could catch. Consider how each reaches the behavior and under what configuration. Keep distinct guarantees. To confirm a removal, replay the same mutation after removing the case and identify the remaining assertion that catches it.
 
-State which code and test layers you inspected and which you actually exercised. Report actionable findings in a table:
+Open the report with the total test-code change if the recommendations are adopted, for example `+30 / -450 lines (estimated)`. Show additions and deletions separately. Count shared edits once and exclude production mutations and trial-only patches. Use the test diff when available, label estimates, and mark an unknown count explicitly. If the recommendations have already been applied, label the measured total as actual.
 
-- **Target** identifies the behavior or test.
+State which code and test layers you inspected and which you actually exercised. Use a table with these columns and one row per actionable finding:
+
+- **Domain** names the business or product area in the project's own terms.
+- **Behavior** names the specific operation or rule within that area.
+- **Next action** says which case to add, strengthen, combine or remove, or what still needs investigation.
+- **Case change** gives the proposed net change in executed cases, such as `+1`, `0` for an assertion added to an existing case, or `-2`. Use `undecided` for an open investigation.
 - **Potential regression** states which input triggers an incorrect outcome and what the user or caller would observe.
-- **Result** gives the next action: strengthen, combine, remove or investigate.
 - **Evidence** points to the assertion or trial log that supports that consequence.
 
 Below the table, give proposed and actual deletion totals separately, in test lines and executed cases. Count parameterized inputs individually and exclude moved or reformatted lines.
