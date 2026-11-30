@@ -5,139 +5,162 @@ on:
   schedule:
     - cron: "0 0 * * 1"
 
+concurrency:
+  group: update-flake-lock
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
 jobs:
-  lockfile:
+  update:
     runs-on: macos-latest
+    outputs:
+      lockfile: ${{ steps.result.outputs.lockfile }}
+      versions-before: ${{ steps.result.outputs.versions-before }}
+      versions-after: ${{ steps.result.outputs.versions-after }}
+      obsolete: ${{ steps.result.outputs.obsolete }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/install-nix
+
+      - name: Update and evaluate flake
+        id: result
+        shell: bash
+        run: |
+          system=$(nix eval --impure --raw --expr builtins.currentSystem)
+          nix eval --json ".#lib.toolVersions.$system" > "$RUNNER_TEMP/tool-versions-before.json"
+          nix flake update
+          nix eval --json ".#lib.toolVersions.$system" > "$RUNNER_TEMP/tool-versions-after.json"
+
+          log="$RUNNER_TEMP/flake-check.log"
+          status=0
+          nix flake check --no-build 2> "$log" || status=$?
+          cat "$log" >&2
+          [ "$status" -eq 0 ]
+
+          lockfile=$(jq -c . flake.lock)
+          versions_before=$(jq -c . "$RUNNER_TEMP/tool-versions-before.json")
+          versions_after=$(jq -c . "$RUNNER_TEMP/tool-versions-after.json")
+          obsolete=$(sed -nE 's/^evaluation warning: dotfiles-obsolete-override: ([a-z0-9_-]+)$/\1/p' "$log" |
+            sort -u | jq -Rsc 'split("\n") | map(select(length > 0))')
+          {
+            echo "lockfile=$lockfile"
+            echo "versions-before=$versions_before"
+            echo "versions-after=$versions_after"
+            echo "obsolete=$obsolete"
+          } >> "$GITHUB_OUTPUT"
+
+  pull-request:
+    if: github.ref_name == github.event.repository.default_branch
+    needs: update
+    runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
           persist-credentials: false
 
-      # Fetch the official installer to a file with HTTP failure checks and retries.
-      - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b # v31.11.3
-        with:
-          install_url: https://releases.nixos.org/nix/nix-2.34.7/install
-          extra_nix_config: accept-flake-config = true
-
-      - name: Detect current system
-        id: system
-        run: |
-          echo "value=$(nix eval --impure --raw --expr builtins.currentSystem)" >> "$GITHUB_OUTPUT"
-
-      - name: Capture current tool versions
-        id: tools-before
+      - name: Validate updated lockfile
         env:
-          SYSTEM: ${{ steps.system.outputs.value }}
+          VERIFIED_BASE: ${{ github.sha }}
+          VERIFIED_LOCKFILE: ${{ needs.update.outputs.lockfile }}
         run: |
-          nix eval --json ".#lib.toolVersions.${SYSTEM}" > "$RUNNER_TEMP/tool-versions-before.json"
-          echo "path=$RUNNER_TEMP/tool-versions-before.json" >> "$GITHUB_OUTPUT"
-
-      - name: Update flake.lock
-        run: nix flake update
-
-      - name: Capture updated tool versions
-        id: tools-after
-        env:
-          SYSTEM: ${{ steps.system.outputs.value }}
-        run: |
-          nix eval --json ".#lib.toolVersions.${SYSTEM}" > "$RUNNER_TEMP/tool-versions-after.json"
-          echo "path=$RUNNER_TEMP/tool-versions-after.json" >> "$GITHUB_OUTPUT"
-
-      # Overrides that nixpkgs caught up with only warn, so the PR lists them for removal there.
-      # Only flake.nix's own warning line counts, and only a name pinAtLeast is called with, so no
-      # upstream text reaches the body.
-      - name: Validate updated flake
-        id: validate
-        run: |
-          log="$RUNNER_TEMP/flake-check.log"
-          status=0
-          nix flake check --no-build 2> "$log" || status=$?
-          cat "$log" >&2
-          [ "$status" -eq 0 ]
-          {
-            sed -nE 's/^evaluation warning: dotfiles-obsolete-override: ([a-z0-9_-]+)$/\1/p' "$log" \
-              | grep -Fx -e brotli -e go -e python3 -e nodejs_24 || true
-          } | sort -u > "$RUNNER_TEMP/obsolete-overrides.txt"
-          echo "obsolete_path=$RUNNER_TEMP/obsolete-overrides.txt" >> "$GITHUB_OUTPUT"
-
-      - name: Build tool version summary
-        id: tool-summary
-        env:
-          BEFORE_PATH: ${{ steps.tools-before.outputs.path }}
-          AFTER_PATH: ${{ steps.tools-after.outputs.path }}
-        run: |
-          {
-            jq -r -s '
-              def format_change($before; $after):
-                "- `\(.key)`: `\($before)` -> `\($after)`";
-              (.[0] // {}) as $before
-              | (.[1] // {}) as $after
-              | ($after | to_entries | sort_by(.key)) as $entries
-              | [
-                  $entries[]
-                  | select(($before[.key] // null) != .value)
-                  | format_change(($before[.key] // "missing"); .value)
-                ]
-              | if length == 0 then
-                  "No direct tool version changes detected."
-                else
-                  join("\n")
-                end
-            ' "$BEFORE_PATH" "$AFTER_PATH"
-          } > "$RUNNER_TEMP/updated-tools.md"
-          if jq -e -s '.[0].neovim != .[1].neovim' "$BEFORE_PATH" "$AFTER_PATH" > /dev/null; then
-            echo "neovim_changed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "neovim_changed=false" >> "$GITHUB_OUTPUT"
+          if ! git merge-base --is-ancestor "$VERIFIED_BASE" HEAD ||
+            ! git diff --quiet "$VERIFIED_BASE" HEAD -- flake.nix flake.lock darwin nix dot-tools \
+              .github/actions/install-nix .github/workflows/update-flake-lock.yml; then
+            echo 'Flake update inputs changed during verification. Re-run this workflow.' >&2
+            exit 1
           fi
-          echo "updated_path=$RUNNER_TEMP/updated-tools.md" >> "$GITHUB_OUTPUT"
+          cp flake.lock "$RUNNER_TEMP/flake-lock-before.json"
+          jq -neS --arg updated "$VERIFIED_LOCKFILE" --slurpfile before flake.lock '
+            def without_pins:
+              del(.nodes[].locked.rev, .nodes[].locked.narHash, .nodes[].locked.lastModified);
+            ($updated | fromjson) as $new
+            | if ($new | without_pins) == ($before[0] | without_pins)
+                 and all($new.nodes[] | select(has("locked")) | .locked;
+                   (.lastModified | type == "number" and . >= 0 and . == floor)
+                   and (.rev | test("\\A[0-9a-f]{40}\\z"))
+                   and (.narHash | test("\\Asha256-[A-Za-z0-9+/]{43}=\\z")))
+              then $new else error("Invalid flake.lock update")
+              end
+          ' > "$RUNNER_TEMP/flake-lock-after.json"
+          cp "$RUNNER_TEMP/flake-lock-after.json" flake.lock
 
-      - name: Prepare pull request body
-        id: pr-body
+      - name: Build pull request body
         env:
-          UPDATED_PATH: ${{ steps.tool-summary.outputs.updated_path }}
-          NEOVIM_CHANGED: ${{ steps.tool-summary.outputs.neovim_changed }}
-          OBSOLETE_PATH: ${{ steps.validate.outputs.obsolete_path }}
+          VERSIONS_BEFORE: ${{ needs.update.outputs.versions-before }}
+          VERSIONS_AFTER: ${{ needs.update.outputs.versions-after }}
+          OBSOLETE: ${{ needs.update.outputs.obsolete }}
         run: |
-          body="$RUNNER_TEMP/update-flake-lock-body.md"
           {
-            echo 'Automated `nix flake update`. Validated with `nix flake check --no-build` before this PR was opened.'
+            echo 'Update flake inputs to pick up upstream tool and security fixes.'
+            echo
+            echo '## Updated inputs'
+            echo
+            jq -r --slurpfile before "$RUNNER_TEMP/flake-lock-before.json" '
+              .nodes | to_entries[] | select(.value | has("locked")) | .key as $name
+              | $before[0].nodes[$name].locked.rev as $old
+              | .value.locked.rev as $new
+              | select($old != $new)
+              | "- `\($name)`: `\($old[0:7])` -> `\($new[0:7])`"
+            ' flake.lock
             echo
             echo '## Updated tools'
             echo
-            cat "$UPDATED_PATH"
-            echo
-            if [ -s "$OBSOLETE_PATH" ]; then
+            jq -nr --arg before "$VERSIONS_BEFORE" --arg after "$VERSIONS_AFTER" '
+              def name: type == "string" and test("\\A[A-Za-z0-9][A-Za-z0-9 ._+-]{0,63}\\z");
+              def version: type == "string" and test("\\A[A-Za-z0-9][A-Za-z0-9._+~-]{0,95}\\z");
+              ($before | fromjson) as $old | ($after | fromjson) as $new
+              | [
+                  $new | to_entries[] | .key as $tool | ($old[$tool] // "missing") as $previous
+                  | select($tool | name)
+                  | select($previous != .value and ($previous | version) and (.value | version))
+                  | "- `\($tool)`: `\($previous)` -> `\(.value)`"
+                ]
+              | if length == 0 then "No direct tool version changes detected." else sort[] end
+            '
+            obsolete=$(jq -nr --arg data "$OBSOLETE" '
+              $data | fromjson | .[] | select(IN("brotli", "go", "python3", "nodejs_24"))
+            ')
+            if [ -n "$obsolete" ]; then
+              echo
               echo '## 不要になった上書き'
               echo
-              sed 's/^/- /' "$OBSOLETE_PATH"
-              echo
+              printf '%s\n' "$obsolete" | sed 's/^/- /'
             fi
-            if [ "$NEOVIM_CHANGED" = "true" ]; then
-              echo 'Before applying locally, run a focused Neovim smoke check:'
-              echo
-              echo '```'
-              echo 'nvim --headless +qa'
-              echo '```'
-              echo
+            if jq -ne --arg before "$VERSIONS_BEFORE" --arg after "$VERSIONS_AFTER" \
+              '($before | fromjson | .neovim) != ($after | fromjson | .neovim)' > /dev/null; then
+              cat <<'MARKDOWN'
+
+          Before applying locally, run `nvim --headless +qa`.
+          MARKDOWN
             fi
-            echo 'After merge:'
-            echo '```'
-            echo '~/bin/dotctl sync-nix-profile'
-            echo 'sudo nix run nix-darwin/master#darwin-rebuild -- switch --flake .#personal'
-            echo '```'
-          } > "$body"
-          echo "path=$body" >> "$GITHUB_OUTPUT"
+            cat <<'MARKDOWN'
+
+          After merge:
+          ```
+          ~/bin/dotctl sync-nix-profile
+          sudo nix run --inputs-from . nix-darwin#darwin-rebuild -- switch --flake .#personal
+          ```
+          MARKDOWN
+          } > "$RUNNER_TEMP/update-flake-lock-body.md"
 
       - uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
         with:
+          base: ${{ github.event.repository.default_branch }}
+          branch: update-flake-lock
+          add-paths: flake.lock
           commit-message: "chore: update flake.lock"
           title: "chore: update flake.lock"
-          branch: update-flake-lock
           draft: always-true
           delete-branch: true
           labels: dependencies
-          body-path: ${{ steps.pr-body.outputs.path }}
+          body-path: ${{ runner.temp }}/update-flake-lock-body.md

@@ -1,0 +1,21 @@
+name: Install Nix
+description: Install the checksum-pinned Nix release used by CI.
+runs:
+  using: composite
+  steps:
+    - id: installer
+      shell: bash
+      env:
+        NIX_VERSION: "2.35.6"
+        INSTALLER_SHA256: 6f7bf206efb54cd4941fb274930dbc74fdfc16fcb06757ef261c8d7d69cfd60e
+      run: |
+        installer=$(mktemp "$RUNNER_TEMP/nix-install.XXXXXXXX")
+        curl --fail --silent --show-error --location --proto '=https' --retry 4 \
+          --output "$installer" "https://releases.nixos.org/nix/nix-${NIX_VERSION}/install"
+        printf '%s  %s\n' "$INSTALLER_SHA256" "$installer" | shasum -a 256 -c
+        echo "path=$installer" >> "$GITHUB_OUTPUT"
+
+    - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b # v31.11.3
+      with:
+        install_url: file://${{ steps.installer.outputs.path }}
+        extra_nix_config: accept-flake-config = true
