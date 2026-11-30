@@ -9,7 +9,10 @@ Rust の既存テストがどんな不具合を見逃すかは ytakano 氏の `r
 既存テストが不具合を見逃した場合はテストを追加し、不具合を入れたときだけ失敗することを確かめる。
 
 Bun 対応はこのリポジトリで追加した。
-Rust と Bun の共通手順は `SKILL.md` に置き、Bun 固有の実行手順と結果の判定方法は [Bun ガイド](references/bun.md) にまとめる。
+各ランナーの共通手順は `SKILL.md` に置く。
+Bun 固有の実行手順と結果の判定方法は [Bun ガイド](references/bun.md) にまとめる。
+Kotlin/JVM では Gradle の `Test` タスクと JUnit XML を使う。
+実行する層の選び方と結果の判定方法は [Kotlin ガイド](references/kotlin.md) にまとめる。
 
 ## 元版との差分
 

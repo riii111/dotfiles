@@ -1,0 +1,15 @@
+import org.gradle.api.tasks.testing.Test
+
+gradle.projectsEvaluated {
+    def selected = gradle.rootProject.tasks.getByPath(System.getenv("TEST_VALUE_GRADLE_TASK"))
+    if (!(selected instanceof Test)) {
+        throw new GradleException("Select a Gradle JVM Test task: ${selected.path}")
+    }
+    selected.reports.junitXml {
+        required.set(true)
+        outputLocation.set(new File(System.getenv("TEST_VALUE_GRADLE_XML")))
+        mergeReruns.set(true)
+    }
+    selected.outputs.upToDateWhen { false }
+    selected.outputs.doNotCacheIf("Mutation trials require fresh test results") { true }
+}

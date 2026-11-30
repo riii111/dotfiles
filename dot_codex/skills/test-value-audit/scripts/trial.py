@@ -35,7 +35,7 @@ def load_runner(name, bun_install=False):
     module = importlib.import_module(f"{name}_runner")
     if name == "bun":
         return module.Runner(bun_install)
-    if name == "cargo":
+    if name in ("cargo", "gradle"):
         return module
     raise ValueError(f"unsupported runner: {name}")
 
@@ -486,7 +486,7 @@ def main():
     )
     parser.add_argument(
         "--runner",
-        choices=("cargo", "bun"),
+        choices=("cargo", "bun", "gradle"),
         default="cargo",
         help="test runner (default: cargo)",
     )

@@ -1,11 +1,11 @@
 ---
 name: test-value-audit
-description: Audit Rust and Bun tests for regressions they would miss, and evaluate proposed test removals. Use when a test suite needs stronger behavioral evidence or when apparently redundant cases need a deletion decision.
+description: Audit Rust, Bun, and Kotlin tests for regressions they would miss, and evaluate proposed test removals. Use when a test suite needs stronger behavioral evidence or when apparently redundant cases need a deletion decision.
 ---
 
 # Test value audit
 
-This skill supports Rust/Cargo and Bun. Cargo is the default runner, so existing Rust invocations keep working. To use Bun, pass `--runner bun` and follow the [Bun guide](references/bun.md). Runner-specific investigation and command details are in the [Rust guide](references/rust.md) and the Bun guide.
+Cargo is the default runner. Follow the [Rust guide](references/rust.md) for Cargo, the [Bun guide](references/bun.md) for `--runner bun`, or the [Kotlin guide](references/kotlin.md) for `--runner gradle`.
 
 ## 1. Investigate the contract
 
@@ -13,7 +13,7 @@ Use the runner-specific guide for the investigation procedure. Identify a plausi
 
 ## 2. Replay a regression
 
-Work at the repository root. Record the commit and select the existing unit and integration targets that could catch the change. Use a separate directory for each case:
+Work at the repository root. Record the commit and select the existing unit, integration and end-to-end targets that could catch the change. Use a separate directory for each case:
 
 - `production.diff` introduces the suspected regression.
 - `tests.diff` optionally adds the proposed check.
