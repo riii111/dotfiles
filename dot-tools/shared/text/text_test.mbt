@@ -49,3 +49,13 @@ test "writing spacing skips quoted text and code blocks without losing line numb
   ].join("\n")
   assert_eq(@text.mixed_space_lines(body), [10])
 }
+
+///|
+test "markdown indentation, lazy quotes and longer inline delimiters preserve prose checks" {
+  let body = [
+    "    API を含むコード", "", "- 確認したこと", "    - API を使う",
+    "", "    API を含むリスト項目", "", "> 引用です", "API を含む引用の続き",
+    "- API を含む別の項目", "", "```日本語 API``` を確認", "API を含む次の行",
+  ].join("\n")
+  assert_eq(@text.mixed_space_lines(body), [4, 6, 10, 12, 13])
+}

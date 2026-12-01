@@ -66,7 +66,7 @@ fn mask_inline_code(line : String) -> String {
   let mut index = 0
   while index < chars.length() {
     let char = chars[index]
-    if char == '\\' && chars.get(index + 1) == Some('\u{60}') {
+    if char == '\\' && chars.get(index + 1) is Some('\\' | '\u{60}') {
       masked.write_char(char)
       masked.write_char(chars[index + 1])
       index += 2
@@ -91,9 +91,48 @@ fn mask_inline_code(line : String) -> String {
 }
 
 ///|
+fn starts_list_item(line : StringView) -> Bool {
+  let chars = line.iter()
+  match chars.next() {
+    Some('-' | '+' | '*') => chars.next() is Some(' ' | '\t')
+    Some('1') =>
+      chars.next() is Some('.' | ')') && chars.next() is Some(' ' | '\t')
+    _ => false
+  }
+}
+
+///|
+fn starts_heading_or_rule(line : StringView) -> Bool {
+  let marker = line.get_char(0).unwrap_or(' ')
+  let rest = line.iter()
+  if marker == '#' {
+    let width = rest.take_while(char => char == '#').count()
+    return width <= 6 && line.get_char(width) is (None | Some(' ' | '\t'))
+  }
+  marker is ('-' | '*' | '_') &&
+  line.iter().filter(char => char == marker).count() >= 3 &&
+  line.iter().all(char => char == marker || char == ' ' || char == '\t')
+}
+
+///|
+fn opens_fence(line : StringView, marker : Char, width : Int32) -> Bool {
+  width >= 3 &&
+  (
+    marker == '~' ||
+    (
+      marker == '\u{60}' &&
+      !line.iter().drop(width).any(char => char == '\u{60}')
+    )
+  )
+}
+
+///|
 pub fn mixed_space_lines(body : String) -> Array[Int32] {
   let result = []
   let mut fence : (Char, Int32)? = None
+  let mut in_paragraph = false
+  let mut in_quoted_paragraph = false
+  let mut in_list = false
   for index, line in split_lines(body) {
     let trimmed = line.trim_start()
     let marker = trimmed.get_char(0).unwrap_or(' ')
@@ -106,14 +145,44 @@ pub fn mixed_space_lines(body : String) -> Array[Int32] {
       }
       continue
     }
-    if trimmed.has_prefix(">") ||
-      line.has_prefix("\t") ||
-      line.has_prefix("    ") {
+    if trimmed.is_empty() {
+      in_paragraph = false
+      in_quoted_paragraph = false
       continue
     }
-    if (marker == '\u{60}' || marker == '~') && length >= 3 {
-      fence = Some((marker, length))
+    if trimmed.strip_prefix(">") is Some(quote) {
+      let content = quote.trim_start()
+      let opener = content.get_char(0).unwrap_or(' ')
+      let width = content.iter().take_while(char => char == opener).count()
+      in_quoted_paragraph = !content.is_empty() &&
+        !starts_heading_or_rule(content) &&
+        !opens_fence(content, opener, width)
+      in_paragraph = false
+      in_list = false
       continue
+    }
+    let indented = line.has_prefix("\t") || line.has_prefix("    ")
+    if !in_paragraph && !in_quoted_paragraph && !in_list && indented {
+      continue
+    }
+    if (!indented || in_list) && opens_fence(trimmed, marker, length) {
+      fence = Some((marker, length))
+      in_paragraph = false
+      in_quoted_paragraph = false
+      if !indented {
+        in_list = false
+      }
+      continue
+    }
+    let heading_or_rule = starts_heading_or_rule(trimmed)
+    let list_item = starts_list_item(trimmed)
+    if in_quoted_paragraph && !heading_or_rule && !list_item {
+      continue
+    }
+    in_quoted_paragraph = false
+    in_paragraph = !heading_or_rule
+    if !indented {
+      in_list = list_item
     }
     if has_mixed_space(mask_inline_code(line), unicode_space=true) {
       result.push(index + 1)
