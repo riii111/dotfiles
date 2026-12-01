@@ -179,7 +179,7 @@ class OndemandTestsTest(unittest.TestCase):
 
     def test_leaves_darwin_tests_out_on_linux_unless_named(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             (root / "tests/ondemand").mkdir(parents=True)
             (root / "tests/ondemand/test_mac.py").write_text("REQUIRES_DARWIN = True\n")
             (root / "tests/ondemand/test_x.py").write_text("REQUIRES_DARWIN = False\n")
