@@ -68,3 +68,12 @@ test "indented code is measured from the enclosing list item" {
   ].join("\n")
   assert_eq(@text.mixed_space_lines(body), [9, 11])
 }
+
+///|
+test "multiline code spans retain only their prose edges and ordered list prose is checked" {
+  let body = [
+    "`日本語 API", "API を含むコード`", "", "日本語 `API", "日本語 API` を使う",
+    "", "2. 親項目", "", "    - API を変える",
+  ].join("\n")
+  assert_eq(@text.mixed_space_lines(body), [4, 5, 9])
+}

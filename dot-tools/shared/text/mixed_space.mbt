@@ -60,8 +60,8 @@ fn code_span_end(chars : Array[Char], start : Int32, length : Int32) -> Int32? {
 }
 
 ///|
-fn mask_inline_code(line : String) -> String {
-  let chars = line.iter().collect()
+fn mask_inline_code(paragraph : String) -> String {
+  let chars = paragraph.iter().collect()
   let masked = StringBuilder()
   let mut index = 0
   while index < chars.length() {
@@ -75,8 +75,18 @@ fn mask_inline_code(line : String) -> String {
     if char == '\u{60}' {
       let end = run_end(chars, index, char)
       if code_span_end(chars, end, end - index) is Some(next) {
-        // コード内の空白を除外しつつ境目を判定するため、英字1文字で置き換える。
+        // コード内の空白を除外しつつ境目を判定するため、コードの両端を英字で表す。
         masked.write_char('A')
+        let mut multiple_lines = false
+        for content in chars[end:next] {
+          if content == '\n' {
+            masked.write_char('\n')
+            multiple_lines = true
+          }
+        }
+        if multiple_lines {
+          masked.write_char('A')
+        }
         index = next
       } else {
         masked.write_string(String::from_array(chars[index:end]))
@@ -149,8 +159,24 @@ fn opens_fence(line : StringView, marker : Char, width : Int32) -> Bool {
 }
 
 ///|
+fn check_paragraph(
+  paragraph : Array[(Int32, String)],
+  result : Array[Int32],
+) -> Unit {
+  guard !paragraph.is_empty() else { return }
+  let masked = mask_inline_code(paragraph.map(item => item.1).join("\n"))
+  for index, line in masked.split("\n").collect() {
+    if has_mixed_space(line.to_owned(), unicode_space=true) {
+      result.push(paragraph[index].0)
+    }
+  }
+  paragraph.clear()
+}
+
+///|
 pub fn mixed_space_lines(body : String) -> Array[Int32] {
   let result = []
+  let paragraph : Array[(Int32, String)] = []
   let mut fence : (Char, Int32, Int32)? = None
   let list_indents : Array[Int32] = []
   let mut in_paragraph = false
@@ -174,6 +200,7 @@ pub fn mixed_space_lines(body : String) -> Array[Int32] {
       }
     }
     if trimmed.is_empty() {
+      check_paragraph(paragraph, result)
       in_paragraph = false
       in_quoted_paragraph = false
       continue
@@ -187,6 +214,7 @@ pub fn mixed_space_lines(body : String) -> Array[Int32] {
       continue
     }
     if !indented && trimmed.strip_prefix(">") is Some(quote) {
+      check_paragraph(paragraph, result)
       let content = quote.trim_start()
       let opener = content.get_char(0).unwrap_or(' ')
       let width = content.iter().take_while(char => char == opener).count()
@@ -197,6 +225,7 @@ pub fn mixed_space_lines(body : String) -> Array[Int32] {
       continue
     }
     if !indented && opens_fence(trimmed, marker, length) {
+      check_paragraph(paragraph, result)
       fence = Some((marker, length, container_indent))
       in_paragraph = false
       in_quoted_paragraph = false
@@ -210,6 +239,9 @@ pub fn mixed_space_lines(body : String) -> Array[Int32] {
     }
     in_quoted_paragraph = false
     in_paragraph = !heading_or_rule
+    if list_width > 0 || heading_or_rule {
+      check_paragraph(paragraph, result)
+    }
     if list_width > 0 && !heading_or_rule {
       let start = indent + list_width
       let padding = indentation(trimmed[list_width:], from=start)
@@ -221,9 +253,11 @@ pub fn mixed_space_lines(body : String) -> Array[Int32] {
         continue
       }
     }
-    if has_mixed_space(mask_inline_code(line), unicode_space=true) {
-      result.push(index + 1)
+    paragraph.push((index + 1, line))
+    if heading_or_rule {
+      check_paragraph(paragraph, result)
     }
   }
+  check_paragraph(paragraph, result)
   result
 }
