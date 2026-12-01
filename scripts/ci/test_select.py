@@ -27,6 +27,18 @@ class SelectionTests(unittest.TestCase):
             # No on-demand test reads Markdown, even under a directory it exercises.
             (["darwin/README.md"], set()),
             (["dot_codex/skills/example/SKILL.md"], {"cloud"}),
+            (
+                [
+                    "dot_codex/skills/test-value-audit/scripts/trial.py",
+                    "tests/test_cloud_setup.py",
+                ],
+                {"cloud", "skill_tests"},
+            ),
+            (
+                ["scripts/cloud-setup/skills.list", "bin/executable_dotctl"],
+                {"cloud", "skill_tests", "repo"},
+            ),
+            (["dot_codex/skills/test-value-audit/scripts/unknown.py"], selector.full()),
             # Unclassified paths select what --full does, on-demand tests included.
             (["nix/moonbit.nix"], selector.full()),
             (["new-unclassified-file"], selector.full()),

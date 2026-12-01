@@ -42,7 +42,14 @@ jobs:
             python3 scripts/ci/selection.py --base "$BASE_SHA" >> "$GITHUB_OUTPUT"
           fi
       # The full repo suite already includes these tests.
-      - name: Verify cloud setup and the reply reminder for operational Markdown
+      - name: Lint and test skill scripts
+        if: steps.paths.outputs.skill_tests == 'true' && steps.paths.outputs.repo != 'true'
+        run: |
+          python3 -m pip install --no-deps --only-binary=:all: --require-hashes --target "$RUNNER_TEMP/ci-ruff" -r scripts/ci/requirements-ruff.txt
+          "$RUNNER_TEMP/ci-ruff/bin/ruff" check .
+          python3 -m unittest discover -s tests -p 'test_test_value_audit*.py'
+          python3 -m unittest discover -s tests -p 'test_codex_cloud_worker.py'
+      - name: Verify cloud setup and the reply reminder
         if: steps.paths.outputs.cloud == 'true' && steps.paths.outputs.repo != 'true'
         run: python3 -m unittest tests/test_cloud_setup.py tests/test_reply_reminder_rules.py
 

@@ -17,6 +17,23 @@ REPO_ONLY = {
     "scripts/repair-macos-sdk.py",
     "scripts/setup-default-apps.sh",
 }
+# These inputs are exercised by the select job's skill and cloud setup tests.
+# Keep new scripts on the full path until their consumers are known.
+SKILL_TEST_INPUTS = {
+    "dot_codex/skills/task-orchestration/references/codex-cloud-worker.py",
+    "dot_codex/skills/task-shaping/LICENSE.pstack",
+    "dot_codex/skills/test-value-audit/scripts/bun_runner.py",
+    "dot_codex/skills/test-value-audit/scripts/cargo_runner.py",
+    "dot_codex/skills/test-value-audit/scripts/gradle-audit.init.gradle",
+    "dot_codex/skills/test-value-audit/scripts/gradle_runner.py",
+    "dot_codex/skills/test-value-audit/scripts/trial.py",
+    "scripts/cloud-setup/skills.list",
+    "tests/test_cloud_setup.py",
+    "tests/test_codex_cloud_worker.py",
+    "tests/test_test_value_audit.py",
+    "tests/test_test_value_audit_bun.py",
+    "tests/test_test_value_audit_gradle.py",
+}
 ALL = {"nix", "dot_tools", "repo", "hooks"}
 ONDEMAND_DIR = "tests/ondemand/"
 # `dotctl test` skips these slow integration tests, so each runs only when its
@@ -57,6 +74,9 @@ def select(paths: list[str]) -> set[str]:
             "scripts/ai-docs/package.json",
             "scripts/ai-docs/package-lock.json",
         }:
+            continue
+        if path in SKILL_TEST_INPUTS:
+            selected.update({"skill_tests", "cloud"})
             continue
         if path.endswith(".md"):
             # Cloud setup and the reply reminder consume these Markdown files, not just people.
@@ -147,7 +167,7 @@ def main() -> None:
         selected = full()
     else:
         selected = select(changed_paths(args.base or args.before))
-    for name in sorted(ALL | {"cloud"}):
+    for name in sorted(ALL | {"cloud", "skill_tests"}):
         print(f"{name}={str(name in selected).lower()}")
     # A deleted on-demand test has nothing left to run.
     linux, darwin = ondemand_lists(
