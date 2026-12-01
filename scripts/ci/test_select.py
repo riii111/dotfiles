@@ -123,6 +123,19 @@ class SelectionTests(unittest.TestCase):
             (repo / "renamed.md").write_text("docs\n")
             git("commit", "-qam", "docs only")
             self.assertIn("repo=false", run("--before", before).stdout.splitlines())
+            # Removing a named fast-path test uses full discovery on the new tree.
+            for name in (*selector.CLOUD_TESTS, *selector.SKILL_TESTS):
+                test = repo / name
+                test.parent.mkdir(exist_ok=True)
+                test.touch()
+            git("add", "tests")
+            git("commit", "-qm", "skill tests")
+            before_delete = git("rev-parse", "HEAD")
+            git("rm", "tests/test_codex_cloud_worker.py")
+            git("commit", "-qm", "remove worker test")
+            lines = run("--before", before_delete).stdout.splitlines()
+            self.assertIn("repo=true", lines)
+            self.assertIn("nix=true", lines)
             # A new branch or a force push has no usable before, so check everything.
             for before in ("", "0" * 40, "1" * 40):
                 with self.subTest(before=before):

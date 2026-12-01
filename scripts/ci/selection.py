@@ -19,6 +19,13 @@ REPO_ONLY = {
 }
 # These inputs are exercised by the select job's skill and cloud setup tests.
 # Keep new scripts on the full path until their consumers are known.
+CLOUD_TESTS = ("tests/test_cloud_setup.py", "tests/test_reply_reminder_rules.py")
+SKILL_TESTS = (
+    "tests/test_codex_cloud_worker.py",
+    "tests/test_test_value_audit.py",
+    "tests/test_test_value_audit_bun.py",
+    "tests/test_test_value_audit_gradle.py",
+)
 SKILL_TEST_INPUTS = {
     "dot_codex/skills/task-orchestration/references/codex-cloud-worker.py",
     "dot_codex/skills/task-shaping/LICENSE.pstack",
@@ -28,11 +35,8 @@ SKILL_TEST_INPUTS = {
     "dot_codex/skills/test-value-audit/scripts/gradle_runner.py",
     "dot_codex/skills/test-value-audit/scripts/trial.py",
     "scripts/cloud-setup/skills.list",
-    "tests/test_cloud_setup.py",
-    "tests/test_codex_cloud_worker.py",
-    "tests/test_test_value_audit.py",
-    "tests/test_test_value_audit_bun.py",
-    "tests/test_test_value_audit_gradle.py",
+    *CLOUD_TESTS,
+    *SKILL_TESTS,
 }
 ALL = {"nix", "dot_tools", "repo", "hooks"}
 ONDEMAND_DIR = "tests/ondemand/"
@@ -106,6 +110,13 @@ def select(paths: list[str]) -> set[str]:
         else:
             # Unknown effects may reach any on-demand target too.
             selected.update(full())
+    # After a test is removed or renamed, discover the suite from the checkout.
+    if "cloud" in selected and not all(Path(name).is_file() for name in CLOUD_TESTS):
+        selected.update(full())
+    if "skill_tests" in selected and not all(
+        Path(name).is_file() for name in SKILL_TESTS
+    ):
+        selected.update(full())
     return selected
 
 
