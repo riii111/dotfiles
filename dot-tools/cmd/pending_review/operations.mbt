@@ -39,6 +39,7 @@ priv enum Operation {
   AddThread(String, Draft, String)
   AddReply(String, String, String)
   EditComment(String, String)
+  DeleteComment(String)
 }
 
 ///|
@@ -115,6 +116,12 @@ let edit_comment_query : String =
   #|}
 
 ///|
+let delete_comment_query : String =
+  #|mutation($comment: ID!) {
+  #|  deletePullRequestReviewComment(input: { id: $comment }) { clientMutationId }
+  #|}
+
+///|
 fn graphql(
   query : String,
   strings : Array[(String, String)],
@@ -176,5 +183,7 @@ fn gh_args(operation : Operation) -> Array[String] {
       )
     EditComment(comment_id, body) =>
       graphql(edit_comment_query, [("comment", comment_id), ("body", body)], [])
+    DeleteComment(comment_id) =>
+      graphql(delete_comment_query, [("comment", comment_id)], [])
   }
 }
