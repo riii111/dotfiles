@@ -91,13 +91,35 @@ fn mask_inline_code(line : String) -> String {
 }
 
 ///|
-fn starts_list_item(line : StringView) -> Bool {
-  let chars = line.iter()
-  match chars.next() {
-    Some('-' | '+' | '*') => chars.next() is Some(' ' | '\t')
-    Some('1') =>
-      chars.next() is Some('.' | ')') && chars.next() is Some(' ' | '\t')
-    _ => false
+fn indentation(line : StringView, from~ : Int32 = 0) -> Int32 {
+  let mut column = from
+  for char in line {
+    match char {
+      ' ' => column += 1
+      '\t' => column += 4 - column % 4
+      _ => break
+    }
+  }
+  column - from
+}
+
+///|
+fn list_marker_width(line : StringView) -> Int32 {
+  let digits = line.iter().take_while(Char::is_ascii_digit).count()
+  let width = if digits > 0 {
+    if digits > 9 || !(line.get_char(digits) is Some('.' | ')')) {
+      return 0
+    }
+    digits + 1
+  } else if line.get_char(0) is Some('-' | '+' | '*') {
+    1
+  } else {
+    return 0
+  }
+  if line.get_char(width) is (None | Some(' ' | '\t')) {
+    width
+  } else {
+    0
   }
 }
 
@@ -129,28 +151,42 @@ fn opens_fence(line : StringView, marker : Char, width : Int32) -> Bool {
 ///|
 pub fn mixed_space_lines(body : String) -> Array[Int32] {
   let result = []
-  let mut fence : (Char, Int32)? = None
+  let mut fence : (Char, Int32, Int32)? = None
+  let list_indents : Array[Int32] = []
   let mut in_paragraph = false
   let mut in_quoted_paragraph = false
-  let mut in_list = false
   for index, line in split_lines(body) {
     let trimmed = line.trim_start()
+    let indent = indentation(line[:])
     let marker = trimmed.get_char(0).unwrap_or(' ')
     let length = trimmed.iter().take_while(char => char == marker).count()
-    if fence is Some((opened, width)) {
-      if marker == opened &&
-        length >= width &&
-        trimmed.iter().drop(length).all(is_python_whitespace) {
+    if fence is Some((opened, width, container_indent)) {
+      if !trimmed.is_empty() && indent < container_indent {
         fence = None
+      } else {
+        if marker == opened &&
+          length >= width &&
+          indent < container_indent + 4 &&
+          trimmed.iter().drop(length).all(is_python_whitespace) {
+          fence = None
+        }
+        continue
       }
-      continue
     }
     if trimmed.is_empty() {
       in_paragraph = false
       in_quoted_paragraph = false
       continue
     }
-    if trimmed.strip_prefix(">") is Some(quote) {
+    while list_indents.last() is Some(parent) && indent < parent {
+      ignore(list_indents.pop())
+    }
+    let container_indent = list_indents.last().unwrap_or(0)
+    let indented = indent >= container_indent + 4
+    if indented && !in_paragraph && !in_quoted_paragraph {
+      continue
+    }
+    if !indented && trimmed.strip_prefix(">") is Some(quote) {
       let content = quote.trim_start()
       let opener = content.get_char(0).unwrap_or(' ')
       let width = content.iter().take_while(char => char == opener).count()
@@ -158,31 +194,32 @@ pub fn mixed_space_lines(body : String) -> Array[Int32] {
         !starts_heading_or_rule(content) &&
         !opens_fence(content, opener, width)
       in_paragraph = false
-      in_list = false
       continue
     }
-    let indented = line.has_prefix("\t") || line.has_prefix("    ")
-    if !in_paragraph && !in_quoted_paragraph && !in_list && indented {
-      continue
-    }
-    if (!indented || in_list) && opens_fence(trimmed, marker, length) {
-      fence = Some((marker, length))
+    if !indented && opens_fence(trimmed, marker, length) {
+      fence = Some((marker, length, container_indent))
       in_paragraph = false
       in_quoted_paragraph = false
-      if !indented {
-        in_list = false
-      }
       continue
     }
     let heading_or_rule = starts_heading_or_rule(trimmed)
-    let list_item = starts_list_item(trimmed)
-    if in_quoted_paragraph && !heading_or_rule && !list_item {
+    let list_width = if indented { 0 } else { list_marker_width(trimmed) }
+    let interrupts_quote = list_width == 1 || (list_width == 2 && marker == '1')
+    if in_quoted_paragraph && !heading_or_rule && !interrupts_quote {
       continue
     }
     in_quoted_paragraph = false
     in_paragraph = !heading_or_rule
-    if !indented {
-      in_list = list_item
+    if list_width > 0 && !heading_or_rule {
+      let start = indent + list_width
+      let padding = indentation(trimmed[list_width:], from=start)
+      list_indents.push(
+        start + (if padding >= 1 && padding <= 4 { padding } else { 1 }),
+      )
+      if padding > 4 {
+        in_paragraph = false
+        continue
+      }
     }
     if has_mixed_space(mask_inline_code(line), unicode_space=true) {
       result.push(index + 1)

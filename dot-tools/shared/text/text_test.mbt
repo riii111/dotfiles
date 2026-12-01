@@ -59,3 +59,12 @@ test "markdown indentation, lazy quotes and longer inline delimiters preserve pr
   ].join("\n")
   assert_eq(@text.mixed_space_lines(body), [4, 6, 10, 12, 13])
 }
+
+///|
+test "indented code is measured from the enclosing list item" {
+  let body = [
+    "- 外側のリスト", "", "      API を含むコード", "", "  - 内側のリスト",
+    "", "        API を含むコード", "", "    API を使う本文", "", "API を使うリストの外",
+  ].join("\n")
+  assert_eq(@text.mixed_space_lines(body), [9, 11])
+}
