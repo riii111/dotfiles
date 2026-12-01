@@ -120,8 +120,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/install-nix
-      # The patched uninstaller source is imported from an aarch64-darwin build, so Linux cannot evaluate these.
-      # This also builds that import, which the activation test's offline evaluation needs.
+      # The fallback for older Go toolchains imports patched uninstaller source built on Darwin.
       - name: Evaluate both Darwin configurations
         if: needs.select.outputs.nix == 'true' || needs.select.outputs.ondemand_darwin != ''
         run: |
