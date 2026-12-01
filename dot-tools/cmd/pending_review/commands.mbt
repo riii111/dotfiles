@@ -339,15 +339,47 @@ fn edited_body(edit : Edit, comment : Comment) -> String {
 }
 
 ///|
+fn deletes_to_make(
+  pull : Pull,
+  deletes : Array[String],
+  edits : Array[Edit],
+  replies : Array[Reply],
+  threads : Map[String, Array[String]],
+) -> Array[Comment] raise Failure {
+  let todo : Array[Comment] = []
+  for id in deletes {
+    // Only ids in the viewer's own pending review are deleted, so a published comment or another user's draft is never touched.
+    guard find_comment(pull, id) is Some(comment) else {
+      raise Refused(
+        "\{id} is not a comment in your pending review; it may already be deleted",
+      )
+    }
+    if edits.iter().any(edit => edit.id == id) {
+      raise Refused("\{id} is both an update and a deletion; choose one")
+    }
+    if replies
+      .iter()
+      .any(reply => threads.get(reply.thread).unwrap_or([]).contains(id)) {
+      raise Refused(
+        "\{id} is in a thread that this request replies to; submit them separately",
+      )
+    }
+    if !todo.iter().any(other => other.id == id) {
+      todo.push(comment)
+    }
+  }
+  todo
+}
+
+///|
 fn check_add_edit_conflicts(
   drafts : Array[Draft],
   replies : Array[Reply],
   threads : Map[String, Array[String]],
   owner : String,
-  edits : Array[(Edit, Comment)],
+  changed : Array[Comment],
 ) -> Unit raise Failure {
-  for item in edits {
-    let comment = item.1
+  for comment in changed {
     let matches_draft = drafts
       .iter()
       .any(draft => is_saved(comment, owner, draft))
@@ -361,7 +393,7 @@ fn check_add_edit_conflicts(
       })
     if matches_draft || matches_reply {
       raise Refused(
-        "\{comment.id} is both an addition and an update; submit them separately",
+        "\{comment.id} is both an addition and a change; submit them separately",
       )
     }
   }
@@ -398,7 +430,7 @@ async fn run_request(
   session : Session,
   request : Request,
 ) -> Report raise Failure {
-  let { sha, owner, drafts, replies, edits, .. } = request
+  let { sha, owner, drafts, replies, edits, deletes, .. } = request
   let viewer = session.viewer()
   let initial = session.pull(viewer)
   check_pull(initial, sha)
@@ -415,7 +447,14 @@ async fn run_request(
   let new_drafts = drafts_to_save(pull, owner, drafts)
   let new_replies = replies_to_save(pull, threads, owner, replies)
   let new_edits = edits_to_make(pull, edits)
-  check_add_edit_conflicts(drafts, replies, threads, owner, new_edits)
+  let new_deletes = deletes_to_make(pull, deletes, edits, replies, threads)
+  check_add_edit_conflicts(
+    drafts,
+    replies,
+    threads,
+    owner,
+    new_edits.map(item => item.1) + new_deletes,
+  )
   // The pending-review snapshot reads at most 100 comments, so keep the result readable after all additions.
   if comments_of(pull).length() + new_drafts.length() + new_replies.length() >
     100 {
@@ -432,9 +471,21 @@ async fn run_request(
     let replied = new_replies.filter(reply => {
       reply_saved(pull, threads, owner, reply)
     })
-    saved.length() + replied.length() + edited.length()
+    let deleted = new_deletes.filter(comment => {
+      find_comment(pull, comment.id) is None
+    })
+    saved.length() + replied.length() + edited.length() + deleted.length()
   }
-  let total = new_drafts.length() + new_replies.length() + new_edits.length()
+  let total = new_drafts.length() +
+    new_replies.length() +
+    new_edits.length() +
+    new_deletes.length()
+  // A deleted id is refused as unknown on the next run, so a retry has to leave it out.
+  let retry = if new_deletes.is_empty() {
+    "Running the same command again does the rest without duplicating the others."
+  } else {
+    "Running it again without the ids already gone from delete does the rest without duplicating the others."
+  }
   let settle = async fn(message : String) -> Report raise Failure {
     let after = session.pull(viewer) catch {
       _ =>
@@ -449,7 +500,7 @@ async fn run_request(
         )
     }
     {
-      text: "failed: \{message}\n\{confirmed(after, after_threads)} of \{total} changes are on the server. Running the same command again does the rest without duplicating the others.\n",
+      text: "failed: \{message}\n\{confirmed(after, after_threads)} of \{total} changes are on the server. \{retry}\n",
       code: 1,
     }
   }
@@ -482,6 +533,12 @@ async fn run_request(
       failure => raise failure
     }
   }
+  for comment in new_deletes {
+    let _ = (session.send)(DeleteComment(comment.id)) catch {
+      Api(message) => return settle(message)
+      failure => raise failure
+    }
+  }
   let after = session.pull(viewer) catch {
     _ =>
       raise Unverified(
@@ -497,6 +554,6 @@ async fn run_request(
   if confirmed(after, after_threads) != total {
     raise Unverified("the changes are not found in the pending review")
   }
-  let head = "saved \{new_drafts.length()} new, \{drafts.length() - new_drafts.length()} already saved, edited \{new_edits.length()}, replied \{new_replies.length()} new, \{replies.length() - new_replies.length()} already saved"
+  let head = "saved \{new_drafts.length()} new, \{drafts.length() - new_drafts.length()} already saved, edited \{new_edits.length()}, deleted \{new_deletes.length()}, replied \{new_replies.length()} new, \{replies.length() - new_replies.length()} already saved"
   { text: head + "\n" + render(session, viewer, after), code: 0, }
 }

@@ -105,7 +105,19 @@ fn Fake::snapshot(self : Fake) -> Json {
   }
   let nodes : Array[Json] = match self.review {
     None => []
-    Some(id) => [review(id, self.viewer, comments), review("x", "mallory", [])]
+    Some(id) =>
+      [
+        review(id, self.viewer, comments),
+        review("x", "mallory", [
+          {
+            "id": "PRRC_mallory",
+            "path": "src/a.txt",
+            "line": 11,
+            "originalLine": 11,
+            "body": "[Q] theirs",
+          },
+        ]),
+      ]
   }
   {
     "data": {
@@ -271,6 +283,14 @@ fn Fake::apply(self : Fake, operation : Operation) -> Json raise Failure {
         }
         None => raise Api("Could not resolve to a node")
       }
+    DeleteComment(id) =>
+      match self.stored.search_by(stored => stored.id == id) {
+        Some(index) => {
+          let _ = self.stored.remove(index)
+          { "data": {} }
+        }
+        None => raise Api("Could not resolve to a node")
+      }
     _ => raise Api("not a write")
   }
 }
@@ -297,6 +317,7 @@ async fn call(
   add~ : Array[Json] = [],
   reply~ : Array[Json] = [],
   update~ : Array[Json] = [],
+  delete~ : Array[Json] = [],
   sha~ : String = head,
   owner~ : String? = Some("chat-1"),
 ) -> Report {
@@ -307,6 +328,7 @@ async fn call(
     "add": Json::array(add),
     "reply": Json::array(reply),
     "update": Json::array(update),
+    "delete": Json::array(delete),
   }
   if owner is Some(owner) {
     request["owner"] = Json::string(owner)
@@ -512,6 +534,102 @@ async test "any chat edits any comment of the user's pending review and keeps it
 }
 
 ///|
+async test "a tweet is a level for new and edited line comments" {
+  let fake = Fake::new()
+  let tweet = comment("src/a.txt", 11, "nice split", level="[tweet] ")
+  assert_eq(call(fake, add=[tweet, comment("src/a.txt", 12, "why?")]).code, 0)
+  assert_eq(
+    fake.stored[0].body,
+    "[tweet] nice split\n\n<!-- pending-review owner=chat-1 side=RIGHT -->",
+  )
+  let edit : Json = { "id": "PRRC_2", "body": "[tweet]\nreads well" }
+  assert_eq(call(fake, update=[edit], owner=None).code, 0)
+  assert_eq(
+    fake.stored[1].body,
+    "[tweet]\nreads well\n\n<!-- pending-review owner=chat-1 side=RIGHT -->",
+  )
+}
+
+///|
+async test "deletes only the requested comment of the user's pending review" {
+  let fake = Fake::new()
+  fake.manual("src/a.txt", 11, "my own note")
+  let drafts = [
+    comment("src/a.txt", 12, "keep"),
+    comment("src/a.txt", 13, "drop"),
+  ]
+  assert_eq(call(fake, add=drafts).code, 0)
+  let gone : Json = { "id": "PRRC_3" }
+  let report = call(fake, delete=[gone, gone], owner=None)
+  assert_eq(report.code, 0)
+  assert_true(report.text.contains("edited 0, deleted 1"))
+  assert_eq(fake.stored.map(stored => stored.id), ["PRRC_1", "PRRC_2"])
+  assert_true(fake.stored[1].body.contains("keep"))
+  let manual : Json = { "id": "PRRC_1" }
+  assert_eq(call(fake, delete=[manual], owner=None).code, 0)
+  assert_eq(fake.stored.map(stored => stored.id), ["PRRC_2"])
+}
+
+///|
+async test "refuses deletions outside the pending review or mixed with other changes before any write" {
+  let fake = Fake::new()
+  assert_eq(call(fake, add=[comment("src/a.txt", 11, "x")]).code, 0)
+  let writes = fake.writes
+  let target : Json = { "id": "PRRC_1" }
+  let edit : Json = { "id": "PRRC_1", "body": "[Q] y" }
+  let refused = [
+    call(fake, delete=[{ "id": "PRRC_404" }]),
+    call(fake, delete=[{ "id": "" }]),
+    call(fake, delete=[{ "id": "PRRC_1", "body": "x" }]),
+    call(fake, delete=[target], update=[edit]),
+    call(fake, delete=[target], add=[comment("src/a.txt", 11, "x")]),
+    call(fake, delete=[target], sha=moved),
+    call(fake, delete=[{ "id": "PRRC_mallory" }]),
+    call(fake, update=[{ "id": "PRRC_mallory", "body": "[Q] mine" }]),
+  ]
+  for report in refused {
+    assert_eq(report.code, 1)
+  }
+  let other = Fake::new()
+  other.manual("src/a.txt", 11, "note")
+  other.listed_state = "COMMENTED"
+  assert_eq(call(other, delete=[target]).code, 1)
+  assert_eq(fake.writes + other.writes, writes)
+  assert_eq(fake.stored.length(), 1)
+  let thread = Fake::new()
+  let first : Json = { "thread": "thread-1", "body": "first" }
+  assert_eq(call(thread, reply=[first]).code, 0)
+  let second : Json = { "thread": "thread-1", "body": "second" }
+  let thread_writes = thread.writes
+  assert_eq(call(thread, reply=[second], delete=[target]).code, 1)
+  assert_eq(thread.writes, thread_writes)
+}
+
+///|
+async test "a lost deletion response is confirmed by reading back the review" {
+  let fake = Fake::new()
+  fake.manual("src/a.txt", 11, "a")
+  fake.manual("src/a.txt", 12, "b")
+  fake.lost_response_write = 1
+  let report = call(fake, delete=[{ "id": "PRRC_1" }, { "id": "PRRC_2" }])
+  assert_eq(report.code, 1)
+  assert_true(report.text.contains("0 of 2 changes"))
+  assert_true(report.text.contains("without the ids already gone"))
+  assert_eq(fake.stored.length(), 2)
+  let applied = Fake::new()
+  applied.manual("src/a.txt", 11, "a")
+  applied.manual("src/a.txt", 12, "b")
+  applied.lost_response_write = 1
+  applied.lost_response_applied = true
+  let both : Array[Json] = [{ "id": "PRRC_1" }, { "id": "PRRC_2" }]
+  assert_true(call(applied, delete=both).text.contains("1 of 2 changes"))
+  assert_eq(call(applied, delete=both).code, 1)
+  applied.lost_response_write = 0
+  assert_eq(call(applied, delete=[{ "id": "PRRC_2" }]).code, 0)
+  assert_eq(applied.stored.length(), 0)
+}
+
+///|
 async test "the other side of the diff is a separate comment, and reruns add nothing" {
   let fake = Fake::new()
   let right = comment("src/a.txt", 11, "same")
@@ -678,13 +796,15 @@ test "every request is a fixed GraphQL mutation or read and never submits" {
     AddThread("PRR_1", draft, hostile),
     AddReply("PRR_1", "thread", hostile),
     EditComment("PRRC_1", hostile),
+    DeleteComment(hostile),
   ]
   let allowed = [
     "addPullRequestReview", "addPullRequestReviewThread", "addPullRequestReviewThreadReply",
-    "updatePullRequestReviewComment",
+    "updatePullRequestReviewComment", "deletePullRequestReviewComment",
   ]
   let forbidden = [
-    "submitPullRequestReview", "event", "dismiss", "deletePullRequest", "resolveReviewThread",
+    "submitPullRequestReview", "event", "dismiss", "deletePullRequest(", "deletePullRequestReview(",
+    "resolveReviewThread",
   ]
   for operation in operations {
     let args = gh_args(operation)
