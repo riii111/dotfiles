@@ -52,6 +52,12 @@ def matches(path: str, targets: tuple[str, ...]) -> bool:
 def select(paths: list[str]) -> set[str]:
     selected: set[str] = set()
     for path in paths:
+        # The always-on ai-docs job installs and tests these npm dependencies.
+        if path in {
+            "scripts/ai-docs/package.json",
+            "scripts/ai-docs/package-lock.json",
+        }:
+            continue
         if path.endswith(".md"):
             # Cloud setup and the reply reminder consume these Markdown files, not just people.
             # No on-demand target is Markdown, so a README beside one selects nothing.

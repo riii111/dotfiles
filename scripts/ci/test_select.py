@@ -18,6 +18,12 @@ class SelectionTests(unittest.TestCase):
     def test_path_categories_and_ondemand_targets(self):
         cases = [
             (["README.md"], set()),
+            (
+                ["scripts/ai-docs/package.json", "scripts/ai-docs/package-lock.json"],
+                set(),
+            ),
+            (["scripts/ai-docs/package-lock.json", "flake.lock"], selector.full()),
+            (["scripts/ai-docs/new-input.json"], selector.full()),
             # No on-demand test reads Markdown, even under a directory it exercises.
             (["darwin/README.md"], set()),
             (["dot_codex/skills/example/SKILL.md"], {"cloud"}),
