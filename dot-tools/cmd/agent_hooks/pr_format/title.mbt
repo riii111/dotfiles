@@ -13,7 +13,7 @@ pub fn check_title(title : String) -> Array[String] {
       "タイトルはConventional Commitsのtypeで始め、`type: 概要` の形にする",
     )
   }
-  if has_mixed_space(title) {
+  if @text.has_mixed_space(title) {
     problems.push(
       "タイトルの日本語と英語の間にスペースを入れない",
     )

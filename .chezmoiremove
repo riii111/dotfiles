@@ -74,3 +74,4 @@ bin/git-tree
 .claude/hooks/git-worktree-post-add.sh
 .claude/hooks/log-permission-event.py
 .codex/skills/code-review
+.codex/skills/review-draft/references/voice.md

@@ -25,6 +25,7 @@ priv struct Draft {
   line : Int32
   side : Side
   body : String
+  verbatim : Bool
 }
 
 ///|

@@ -45,7 +45,7 @@ pub fn check_body(body : String) -> Array[String] {
       "IssueやPRの番号を文中に埋め込まない。Issueは先頭の `Close #N` の行に書き、PRの番号は書かない",
     )
   }
-  if lines.iter().any(has_mixed_space) {
+  if lines.iter().any(line => @text.has_mixed_space(line)) {
     problems.push(
       "本文の日本語と英語の間にスペースを入れない",
     )

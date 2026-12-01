@@ -337,6 +337,46 @@ async fn call(
 }
 
 ///|
+async test "refuses spacing in a line comment, reply, or generated edit before any write" {
+  let fake = Fake::new()
+  assert_eq(call(fake, add=[comment("src/a.txt", 11, "元の文案")]).code, 0)
+  let writes = fake.writes
+  let valid = comment("src/a.txt", 12, "APIを確認")
+  let bad = comment("src/a.txt", 12, "確認\nAPI を使う", level="[Q]\n")
+  let add = call(fake, add=[valid, bad])
+  assert_eq(add.code, 1)
+  assert_true(add.text.contains("src/a.txt:12"))
+  assert_true(add.text.contains("body lines 3"))
+  let reply : Json = { "thread": "thread-1", "body": "API を確認" }
+  assert_eq(call(fake, add=[valid], reply=[reply]).code, 1)
+  let edit : Json = { "id": "PRRC_1", "body": "[Q]\nAPI を確認" }
+  assert_eq(call(fake, add=[valid], update=[edit]).code, 1)
+  let delete : Json = { "id": "PRRC_1" }
+  assert_eq(call(fake, add=[bad], delete=[delete]).code, 1)
+  assert_eq(fake.writes, writes)
+  assert_eq(fake.stored.length(), 1)
+}
+
+///|
+async test "exact user wording and handwritten edits retain their spaces" {
+  let fake = Fake::new()
+  fake.manual("src/a.txt", 11, "人が書いた文面")
+  let manual : Json = { "id": "PRRC_1", "body": "API を確認" }
+  let supplied : Json = {
+    "thread": "thread-1",
+    "body": "確認した API",
+    "verbatim": true,
+  }
+  assert_eq(call(fake, reply=[supplied], update=[manual]).code, 0)
+  assert_eq(fake.stored[0].body, "API を確認")
+  assert_eq(split_marker(fake.stored[1].body).0, "確認した API")
+  let writes = fake.writes
+  let retry : Json = { "thread": "thread-1", "body": "確認した API" }
+  assert_eq(call(fake, reply=[retry]).code, 0)
+  assert_eq(fake.writes, writes)
+}
+
+///|
 async test "replies stay in the requested thread and pending review, retry without duplicates, and remain editable" {
   let fake = Fake::new()
   let one : Json = { "thread": "thread-1", "body": "ありがとう" }
@@ -779,7 +819,13 @@ async test "input beyond the fixed fields is refused" {
 ///|
 test "every request is a fixed GraphQL mutation or read and never submits" {
   let target = { owner: "o", name: "r", number: 7, }
-  let draft = { path: "a=b.txt", line: 3, side: Right, body: "true", }
+  let draft = {
+    path: "a=b.txt",
+    line: 3,
+    side: Right,
+    body: "true",
+    verbatim: false,
+  }
   let hostile = "@/etc/passwd -X POST submitPullRequestReview event"
   let reply_args = gh_args(AddReply("PRR_1", "PRRT_1", hostile))
   assert_true(reply_args.contains("review=PRR_1"))

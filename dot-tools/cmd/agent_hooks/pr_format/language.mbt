@@ -101,44 +101,6 @@ fn link_target_end(line : String, start : Int32) -> Int32? {
 }
 
 ///|
-fn is_japanese(char : Char) -> Bool {
-  let code = char.to_int()
-  (code >= 0x3040 && code <= 0x30FF) || (code >= 0x3400 && code <= 0x9FFF)
-}
-
-///|
 fn has_japanese(text : String) -> Bool {
-  text.iter().any(is_japanese)
-}
-
-///|
-fn is_ascii_word(char : Char) -> Bool {
-  char.is_ascii_alphabetic() || char.is_ascii_digit()
-}
-
-///|
-/// Mirrors `JA[ \t]+ASCII|ASCII[ \t]+JA`.
-fn has_mixed_space(text : String) -> Bool {
-  let chars = text.iter().collect()
-  let mut index = 0
-  while index < chars.length() {
-    guard chars[index] == ' ' || chars[index] == '\t' else {
-      index += 1
-      continue
-    }
-    let start = index
-    while index < chars.length() &&
-          (chars[index] == ' ' || chars[index] == '\t') {
-      index += 1
-    }
-    if start > 0 && index < chars.length() {
-      let before = chars[start - 1]
-      let after = chars[index]
-      if (is_japanese(before) && is_ascii_word(after)) ||
-        (is_ascii_word(before) && is_japanese(after)) {
-        return true
-      }
-    }
-  }
-  false
+  text.iter().any(@text.is_japanese)
 }

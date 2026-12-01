@@ -43,7 +43,7 @@ fn ends_with_noun(sentence : String) -> Bool {
   let code = char.to_int()
   (code >= 0x3400 && code <= 0x9FFF) ||
   (code >= 0x30A0 && code <= 0x30FF) ||
-  is_ascii_word(char)
+  @text.is_ascii_word(char)
 }
 
 ///|
