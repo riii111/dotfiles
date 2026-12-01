@@ -105,7 +105,19 @@ fn Fake::snapshot(self : Fake) -> Json {
   }
   let nodes : Array[Json] = match self.review {
     None => []
-    Some(id) => [review(id, self.viewer, comments), review("x", "mallory", [])]
+    Some(id) =>
+      [
+        review(id, self.viewer, comments),
+        review("x", "mallory", [
+          {
+            "id": "PRRC_mallory",
+            "path": "src/a.txt",
+            "line": 11,
+            "originalLine": 11,
+            "body": "[Q] theirs",
+          },
+        ]),
+      ]
   }
   {
     "data": {
@@ -572,6 +584,8 @@ async test "refuses deletions outside the pending review or mixed with other cha
     call(fake, delete=[target], update=[edit]),
     call(fake, delete=[target], add=[comment("src/a.txt", 11, "x")]),
     call(fake, delete=[target], sha=moved),
+    call(fake, delete=[{ "id": "PRRC_mallory" }]),
+    call(fake, update=[{ "id": "PRRC_mallory", "body": "[Q] mine" }]),
   ]
   for report in refused {
     assert_eq(report.code, 1)
@@ -582,6 +596,13 @@ async test "refuses deletions outside the pending review or mixed with other cha
   assert_eq(call(other, delete=[target]).code, 1)
   assert_eq(fake.writes + other.writes, writes)
   assert_eq(fake.stored.length(), 1)
+  let thread = Fake::new()
+  let first : Json = { "thread": "thread-1", "body": "first" }
+  assert_eq(call(thread, reply=[first]).code, 0)
+  let second : Json = { "thread": "thread-1", "body": "second" }
+  let thread_writes = thread.writes
+  assert_eq(call(thread, reply=[second], delete=[target]).code, 1)
+  assert_eq(thread.writes, thread_writes)
 }
 
 ///|

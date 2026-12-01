@@ -343,6 +343,8 @@ fn deletes_to_make(
   pull : Pull,
   deletes : Array[String],
   edits : Array[Edit],
+  replies : Array[Reply],
+  threads : Map[String, Array[String]],
 ) -> Array[Comment] raise Failure {
   let todo : Array[Comment] = []
   for id in deletes {
@@ -354,6 +356,13 @@ fn deletes_to_make(
     }
     if edits.iter().any(edit => edit.id == id) {
       raise Refused("\{id} is both an update and a deletion; choose one")
+    }
+    if replies
+      .iter()
+      .any(reply => threads.get(reply.thread).unwrap_or([]).contains(id)) {
+      raise Refused(
+        "\{id} is in a thread that this request replies to; submit them separately",
+      )
     }
     if !todo.iter().any(other => other.id == id) {
       todo.push(comment)
@@ -438,7 +447,7 @@ async fn run_request(
   let new_drafts = drafts_to_save(pull, owner, drafts)
   let new_replies = replies_to_save(pull, threads, owner, replies)
   let new_edits = edits_to_make(pull, edits)
-  let new_deletes = deletes_to_make(pull, deletes, edits)
+  let new_deletes = deletes_to_make(pull, deletes, edits, replies, threads)
   check_add_edit_conflicts(
     drafts,
     replies,
