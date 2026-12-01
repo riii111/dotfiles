@@ -29,54 +29,19 @@
       pinAtLeast =
         name: upstream: pinned: override:
         if reachesPin name upstream pinned then upstream else override;
-      # CVE-2026-111943: rebuild Go CLIs, not just the compiler on PATH.
+      # The locked nixpkgs builds Brotli and its consumers together. Keep its security floor
+      # while using the binary-cache derivations (including their upstream tests).
       securityOverlay =
         final: prev:
         let
-          # The shared instance avoids a second nixpkgs evaluation; these packages are not unfree.
-          upstream = nixpkgs.legacyPackages.${prev.stdenv.hostPlatform.system};
-          # One decision for the compiler and the builder, so Go CLIs never build with a Go other than `go`.
           goReachesPin = reachesPin "go" prev.go "1.27.3";
         in
         {
-          # The patched Brotli reaches these build tools only through their curl,
-          # so take them from the binary cache instead of rebuilding every package built with them.
-          inherit (upstream)
-            rustc
-            cargo
-            rustPackages
-            rustPlatform
-            haskell
-            haskellPackages
-            gitMinimal
-            ;
-          # CVE-2026-111497: also rebuild shared-library and Python consumers.
-          # The cached build-tool inherits above and the doCheck overrides below go with it.
-          brotli = pinAtLeast "brotli" prev.brotli "1.2.1" (
-            prev.brotli.overrideAttrs (
-              attrs: _: {
-                version = "1.2.1";
-                src = final.fetchFromGitHub {
-                  owner = "google";
-                  repo = "brotli";
-                  tag = "v${attrs.version}";
-                  hash = "sha256-llY72cYffDv0ugsH0p89xIPEbElV4L8u7U/Fe8hT3gI=";
-                };
-              }
-            )
-          );
-          # Brotli consumers rebuild locally, so their upstream tests run on this Mac instead of on Hydra.
-          # Skip the slow or load-sensitive ones; each already rebuilds, so no cached package is lost.
-          nodejs-slim_24 = prev.nodejs-slim_24.overrideAttrs { doCheck = false; };
-          harfbuzz = prev.harfbuzz.overrideAttrs { doCheck = false; };
-          # Nix fails to build only the missing outputs of PostgreSQL, and GC had removed some.
-          # Changing the derivation forces one full build; drop this once nixpkgs changes it.
-          postgresql_18 = prev.postgresql_18.overrideAttrs { dotfilesFullRebuild = 1; };
-          pythonPackagesExtensions = prev.pythonPackagesExtensions ++ [
-            (_: pyPrev: {
-              requests-cache = pyPrev.requests-cache.overridePythonAttrs { doCheck = false; };
-            })
-          ];
+          brotli =
+            assert nixpkgs.lib.assertMsg (nixpkgs.lib.versionAtLeast prev.brotli.version "1.2.1")
+              "brotli ${prev.brotli.version} predates the CVE-2026-111497 fix";
+            prev.brotli;
+          # CVE-2026-111943: rebuild Go CLIs when the upstream toolchain is too old.
           go = if goReachesPin then prev.go else final.go_1_27;
           buildGoModule = if goReachesPin then prev.buildGoModule else final.buildGo127Module;
         };
@@ -91,39 +56,19 @@
           };
         in
         {
-          # Nix can invalidate Mach-O signatures when rebuilding only missing outputs.
-          # Re-sign a separate build-time CLI; keep the shared library and its consumers unchanged.
-          nixpkgs.overlays = [
-            (final: prev: {
-              nixosOptionsDoc =
-                attrs:
-                prev.nixosOptionsDoc (
-                  attrs
-                  // {
-                    pkgs = final // {
-                      brotli = final.runCommand "brotli-docs-cli" { } ''
-                        mkdir -p "$out/bin"
-                        cp ${final.brotli}/bin/brotli "$out/bin/brotli"
-                        chmod u+w "$out/bin/brotli"
-                        source ${final.darwin.signingUtils}
-                        sign "$out/bin/brotli"
-                        "$out/bin/brotli" --version
-                        printf 'brotli documentation check' > input
-                        "$out/bin/brotli" -9 -c input > input.br
-                        "$out/bin/brotli" -d -c input.br > roundtrip
-                        cmp input roundtrip
-                      '';
-                    };
-                  }
-                );
-            })
-          ];
           # Replace the default tool with the same implementation using patched packages.
           system.tools.darwin-uninstaller.enable = false;
           environment.systemPackages = [
             (pkgs.callPackage "${source}/pkgs/darwin-uninstaller" { })
           ];
         };
+      # The upstream uninstaller uses the same pinned nixpkgs. Only import patched source
+      # when its nested evaluation actually needs the replacement Go toolchain.
+      darwinModules = [
+        { nixpkgs.overlays = [ securityOverlay ]; }
+      ] ++ nixpkgs.lib.optional
+        (nixpkgs.lib.versionOlder nixpkgs.legacyPackages.aarch64-darwin.go.version "1.27.3")
+        securityDarwinTools;
       # This dotfiles repo is macOS-only for now, so keep the shell darwin-only too.
       systems = [
         "aarch64-darwin"
@@ -131,7 +76,7 @@
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f system);
       # CI builds dot-tools and runs repo checks on Linux runners, without the darwin-only CLI profile.
       toolSystems = systems ++ [ "x86_64-linux" ];
-      # Build with unpatched nixpkgs: the overlay's Brotli reaches fetchurl via curl and would rebuild the fetcher chain.
+      # Build the shared tools with the standard nixpkgs package set.
       toolsFor = nixpkgs.lib.genAttrs toolSystems (
         system:
         let
@@ -466,7 +411,6 @@
         )
         // {
           # Only what `dotctl test` and its on-demand tests run; the daily shell builds unfree tools like terraform from source in CI.
-          # Take the tools from unpatched nixpkgs: the overlay's Brotli reaches rustc via curl, so git and ruff rebuild Rust.
           ci =
             let
               inherit (toolsFor.${system}) upstream;
@@ -506,19 +450,11 @@
 
       darwinConfigurations = {
         personal = nix-darwin.lib.darwinSystem {
-          modules = [
-            { nixpkgs.overlays = [ securityOverlay ]; }
-            securityDarwinTools
-            ./darwin/hosts/personal.nix
-          ];
+          modules = darwinModules ++ [ ./darwin/hosts/personal.nix ];
         };
 
         work = nix-darwin.lib.darwinSystem {
-          modules = [
-            { nixpkgs.overlays = [ securityOverlay ]; }
-            securityDarwinTools
-            ./darwin/hosts/work.nix
-          ];
+          modules = darwinModules ++ [ ./darwin/hosts/work.nix ];
         };
       };
     };
