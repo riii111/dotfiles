@@ -1,0 +1,2 @@
+# Match the Ruff version in the CI Nix shell. Hash for the Linux x86_64 wheel.
+ruff==0.17.4 --hash=sha256:2cd025509b2e15721b426fc70fd946d71f43b3db3b08e946dfec2d696d911690

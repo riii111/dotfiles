@@ -18,9 +18,27 @@ class SelectionTests(unittest.TestCase):
     def test_path_categories_and_ondemand_targets(self):
         cases = [
             (["README.md"], set()),
+            (
+                ["scripts/ai-docs/package.json", "scripts/ai-docs/package-lock.json"],
+                set(),
+            ),
+            (["scripts/ai-docs/package-lock.json", "flake.lock"], selector.full()),
+            (["scripts/ai-docs/new-input.json"], selector.full()),
             # No on-demand test reads Markdown, even under a directory it exercises.
             (["darwin/README.md"], set()),
             (["dot_codex/skills/example/SKILL.md"], {"cloud"}),
+            (
+                [
+                    "dot_codex/skills/test-value-audit/scripts/trial.py",
+                    "tests/test_cloud_setup.py",
+                ],
+                {"cloud", "skill_tests"},
+            ),
+            (
+                ["scripts/cloud-setup/skills.list", "bin/executable_dotctl"],
+                {"cloud", "skill_tests", "repo"},
+            ),
+            (["dot_codex/skills/test-value-audit/scripts/unknown.py"], selector.full()),
             # Unclassified paths select what --full does, on-demand tests included.
             (["nix/moonbit.nix"], selector.full()),
             (["new-unclassified-file"], selector.full()),
@@ -105,6 +123,19 @@ class SelectionTests(unittest.TestCase):
             (repo / "renamed.md").write_text("docs\n")
             git("commit", "-qam", "docs only")
             self.assertIn("repo=false", run("--before", before).stdout.splitlines())
+            # Removing a named fast-path test uses full discovery on the new tree.
+            for name in (*selector.CLOUD_TESTS, *selector.SKILL_TESTS):
+                test = repo / name
+                test.parent.mkdir(exist_ok=True)
+                test.touch()
+            git("add", "tests")
+            git("commit", "-qm", "skill tests")
+            before_delete = git("rev-parse", "HEAD")
+            git("rm", "tests/test_codex_cloud_worker.py")
+            git("commit", "-qm", "remove worker test")
+            lines = run("--before", before_delete).stdout.splitlines()
+            self.assertIn("repo=true", lines)
+            self.assertIn("nix=true", lines)
             # A new branch or a force push has no usable before, so check everything.
             for before in ("", "0" * 40, "1" * 40):
                 with self.subTest(before=before):
