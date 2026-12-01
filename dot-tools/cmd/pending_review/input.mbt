@@ -8,12 +8,14 @@ let max_body_length : Int32 = 60000
 priv struct Edit {
   id : String
   body : String
+  verbatim : Bool
 }
 
 ///|
 priv struct Reply {
   thread : String
   body : String
+  verbatim : Bool
 }
 
 ///|
@@ -28,11 +30,11 @@ priv struct Request {
 
 ///|
 fn parse_reply(entry : Json) -> Reply raise Failure {
-  check_keys(entry, ["thread", "body"])
+  check_keys(entry, ["thread", "body", "verbatim"])
   guard entry.field("thread").text() is Some(thread) && !thread.is_empty() else {
     raise Refused("every reply needs a thread id")
   }
-  { thread, body: comment_body(entry), }
+  { thread, body: comment_body(entry), verbatim: verbatim_body(entry), }
 }
 
 ///|
@@ -92,6 +94,15 @@ fn comment_body(entry : Json) -> String raise Failure {
 }
 
 ///|
+fn verbatim_body(entry : Json) -> Bool raise Failure {
+  match entry.field("verbatim") {
+    True => true
+    False | Null => false
+    _ => raise Refused("verbatim is a boolean")
+  }
+}
+
+///|
 let levels : Array[String] = [
   "[must]", "[should]", "[imo]", "[nits]", "[suggest]", "[Q]",
 ]
@@ -114,7 +125,7 @@ fn check_level(body : String) -> Unit raise Failure {
 
 ///|
 fn parse_draft(entry : Json) -> Draft raise Failure {
-  check_keys(entry, ["path", "line", "side", "body"])
+  check_keys(entry, ["path", "line", "side", "body", "verbatim"])
   let path = match entry.field("path").text() {
     Some(path) if !path.is_empty() && !path.contains("\n") => path
     _ => raise Refused("every comment needs a one-line path")
@@ -131,16 +142,16 @@ fn parse_draft(entry : Json) -> Draft raise Failure {
   }
   let body = comment_body(entry)
   check_level(body)
-  { path, line, side, body, }
+  { path, line, side, body, verbatim: verbatim_body(entry), }
 }
 
 ///|
 fn parse_edit(entry : Json) -> Edit raise Failure {
-  check_keys(entry, ["id", "body"])
+  check_keys(entry, ["id", "body", "verbatim"])
   guard entry.field("id").text() is Some(id) && !id.is_empty() else {
     raise Refused("every edit needs a comment id")
   }
-  { id, body: comment_body(entry), }
+  { id, body: comment_body(entry), verbatim: verbatim_body(entry), }
 }
 
 ///|

@@ -4,15 +4,23 @@ package "riii111/dot-tools/shared/text"
 // Values
 pub fn char_before(String, Int32) -> Char?
 
+pub fn has_mixed_space(String, unicode_space? : Bool) -> Bool
+
 pub fn has_word(String, String, from? : Int32) -> Bool
+
+pub fn is_ascii_word(Char) -> Bool
 
 pub fn is_boundary(String, Int32) -> Bool
 
 pub fn is_decimal(Char) -> Bool
 
+pub fn is_japanese(Char) -> Bool
+
 pub fn is_python_whitespace(Char) -> Bool
 
 pub fn is_word_char(Char) -> Bool
+
+pub fn mixed_space_lines(String) -> Array[Int32]
 
 pub fn split_lines(String) -> Array[String]
 

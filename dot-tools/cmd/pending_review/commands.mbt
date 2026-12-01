@@ -394,6 +394,21 @@ fn drafts_to_save(
 }
 
 ///|
+fn check_body_spacing(
+  location : String,
+  body : String,
+  verbatim : Bool,
+) -> Unit raise Failure {
+  guard !verbatim else { return }
+  let lines = @text.mixed_space_lines(body)
+  if !lines.is_empty() {
+    raise Refused(
+      "\{location} has spaces between Japanese and English on body lines \{lines.map(line => line.to_string()).join(", ")}",
+    )
+  }
+}
+
+///|
 async fn run_request(
   session : Session,
   request : Request,
@@ -416,6 +431,21 @@ async fn run_request(
   let new_replies = replies_to_save(pull, threads, owner, replies)
   let new_edits = edits_to_make(pull, edits)
   check_add_edit_conflicts(drafts, replies, threads, owner, new_edits)
+  for draft in new_drafts {
+    check_body_spacing(
+      "\{draft.path}:\{draft.line}",
+      draft.body,
+      draft.verbatim,
+    )
+  }
+  for reply in new_replies {
+    check_body_spacing(reply.thread, reply.body, reply.verbatim)
+  }
+  for (edit, comment) in new_edits {
+    if comment.owner is Some(_) {
+      check_body_spacing(edit.id, edit.body, edit.verbatim)
+    }
+  }
   // The pending-review snapshot reads at most 100 comments, so keep the result readable after all additions.
   if comments_of(pull).length() + new_drafts.length() + new_replies.length() >
     100 {

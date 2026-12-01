@@ -1,0 +1,9 @@
+import {
+  "moonbitlang/async",
+  "moonbitlang/async/stdio",
+  "riii111/dot-tools/shared/text",
+}
+
+supported_targets = "+native"
+
+pkgtype(kind: "executable")
