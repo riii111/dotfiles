@@ -24,6 +24,7 @@ priv struct Request {
   drafts : Array[Draft]
   replies : Array[Reply]
   edits : Array[Edit]
+  deletes : Array[String]
 }
 
 ///|
@@ -93,7 +94,7 @@ fn comment_body(entry : Json) -> String raise Failure {
 
 ///|
 let levels : Array[String] = [
-  "[must]", "[should]", "[imo]", "[nits]", "[suggest]", "[Q]",
+  "[must]", "[should]", "[imo]", "[nits]", "[suggest]", "[Q]", "[tweet]",
 ]
 
 ///|
@@ -144,6 +145,15 @@ fn parse_edit(entry : Json) -> Edit raise Failure {
 }
 
 ///|
+fn parse_delete(entry : Json) -> String raise Failure {
+  check_keys(entry, ["id"])
+  guard entry.field("id").text() is Some(id) && !id.is_empty() else {
+    raise Refused("every deletion needs a comment id")
+  }
+  id
+}
+
+///|
 fn is_name_char(char : Char) -> Bool {
   char.is_ascii_alphabetic() ||
   char.is_ascii_digit() ||
@@ -170,7 +180,9 @@ fn parse_target(json : Json) -> Target raise Failure {
 
 ///|
 fn parse_request(json : Json, default_owner : String?) -> Request raise Failure {
-  check_keys(json, ["repo", "pr", "sha", "owner", "add", "reply", "update"])
+  check_keys(json, [
+    "repo", "pr", "sha", "owner", "add", "reply", "update", "delete",
+  ])
   let sha = match json.field("sha").text() {
     Some(sha) if sha.length() == 40 &&
       sha
@@ -192,9 +204,10 @@ fn parse_request(json : Json, default_owner : String?) -> Request raise Failure 
   let drafts = parse_all(list(json, "add"), parse_draft)
   let replies = parse_all(list(json, "reply"), parse_reply)
   let edits = parse_all(list(json, "update"), parse_edit)
+  let deletes = parse_all(list(json, "delete"), parse_delete)
   // A chat that only edits or reads has no comments of its own to tell apart, so only additions need an owner.
   if (!drafts.is_empty() || !replies.is_empty()) && owner is None {
     raise Refused("add and reply need an owner; it defaults to CODEX_THREAD_ID")
   }
-  { target: parse_target(json), sha, owner, drafts, replies, edits, }
+  { target: parse_target(json), sha, owner, drafts, replies, edits, deletes, }
 }
