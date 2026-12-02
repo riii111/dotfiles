@@ -124,8 +124,8 @@ jobs:
       - name: Evaluate both Darwin configurations
         if: needs.select.outputs.nix == 'true' || needs.select.outputs.ondemand_darwin != ''
         run: |
-          nix eval --raw .#darwinConfigurations.personal.config.system.build.toplevel.drvPath
-          nix eval --raw .#darwinConfigurations.work.config.system.build.toplevel.drvPath
+          printf '%s\n' personal work | xargs -P 2 -I HOST \
+            nix eval --raw '.#darwinConfigurations.HOST.config.system.build.toplevel.drvPath'
       - name: Verify patched Python and ensurepip
         if: needs.select.outputs.nix == 'true'
         run: |
