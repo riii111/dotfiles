@@ -35,5 +35,5 @@ Mark one ready for review to run CI, merge it, then apply.
 From the repository root on Apple Silicon macOS or x86-64 Linux, run the repository tests and agent-hook integration tests with the same tools as CI.
 
 ```bash
-nix develop .#ci -c nix shell .#dot-tools -c ./bin/executable_dotctl test
+nix develop .#test -c ./bin/executable_dotctl test
 ```

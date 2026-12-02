@@ -409,13 +409,11 @@
             };
           }
         )
-        // {
-          # Only what `dotctl test` and its on-demand tests run; the daily shell builds unfree tools like terraform from source in CI.
-          ci =
-            let
-              inherit (toolsFor.${system}) upstream;
-            in
-            upstream.mkShellNoCC {
+        // (
+          let
+            inherit (toolsFor.${system}) upstream dotTools;
+            # The repository tests run these tools without compiling C/C++.
+            ci = upstream.mkShellNoCC {
               packages = with upstream; [
                 bashInteractive
                 chezmoi
@@ -429,7 +427,16 @@
                 zsh
               ];
             };
-        }
+          in
+          {
+            inherit ci;
+            # Only the full suite runs agent-hooks from dot-tools.
+            test = upstream.mkShellNoCC {
+              inputsFrom = [ ci ];
+              packages = [ dotTools ];
+            };
+          }
+        )
       );
 
       formatter = forAllSystems (
