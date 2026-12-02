@@ -302,7 +302,10 @@
             rust-analyzer
             selectedRustupTools
             sqruff
-            terraform
+            # Match go install's flags so root package tests reuse its compiled dependencies.
+            (terraform.overrideAttrs (old: {
+              checkFlags = (old.checkFlags or [ ]) ++ [ "-trimpath" ];
+            }))
             tmux
             yq-go # Go implementation behind the `yq` command.
             zsh-abbr
