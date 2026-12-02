@@ -415,7 +415,7 @@
             let
               inherit (toolsFor.${system}) upstream;
             in
-            upstream.mkShell {
+            upstream.mkShellNoCC {
               packages = with upstream; [
                 bashInteractive
                 chezmoi
