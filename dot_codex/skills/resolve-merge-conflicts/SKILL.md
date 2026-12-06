@@ -45,7 +45,13 @@ git merge-base <source> <target>
 git log --oneline --decorate <merge-base>..<target>
 ```
 
-4. 解消前にsourceとtargetの変更を読む。
+4. PRがある場合は、PRの情報から直接のbaseリポジトリ・ブランチを確認し、baseのtipと解消前のローカルheadをSHAで控える。
+   競合に手を入れる前に、パスを絞らず `git diff <PR-base-before>...<head-before>` でPR全体のパッチを保存する。
+   すでにマージ中なら、マージ前のheadを使う。
+   PRがない場合は既存の監査を続ける。
+   PRのbaseを特定できない場合も既存の監査を続け、PR全体の比較が未実施であることを報告する。
+
+5. 解消前にsourceとtargetの変更を読む。
 
 ```bash
 git diff --stat <merge-base>...<source>
@@ -56,7 +62,7 @@ git merge-tree $(git merge-base <source> <target>) <source> <target>
 `merge-tree`は読み取り専用のプレビューである。
 行を選ぶ前に、意味的な競合を特定するために使う。
 
-5. まだマージを開始しておらず、開始する依頼なら、baseを表示する競合形式でマージを開始する。
+6. まだマージを開始しておらず、開始する依頼なら、baseを表示する競合形式でマージを開始する。
 
 ```bash
 git -c merge.conflictStyle=zdiff3 merge --no-commit <target>
@@ -162,6 +168,15 @@ git diff --name-only <target-parent>..<target>
 
 `remerge-diff`は一時treeを作る。
 実行に失敗した場合だけ、Gitが一時objectを作成できる状態か確認する。
+
+## push前のPR差分の確認
+
+解消前のパッチを保存したPRでは、pushするコミットが確定したらPRの直接のbaseを再確認し、その時点のtipをSHAで控える。
+パスを絞らず `git diff <PR-base-after>...<pushするhead>` でPR全体のパッチを取得する。
+baseが変わった場合は、比較前後それぞれのbaseリポジトリ・ブランチとSHAを明記する。
+解消前のパッチと全ファイルの変更内容を比較し、増減・書き換えの理由を確認する。
+競合解消やbaseの更新に伴う妥当な変化は許容する。
+無関係な上流の変更が混ざっていれば、修正して再確認してからpushする。
 
 ## 完了報告
 
