@@ -29,7 +29,7 @@
     "textlint-rule-no-doubled-conjunctive-particle-ga": "3.0.1",
     "textlint-rule-no-doubled-joshi": "5.1.1",
     "textlint-rule-sentence-length": "5.2.1",
-    "unified-engine": "12.0.0"
+    "unified-engine": "12.0.1"
   },
   "overrides": {
     "@npmcli/map-workspaces": {
