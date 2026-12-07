@@ -25,6 +25,7 @@ worktreeに`*`だけの`.gitignore`を置いた`.reviewctl/`を作り、[依頼J
 候補はcommit済みで、追跡ファイルに未commitの変更がないことを`git status`で確認する。
 
 1. `harnexus-crew review --request <worktree>/.reviewctl/request.json`をサンドボックス外で一度実行する。
+   自律案件では、初回と再依頼のどちらも起動時に固定された世代を`--autonomy-generation <世代>`に渡す。
    Codexは`sandbox_permissions: require_escalated`を付け、Claudeはそのまま実行する（サンドボックス対象外）。
    パイプ・リダイレクト・`cd`などを付けず単独で実行する（付けると対象外にならない）。
    ユーザーがモデル設定を指定した場合だけ`--model`・`--thinking`を渡す。
@@ -34,6 +35,7 @@ worktreeに`*`だけの`.gitignore`を置いた`.reviewctl/`を作り、[依頼J
 3. 結果を受け取る。
    Codexはturnを終了し、reviewerの返信で次turnを始める。
    Claudeはharnexusの`wait_threads` / `read_thread`で待つ。
+   自律案件のreviewerは、起動時に渡された返却手順でworkerへ結果を返す。
 4. 依頼したreviewerの最終回答のbase/headが`harnexus-crew state --request <JSON>`の`base`・`head`と一致することを確認する。
    不一致や送信元が確認できない結果は採用せず、確認してから続ける。
    修正後は同じJSONのPR URL・参照文書を必要に応じて更新し、手順1から繰り返す。
