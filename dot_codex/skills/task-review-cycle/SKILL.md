@@ -12,6 +12,8 @@ Codex Cloudで起動されたworkerは、先に末尾の「Codex Cloud」の手�
 `"app":"t3"`を返す場合は、先に「T3 Code」を読む。
 
 commit済み候補をfreshなCodex reviewerへ渡し、以後は同じreview Taskで続ける。
+自律案件でも、担当worker自身がレビューを依頼し、結果を受けて続行する。
+親には候補を渡してレビューの起動を待たず、完了または判断が必要なときに報告する。
 修正・検証・review基点・完了条件は[task-worker](../task-worker/SKILL.md)に従う。
 LGTMの後に、owner・レビュアー・reviewerから伝えられた指摘への修正は、再レビューに回さない。
 対象の範囲と完了条件は、task-workerの「PRへの指摘対応」に従う。
@@ -32,7 +34,8 @@ worktreeに`*`だけの`.gitignore`を置いた`.reviewctl/`を作り、[依頼J
 3. 結果を受け取る。
    Codexはturnを終了し、reviewerの返信で次turnを始める。
    Claudeはharnexusの`wait_threads` / `read_thread`で待つ。
-4. 最終回答のbase/headが`harnexus-crew state --request <JSON>`の`base`・`head`と一致することを確認する。
+4. 依頼したreviewerの最終回答のbase/headが`harnexus-crew state --request <JSON>`の`base`・`head`と一致することを確認する。
+   不一致や送信元が確認できない結果は採用せず、確認してから続ける。
    修正後は同じJSONのPR URL・参照文書を必要に応じて更新し、手順1から繰り返す。
    LGTM後の指摘への修正では繰り返さない。
    判定保留なら不足を解消する。
@@ -63,6 +66,8 @@ Claudeモデルを指定された場合は、対応するモデルの指定を�
 
 worker checkoutでレビューし、branchやcheckoutは変更しないでください。
 受信メタデータにsource_thread_idがあればworkerのチャットIDと照合し、不一致は判定保留にしてください。
+依頼されたbase/headをGitで確認し、その固定差分の判定を進めてください。
+SHAが確認できない場合や依頼のSHAと異なる場合は判定保留にしてください。
 ローカル固定SHA差分をレビューし、PRとCIはPRのheadが候補SHAと一致する場合だけ根拠にしてください。
 base branchが進んだことだけを理由にLGTMを保留しないでください。
 参照文書に根拠がなく、人が答えないと決まらない判断は、決めた点・選んだもの・推奨を確認事項として結果に含めてください。
