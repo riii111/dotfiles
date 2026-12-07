@@ -70,7 +70,9 @@ Claudeモデルを指定された場合は、対応するモデルの指定を�
 ## レビュー時の確認事項
 
 worker checkoutでレビューし、branchやcheckoutは変更しないでください。
-受信メタデータにsource_thread_idがあればworkerのチャットIDと照合し、不一致は判定保留にしてください。
+受信メタデータにsource_thread_idがあれば、通常とworker起点の自律案件ではworkerのチャットIDと照合してください。
+旧方式の自律案件では、依頼文の`autonomy-review-return`にある固定された親の`threadId`と照合してください。
+依頼方式や期待するIDが分からない場合、またはIDが不一致の場合は判定保留にしてください。
 依頼されたbase/headをGitで確認し、その固定差分の判定を進めてください。
 SHAが確認できない場合や依頼のSHAと異なる場合は判定保留にしてください。
 ローカル固定SHA差分をレビューし、PRとCIはPRのheadが候補SHAと一致する場合だけ根拠にしてください。
