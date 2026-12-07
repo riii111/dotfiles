@@ -12,8 +12,11 @@ Codex Cloudで起動されたworkerは、先に末尾の「Codex Cloud」の手�
 `"app":"t3"`を返す場合は、先に「T3 Code」を読む。
 
 commit済み候補をfreshなCodex reviewerへ渡し、以後は同じreview Taskで続ける。
-自律案件でも、担当worker自身がレビューを依頼し、結果を受けて続行する。
-親には候補を渡してレビューの起動を待たず、完了または判断が必要なときに報告する。
+新規の自律案件では、担当worker自身がレビューを依頼し、結果を受けて続行する。
+旧方式で親が既にreviewerを起動した案件は、そのレビューが終わるまで親が同じ世代・reviewerで再依頼し、結果を照合してworkerへ返す。
+workerは候補を親に渡して結果を待ち、届いたbase/headが候補と一致することを確認する。
+この場合は以下の依頼と結果の受取の手順を使わない。
+それ以外は親にレビューの起動を依頼せず、完了または判断が必要なときに報告する。
 修正・検証・review基点・完了条件は[task-worker](../task-worker/SKILL.md)に従う。
 LGTMの後に、owner・レビュアー・reviewerから伝えられた指摘への修正は、再レビューに回さない。
 対象の範囲と完了条件は、task-workerの「PRへの指摘対応」に従う。
@@ -25,7 +28,7 @@ worktreeに`*`だけの`.gitignore`を置いた`.reviewctl/`を作り、[依頼J
 候補はcommit済みで、追跡ファイルに未commitの変更がないことを`git status`で確認する。
 
 1. `harnexus-crew review --request <worktree>/.reviewctl/request.json`をサンドボックス外で一度実行する。
-   自律案件では、初回と再依頼のどちらも起動時に固定された世代を`--autonomy-generation <世代>`に渡す。
+   workerから依頼する自律案件では、初回と再依頼のどちらも起動時に固定された世代を`--autonomy-generation <世代>`に渡す。
    Codexは`sandbox_permissions: require_escalated`を付け、Claudeはそのまま実行する（サンドボックス対象外）。
    パイプ・リダイレクト・`cd`などを付けず単独で実行する（付けると対象外にならない）。
    ユーザーがモデル設定を指定した場合だけ`--model`・`--thinking`を渡す。
@@ -35,7 +38,7 @@ worktreeに`*`だけの`.gitignore`を置いた`.reviewctl/`を作り、[依頼J
 3. 結果を受け取る。
    Codexはturnを終了し、reviewerの返信で次turnを始める。
    Claudeはharnexusの`wait_threads` / `read_thread`で待つ。
-   自律案件のreviewerは、起動時に渡された返却手順でworkerへ結果を返す。
+   workerから依頼した自律案件のreviewerは、起動時に渡された返却手順でworkerへ結果を返す。
 4. 依頼したreviewerの最終回答のbase/headが`harnexus-crew state --request <JSON>`の`base`・`head`と一致することを確認する。
    不一致や送信元が確認できない結果は採用せず、確認してから続ける。
    修正後は同じJSONのPR URL・参照文書を必要に応じて更新し、手順1から繰り返す。
