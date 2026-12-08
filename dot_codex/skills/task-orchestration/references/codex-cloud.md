@@ -29,7 +29,10 @@
 
 ## PR監視
 
-workerがDraft PRのURLを残したら、ローカルの統括チャットで [pr-watch-link](../../pr-watch-link/SKILL.md) に従ってそのPRを監視に登録する。
-再開時も、担当workerの報告と既存の監視先を確認し、未登録のPRだけを登録する。
-通知が届いたら、報告にあるPR URLと照合し、同じCloud workerへ届ける。
-送信結果を確認し、統括チャットにも中継の結果を残す。
+`attach` 済みのworkerが監視対象のリポジトリにPRを作成したら、Macのpr-wakeが作成履歴からworkerを通知先に登録する。
+確認には `pr-wake watch status --json` を使う。
+該当PRの通知先は `cloud:<workerのチャットID>` になる。
+
+既に統括が監視しているPRと、既存PRの監視を明示的に頼まれた場合は、統括からworkerへ中継する。
+後者は担当workerとPRを確認し、統括チャットで [pr-watch-link](../../pr-watch-link/SKILL.md) に従って登録する。
+通知を受け取ったら担当workerへ送り、送信結果を確認する。

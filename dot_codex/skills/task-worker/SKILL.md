@@ -136,7 +136,7 @@ baseの進行だけでは取り込み・全検証・再レビューを繰り返�
   レビュー依頼JSONや `harnexus-crew` は不要。
 - 最初のレビュー直前に取得したbase SHAを控え、各レビューではGitで照合したbase/headを渡す。
 - Draft PRを作成したら、そのURLをworkerチャットに残す。
-  PR監視は[ローカルの統括](../task-orchestration/references/codex-cloud.md#pr監視)が登録する。
+  統括に登録済みのworkerが作成したPRは、[Macのpr-wake](../task-orchestration/references/codex-cloud.md#pr監視)が監視する。
   worker側はCIを確認し、PRイベントを受け取ったら「PRへの指摘対応」に従う。
 - VMの再構築に備え、コミットのSHAとレビュー結果をworkerチャットに残す。
   再開時にcheckoutとreviewerの状態を確認する。
