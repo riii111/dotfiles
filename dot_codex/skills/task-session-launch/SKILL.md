@@ -17,9 +17,8 @@ description: |
 2. [起動依頼JSON](references/request.md)を保存する。
 3. `harnexus-crew launch --request <JSONの絶対パス>`をサンドボックス外で一度実行する。
    - harnexusの自律スレッドでは、`harnexus autonomy status`で有効と確かめた世代を`--autonomy-generation <世代>`に渡す。
-     workerへ返却先と送信手順が渡り、成果と相談が親へ返る。
+     workerとreviewerへの決まりは、harnexus-crewが起動時の指示に加える。
      世代を確かめられない場合も結果不明の場合も、通常のlaunchへ切り替えない。
-   - [目的単位の委任](../task-orchestration/references/goal-delegation.md)では、定時dispatchの対象外と確かめた項目だけ起動する。
    - Codexは`sandbox_permissions: require_escalated`を付ける。
      Claudeはそのまま実行する（サンドボックス対象外）。
      パイプ・リダイレクト・`cd`などを付けず単独で実行する（付けると対象外にならない）。
