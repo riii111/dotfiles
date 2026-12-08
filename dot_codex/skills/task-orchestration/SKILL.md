@@ -14,7 +14,7 @@ description: |
 workerとreviewerの起動はtask-session-launchとtask-review-cycleの設定に従う。
 
 開始時と再開時に、ユーザーが指定したタスク管理元を読む。
-目的単位で明示的に委任された案件では[定時dispatchの対象外](references/goal-delegation.md#定時dispatchの対象外だと確かめる)だと確認してから、起動・続行へ進む。
+目的単位で明示的に委任された案件は、[目的を任された案件の進め方](references/goal-delegation.md)に従う。
 新しい目的がIssue未満の粒度で届いた時や、証拠で計画を切り直す時は、[task-shaping](../task-shaping/SKILL.md)を直接読み、次の一片だけを起動に渡す。
 ローカルのCodexで統括する場合は、起動可否を判断する前に各taskの[Codex Cloud workerの登録](references/codex-cloud.md)を確認する。
 タスク管理元に記載された依存関係を確認する。
@@ -24,6 +24,7 @@ workerとreviewerの起動はtask-session-launchとtask-review-cycleの設定に
 積み先のPRがまだないtaskは、そのPRができるまで開始しない。
 管理元にない合意や必要な依存成果・担当境界は参照文書へ記録する。
 開始対象を選んだ同じturnで、タスクID・参照文書のパスとURL・許可された到達点を`$task-session-launch`へ渡す。
+harnexusの自律スレッドでは、登録の世代も渡す。
 Codex Cloudに割り当てるtaskは登録手順へ進む。
 中間報告で停止しない。
 
@@ -36,8 +37,6 @@ T3 Codeでは`t3_thread_wait`・`t3_thread_read`・`t3_thread_send`を使う。
 追加指示は最新の最終回答・明示エラー・履歴の進行に基づき、不足に限定する。
 idleやtimeoutだけで停止と判断せず、worker/reviewerの結果受取方式を変更しない。
 harnexus-crewの結果不明・モデル不一致は再送せず、ユーザーへ確認を求める。
-merge通知の自動受信や親Taskの自動再開は扱わない。
-目的単位の案件で証拠を受け取ったときは、[委任と成果の受け入れ](references/goal-delegation.md)に従う。
 
 ## Claude CodeのCloud
 
@@ -45,7 +44,6 @@ merge通知の自動受信や親Taskの自動再開は扱わない。
 workerはtask-session-launchの「Claude CodeのCloud」で起動する。
 開始済みかどうかは、既存のCodex Taskの代わりに`list_sessions`で確かめる。
 workerの完了・停止・指摘対応の報告は、各workerからの`send_message`で受け取る。
-この報告で統括役のturnが始まるため、「親Taskの自動再開は扱わない」は当てはまらない。
 進捗は`get_session`の`status_bucket`と`list_events`で確かめる。
 `status`は失敗したturnでも`idle`と読めるため、判断に使わない。
 workerのtaskを完了または中止にしたら、`archive_session`でそのworkerのセッションを閉じる。
