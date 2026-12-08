@@ -155,6 +155,42 @@ async test "approvals that need no repository" {
 }
 
 ///|
+async test "only the installed harnexus gets direct autonomy approval" {
+  let environment = { "HOME": "/home/u" }
+  let decide = async fn(command) {
+    @permission.decide("PermissionRequest", command, "/", environment)
+  }
+  let executable = "/home/u/.local/bin/harnexus"
+  for
+    command in [
+      "\{executable} autonomy status",
+      "\{executable} autonomy status 01a2-1234",
+      "\{executable} autonomy history 01a2-1234",
+      "\{executable} autonomy list",
+      "\{executable} autonomy event < /private/tmp/report.json",
+      "\{executable} autonomy continue < /private/tmp/report.json",
+      "\{executable} autonomy delegate < /private/tmp/report.json",
+    ] {
+    assert_true(decide(command) is Some(Allow), msg=command)
+  }
+  for
+    command in [
+      "\{executable} autonomy start < /private/tmp/report.json",
+      "\{executable} autonomy stop < /private/tmp/report.json",
+      "\{executable} call < /private/tmp/report.json",
+      "/tmp/harnexus autonomy event < /private/tmp/report.json",
+      "harnexus autonomy event < /private/tmp/report.json",
+      "PATH=/tmp \{executable} autonomy event < /private/tmp/report.json",
+      "\{executable} autonomy event < /private/tmp/report.json;touch",
+      "\{executable} autonomy event < /private/tmp/$(id)",
+      "\{executable} autonomy event < /private/tmp/report.json > /tmp/out",
+      "\{executable}\nautonomy event < /private/tmp/report.json",
+    ] {
+    assert_false(decide(command) is Some(Allow), msg=command)
+  }
+}
+
+///|
 async test "a configured helper is denied unless the command turns it off" {
   let external = ["^diff\\.external$"]
   assert_eq(
