@@ -94,6 +94,7 @@ class AgentHooksRegistrationTest(unittest.TestCase):
                 ],
             },
             ("personal", "dot_codex/hooks.json.tmpl"): {
+                "PostToolUse": [("^Bash$", None, "watch-created-pr.py")],
                 "PreToolUse": [(combined, None, "agent-hooks pre-tool-use --codex")],
                 "PermissionRequest": [
                     ("^Bash$", None, "agent-hooks permission-request")
@@ -108,7 +109,9 @@ class AgentHooksRegistrationTest(unittest.TestCase):
                         self.assertEqual(table.get(event), rows)
                 if path.startswith("dot_codex"):
                     # Codex has no reply reminder, comment review or permission log.
-                    self.assertEqual(set(table), {"PreToolUse", "PermissionRequest"})
+                    self.assertEqual(
+                        set(table), {"PreToolUse", "PostToolUse", "PermissionRequest"}
+                    )
 
 
 if __name__ == "__main__":
