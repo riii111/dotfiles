@@ -7,8 +7,9 @@ description: |
 
 # PR Watch Link
 
-Codex Cloudのworkerは、監視したいPR URLを[ローカルの統括](../task-orchestration/references/codex-cloud.md#pr監視)に渡す。
-Cloud workerの手順はここで終了し、登録は統括側で行う。
+統括に登録済みのCodex Cloud workerが新規作成したPRは、Macのpr-wakeが自動登録する。
+Codex Cloudで既存PRの監視を依頼された場合は、PR URLを[ローカルの統括](../task-orchestration/references/codex-cloud.md#pr監視)に渡す。
+この場合は統括チャットに登録して通知を中継する。
 その他の実行環境では、`harnexus-crew environment`が`"host":"claude"`を返す場合に「Claude CodeのCloud」を読む。
 
 1. `pr-wake watch link <PRのURL>`をサンドボックス外で一度実行する。
