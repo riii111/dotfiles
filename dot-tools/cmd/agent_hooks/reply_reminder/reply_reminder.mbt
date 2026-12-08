@@ -24,7 +24,7 @@ let long_rules : String =
   #|直前の返答が長かった。CLAUDE.mdの「対話」から再掲する。
   #|- 既定は200語以内。
   #|- 質問への答えを先に伝える。
-  #|- 相手が何を理解し、何を決め、何に使うかを考えて、必要な情報を選ぶ。
+  #|- 補足は、省くとその質問への答えや判断が変わる場合だけ添える。
 
 ///|
 /// A transcript can grow to many megabytes, and the last reply sits at its end.
