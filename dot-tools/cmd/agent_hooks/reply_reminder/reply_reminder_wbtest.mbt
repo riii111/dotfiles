@@ -121,7 +121,7 @@ test "reply_length counts prose without code blocks and whitespace" {
 }
 
 ///|
-async test "reminder quotes the length rules only after a long reply" {
+async test "reminder quotes the reply guidance only after a long reply" {
   let dir = @fs.tmpdir(prefix="reply-reminder-")
   defer @fs.rmdir(dir, recursive=true)
   let transcript = dir + "/transcript.jsonl"

@@ -1,5 +1,5 @@
 // Instructions read at session start lose effect as the conversation grows, so every prompt points back at the reply rules.
-// CLAUDE.md is already in context, so the pointer names its sections, and only a long reply gets its length rules quoted.
+// CLAUDE.md is already in context, so the pointer names its sections, and only a long reply gets the guidance quoted.
 
 ///|
 /// Returns the reply rules to add to the prompt, given the event's transcript.
@@ -12,7 +12,7 @@ pub async fn reminder(transcript : String) -> String {
 }
 
 ///|
-/// Characters of prose, without code blocks and whitespace, above which the length rules follow.
+/// Characters of prose, without code blocks and whitespace, above which the reply guidance follows.
 let long_reply : Int32 = 600
 
 ///|
@@ -22,10 +22,9 @@ let short_rules : String = "対話の返答はCLAUDE.mdの「人格」「対話�
 ///|
 let long_rules : String =
   #|直前の返答が長かった。CLAUDE.mdの「対話」から再掲する。
-  #|- 既定は200語以内
-  #|- 最初の1〜2文で要点を伝える
-  #|- 調査の経緯は必要な分だけ添える
-  #|- 短い回答にセクション見出しやTL;DRを付けない
+  #|- 既定は200語以内。
+  #|- 質問への答えを先に伝える。
+  #|- 相手が何を理解し、何を決め、何に使うかを考えて、必要な情報を選ぶ。
 
 ///|
 /// A transcript can grow to many megabytes, and the last reply sits at its end.
