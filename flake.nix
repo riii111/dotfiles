@@ -152,6 +152,25 @@
               meta = pkgs.python3.meta;
             }
           );
+          dailyPnpm = pinAtLeast "pnpm" pkgs.pnpm "12.22.0" (
+            pkgs.stdenvNoCC.mkDerivation (attrs: {
+              pname = "pnpm";
+              version = "12.22.0";
+              src = pkgs.fetchurl {
+                url = "https://registry.npmjs.org/@pnpm/exe.darwin-arm64/-/exe.darwin-arm64-${attrs.version}.tgz";
+                hash = "sha512-CU0m1tFFVW2QD2PDVTsdejYGoPzhMq04l/MnwhpCuM2iBXkMXqV52kH24U5A2SYULV4Y/TTYsKL5InKZblVNvw==";
+              };
+              nativeBuildInputs = [ pkgs.makeWrapper ];
+              dontStrip = true;
+              installPhase = ''
+                mkdir -p "$out/bin"
+                install -m755 pnpm "$out/bin/pnpm"
+                ln -s pnpm "$out/bin/pn"
+                makeWrapper "$out/bin/pnpm" "$out/bin/pnpx" --add-flags dlx
+                ln -s pnpx "$out/bin/pnx"
+              '';
+            })
+          );
           # Keep the security release and its patched bundled libraries together.
           dailyNode = pinAtLeast "nodejs_24" pkgs.nodejs_24 "24.22.1" (
             pkgs.stdenvNoCC.mkDerivation (attrs: {
@@ -295,7 +314,7 @@
             nix-direnv
             dailyNode
             pgcli
-            pnpm
+            dailyPnpm
             postgresql_18
             pspg
             ripgrep
@@ -359,6 +378,7 @@
             dailyCurl
             dailyNode
             dailyPython
+            dailyPnpm
             dailyUv
             cliProfile
             cliTrust
@@ -385,6 +405,7 @@
             python3 = cli.dailyPython;
             rustup = cli.pkgs.rustup;
             nodejs = cli.dailyNode;
+            pnpm = cli.dailyPnpm;
             ca-certificates = cli.cliTrust;
             default = cli.cliProfile;
           }

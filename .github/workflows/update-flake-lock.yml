@@ -128,7 +128,7 @@ jobs:
               | if length == 0 then "No direct tool version changes detected." else sort[] end
             '
             obsolete=$(jq -nr --arg data "$OBSOLETE" '
-              $data | fromjson | .[] | select(IN("go", "python3", "nodejs_24"))
+              $data | fromjson | .[] | select(IN("go", "python3", "nodejs_24", "pnpm"))
             ')
             if [ -n "$obsolete" ]; then
               echo
