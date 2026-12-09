@@ -30,6 +30,15 @@ exec zsh
 Nix and Neovim plugin updates arrive as Draft PRs.
 Mark one ready for review to run CI, merge it, then apply.
 
+To pull dotfiles, [harnexus](https://github.com/riii111/harnexus) and [harnexus-crew](https://github.com/riii111/harnexus-crew) and set them up in one run:
+
+```bash
+~/bin/dotctl sync-agent-tools
+```
+
+Dotfiles get `chezmoi apply` only, so a Nix update still needs `sync-nix-profile`.
+It clones a missing checkout with `ghq`, and changes nothing while a checkout is on a branch other than `main`.
+
 ## Test
 
 From the repository root on Apple Silicon macOS or x86-64 Linux, run the repository tests and agent-hook integration tests with the same tools as CI.
