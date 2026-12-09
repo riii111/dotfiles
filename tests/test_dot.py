@@ -242,5 +242,112 @@ class AgentHookTestsTest(unittest.TestCase):
                 self.assertEqual(result.returncode, expected, args)
 
 
+class SyncCheckoutsTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        # An inherited GIT_DIR would point git at this checkout instead.
+        environment = mock.patch.dict(
+            os.environ,
+            {k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+            clear=True,
+        )
+        environment.start()
+        self.addCleanup(environment.stop)
+
+    def init(self, path, branch="main"):
+        subprocess.run(["git", "init", "-q", "-b", branch, str(path)], check=True)
+        self.commit(path)
+
+    def commit(self, path):
+        subprocess.run(
+            [
+                "git",
+                "-C",
+                str(path),
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=test@example.com",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "change",
+            ],
+            check=True,
+        )
+
+    def target(self, name, setup=(("install",),), repo=None):
+        return cli.SyncTarget(
+            name=name,
+            path=self.root / name,
+            repo=repo,
+            setup=setup,
+            moved_notice=f"reopen {name}",
+        )
+
+    def sync(self, targets, failing=None, pull_moves=False):
+        self.calls = []
+
+        def run_command(args, cwd):
+            self.calls.append(args)
+            if args[:2] == ["ghq", "get"]:
+                self.init(self.root / args[2])
+            if args[:2] == ["git", "pull"] and pull_moves:
+                self.commit(cwd)
+            return subprocess.CompletedProcess(args, 1 if args == failing else 0)
+
+        with (
+            mock.patch.object(cli, "run_command", run_command),
+            mock.patch("sys.stdout") as stdout,
+            mock.patch("sys.stderr"),
+        ):
+            code = cli.sync_checkouts(targets)
+        printed = "".join(call.args[0] for call in stdout.write.call_args_list)
+        return code, printed
+
+    def test_changes_nothing_when_a_checkout_is_off_main(self):
+        self.init(self.root / "first")
+        self.init(self.root / "second", branch="topic")
+        with self.assertRaisesRegex(RuntimeError, "second is on topic, not main"):
+            self.sync([self.target("first"), self.target("second")])
+        self.assertEqual(self.calls, [])
+
+    def test_stops_at_the_first_failing_step(self):
+        self.init(self.root / "first")
+        self.init(self.root / "second")
+        code, printed = self.sync(
+            [
+                self.target("first", setup=(("build",), ("link",))),
+                self.target("second"),
+            ],
+            failing=["build"],
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(self.calls, [["git", "pull", "--ff-only"], ["build"]])
+        self.assertRegex(printed, r"^first: \w+ \(unchanged\), failed\n$")
+
+    def test_shows_the_notice_of_a_moved_checkout_when_its_setup_fails(self):
+        self.init(self.root / "app")
+        code, printed = self.sync(
+            [self.target("app")], failing=["install"], pull_moves=True
+        )
+        self.assertEqual(code, 1)
+        self.assertRegex(printed, r"^app: \w+ -> \w+, failed\nreopen app\n$")
+
+    def test_clones_a_missing_checkout(self):
+        code, printed = self.sync([self.target("app", repo="app")])
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            self.calls,
+            [["ghq", "get", "app"], ["git", "pull", "--ff-only"], ["install"]],
+        )
+        self.assertRegex(printed, r"^app: \w+ \(cloned\)\nreopen app\n$")
+
+
 if __name__ == "__main__":
     unittest.main()

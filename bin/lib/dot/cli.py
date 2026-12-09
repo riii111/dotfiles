@@ -46,6 +46,49 @@ WORK_TOOL_REPOS = {
 }
 
 
+class SyncTarget(NamedTuple):
+    name: str
+    path: Path
+    repo: str | None
+    setup: tuple[tuple[str, ...], ...]
+    moved_notice: str | None = None
+
+
+# Each .envrc pins the toolchain its install needs, so installs run through direnv.
+# nix develop would leave the Bun the harnexus command runs on open to garbage collection.
+# The same checkout's install script runs next, so allowing its .envrc adds no trust.
+AGENT_TOOLS = (
+    SyncTarget(
+        name="harnexus",
+        path=Path.home() / "ghq" / "github.com" / "riii111" / "harnexus",
+        repo="git@github.com:riii111/harnexus.git",
+        setup=(
+            ("direnv", "allow", "."),
+            ("direnv", "exec", ".", "bun", "install", "--frozen-lockfile"),
+            ("direnv", "exec", ".", "bun", "run", "install:cli"),
+        ),
+        moved_notice="Quit the ChatGPT app and reopen it with `harnexus open-app`.",
+    ),
+    SyncTarget(
+        name="harnexus-crew",
+        path=Path.home() / "ghq" / "github.com" / "riii111" / "harnexus-crew",
+        repo="git@github.com:riii111/harnexus-crew.git",
+        setup=(
+            ("direnv", "allow", "."),
+            ("direnv", "exec", ".", "scripts/install.sh"),
+            *(
+                (
+                    sys.executable,
+                    "scripts/link-autonomy-skills.py",
+                    str(Path.home() / host / "skills"),
+                )
+                for host in (".codex", ".claude")
+            ),
+        ),
+    ),
+)
+
+
 def run_capture(*args: str, cwd: Path | None = None) -> str:
     return subprocess.run(
         list(args),
@@ -625,6 +668,69 @@ def command_work_tools_update(args: argparse.Namespace) -> int:
     return 1 if failures else 0
 
 
+def pull_and_set_up(target: SyncTarget) -> bool:
+    for step in (("git", "pull", "--ff-only"), *target.setup):
+        result = run_command(list(step), target.path)
+        if result.returncode != 0:
+            print_process_failure(f"{target.name}: {shlex.join(step)}", result)
+            return False
+    return True
+
+
+def sync_checkouts(targets: list[SyncTarget]) -> int:
+    cloned = set()
+    for target in targets:
+        if target.repo is None or target.path.exists():
+            continue
+        result = run_command(["ghq", "get", target.repo], Path.home())
+        if result.returncode != 0:
+            print_process_failure(f"{target.name} clone", result)
+            return 1
+        cloned.add(target.name)
+
+    # A later checkout off main would leave earlier ones updated, so all are checked first.
+    for target in targets:
+        branch = run_capture("git", "branch", "--show-current", cwd=target.path)
+        if branch != "main":
+            raise RuntimeError(
+                f"{target.name} is on {branch or 'a detached HEAD'}, not main: "
+                f"{target.path}"
+            )
+
+    summary = []
+    notices = []
+    succeeded = True
+    for target in targets:
+        before = run_capture("git", "rev-parse", "--short", "HEAD", cwd=target.path)
+        succeeded = pull_and_set_up(target)
+        after = run_capture("git", "rev-parse", "--short", "HEAD", cwd=target.path)
+        if target.name in cloned:
+            state = f"{after} (cloned)"
+        elif before == after:
+            state = f"{after} (unchanged)"
+        else:
+            state = f"{before} -> {after}"
+        summary.append(f"{target.name}: {state}" + ("" if succeeded else ", failed"))
+        if target.moved_notice and (target.name in cloned or before != after):
+            notices.append(target.moved_notice)
+        if not succeeded:
+            break
+
+    # The next run reports a moved checkout as unchanged, so a failed run prints this too.
+    print("\n".join(summary + notices))
+    return 0 if succeeded else 1
+
+
+def command_sync_agent_tools(_: argparse.Namespace) -> int:
+    dotfiles = SyncTarget(
+        name="dotfiles",
+        path=Path(run_capture("chezmoi", "source-path")),
+        repo=None,
+        setup=(("chezmoi", "apply"),),
+    )
+    return sync_checkouts([dotfiles, *AGENT_TOOLS])
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="dotctl")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -684,6 +790,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     work_tools_update_parser.add_argument("name", nargs="?")
     work_tools_update_parser.set_defaults(func=command_work_tools_update)
+
+    sync_agent_tools_parser = subparsers.add_parser(
+        "sync-agent-tools",
+        help="pull and install dotfiles, harnexus and harnexus-crew",
+    )
+    sync_agent_tools_parser.set_defaults(func=command_sync_agent_tools)
 
     return parser
 
