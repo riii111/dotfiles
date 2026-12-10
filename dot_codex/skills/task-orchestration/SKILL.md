@@ -35,6 +35,8 @@ T3 Codeでは`t3_thread_wait`・`t3_thread_read`・`t3_thread_send`を使う。
 進捗はwait_threadsの最新snapshotとcursorで追い、履歴が必要な場合だけread_threadで最新1turn・出力なしから読む。
 不足する履歴や出力だけ追加取得する。
 追加指示は最新の最終回答・明示エラー・履歴の進行に基づき、不足に限定する。
+workerから相談が届いたら、委任範囲と根拠を確かめ、範囲内なら推奨方針を同じworkerへ返す。
+ユーザーに留保された判断は、選択肢と推奨を添えてユーザーに確認する。
 idleやtimeoutだけで停止と判断せず、worker/reviewerの結果受取方式を変更しない。
 harnexus-crewの結果不明・モデル不一致は再送せず、ユーザーへ確認を求める。
 

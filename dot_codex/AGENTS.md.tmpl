@@ -1,6 +1,7 @@
 {{ template "agents-common.md" . }}
 ## Codex操作
 
+本人が委任した通常のworkerは、起動時に明示された実際の起動元に、担当タスク内の相談と完了報告を`codex_app__send_message_to_thread`で送ってよい。
 レビュー結果を`codex_app__send_message_to_thread`でworkerチャットへ返却し、受理を確認する。
 
 ## Issue候補
