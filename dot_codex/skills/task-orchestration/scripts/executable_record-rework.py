@@ -42,23 +42,11 @@ def record(path, observation):
             if key in seen and seen[key] != old:
                 raise ValueError("existing history contains conflicting observations")
             seen[key] = old
-        matching = [
-            old
-            for old in rows
-            if (old["case_id"], old["incident_id"])
-            == (row["case_id"], row["incident_id"])
-        ]
-        if row in matching:
-            return "unchanged"
-        if matching:
-            latest = max(matching, key=lambda old: old["at"])
-            if row["at"] <= latest["at"]:
-                raise ValueError("observation conflicts with existing history")
-            if all(
-                row[field] == latest[field]
-                for field in ("cause", "action", "status", "evidence")
-            ):
+        key = (row["case_id"], row["incident_id"], row["at"])
+        if key in seen:
+            if seen[key] == row:
                 return "unchanged"
+            raise ValueError("observation conflicts with existing history")
         stream.seek(0, os.SEEK_END)
         if stream.tell():
             stream.seek(stream.tell() - 1)

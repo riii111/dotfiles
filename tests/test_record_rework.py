@@ -1,4 +1,6 @@
 import json
+import datetime
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -42,9 +44,12 @@ class RecordReworkTest(unittest.TestCase):
     def test_retries_are_deduplicated_and_changes_retained(self):
         self.assertEqual(self.record(OBSERVATION).stdout.strip(), "recorded")
         self.assertEqual(self.record(OBSERVATION).stdout.strip(), "unchanged")
-        same = {**OBSERVATION, "at": "2026-12-12T01:03:03Z"}
-        self.assertEqual(self.record(same).stdout.strip(), "unchanged")
-        resolved = {**same, "status": "resolved", "evidence": "result:abc"}
+        resolved = {
+            **OBSERVATION,
+            "at": "2026-12-12T01:03:03Z",
+            "status": "resolved",
+            "evidence": "result:abc",
+        }
         self.assertEqual(self.record(resolved).stdout.strip(), "recorded")
         self.assertEqual(self.rows(), [OBSERVATION, resolved])
 
@@ -55,11 +60,38 @@ class RecordReworkTest(unittest.TestCase):
             {**OBSERVATION, "status": "resolved"},
             {**OBSERVATION, "at": "2026-02-30T00:00:00Z"},
             {**OBSERVATION, "evidence": ""},
-            {**OBSERVATION, "at": "2026-12-12T01:02:02Z"},
         ):
             with self.subTest(row=row):
                 self.assertNotEqual(self.record(row).returncode, 0)
                 self.assertEqual(self.path.read_bytes(), before)
+
+    @unittest.skipUnless(shutil.which("agents-retro"), "agents-retro unavailable")
+    def test_late_observation_preserves_reopened_incident(self):
+        now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+
+        def at(seconds):
+            return (now - datetime.timedelta(seconds=seconds)).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            )
+
+        first = {**OBSERVATION, "at": at(30)}
+        resolved = {
+            **first,
+            "at": at(20),
+            "status": "resolved",
+            "evidence": "result:abc",
+        }
+        reopened = {**first, "at": at(10), "evidence": "event:reopened"}
+        for row in (first, reopened, resolved, resolved):
+            self.assertEqual(self.record(row).returncode, 0)
+        report = subprocess.run(
+            ["agents-retro", "agent-rework", "--input", str(self.path), "--days", "7"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(json.loads(report.stdout)["reopened"], 1)
+        self.assertEqual(len(self.rows()), 3)
 
     def test_broken_history_is_not_extended(self):
         self.path.write_text('{"broken":true}\n')
