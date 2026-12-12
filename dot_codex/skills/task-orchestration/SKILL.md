@@ -42,7 +42,8 @@ T3 Codeでは`t3_thread_wait`・`t3_thread_read`・`t3_thread_send`を使う。
 workerから相談が届いたら、委任範囲と根拠を確かめ、範囲内なら推奨方針を同じworkerへ返す。
 ユーザーに留保された判断は、選択肢と推奨を添えてユーザーに確認する。
 idleやtimeoutだけで停止と判断せず、worker/reviewerの結果受取方式を変更しない。
-harnexus-crewの結果不明・モデル不一致は再送せず、ユーザーへ確認を求める。
+harnexus-crewの結果不明・モデル不一致では再送せず、起動担当が確認した状態と、ユーザーがAppで確かめる点を伝える。
+その結果に依存する作業だけを保留し、許可済みの独立した作業は続ける。
 
 ## Claude CodeのCloud
 

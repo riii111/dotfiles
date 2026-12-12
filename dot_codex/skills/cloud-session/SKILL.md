@@ -2,7 +2,7 @@
 name: cloud-session
 description: |
   Claude CodeのCloudセッションを新しく始めるか既存のものを引き継ぎ、Codex AppのClaudeチャットで見て話せるようにする。
-  「これをCloudでやって」「このCloudセッションを引き継いで」と頼まれたときに使う。
+  Claude CodeのCloudを指定された場合や、claude.ai/codeのURLを渡された場合に使う。Codex Cloudは対象外。
 ---
 
 # Cloud Session
@@ -10,7 +10,9 @@ description: |
 このチャットの最初のメッセージが `/cloud <ID>` だけなら、このスキルを使わない。
 それは harnexus がこのチャットをセッションにつなぎ損ねたものなので、そのことだけを伝える。
 
-1. 新しく始めるか、既存のセッションを引き継ぐかを決める。
+1. 依頼、URL、プロジェクトでの合意から対象サービスを特定する。
+   「Cloud」だけで送信先が決まらない場合は起動前に確認する。
+   Claude CodeのCloudなら、新しく始めるか既存のセッションを引き継ぐかを決める。
    引き継ぐ場合は、対象のセッションのIDか`claude.ai/code`のURLを確かめる。
    分からなければユーザーに聞く。
 2. `harnexus cloud`をサンドボックス外で一度実行する。

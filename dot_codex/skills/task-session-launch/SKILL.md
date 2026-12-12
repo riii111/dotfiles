@@ -27,9 +27,10 @@ description: |
      Cursorを指定する場合は`harnexus cursor models --json`で得た`cursor-`付きの実在するモデルIDを`--model`に渡す。
      `--thinking`はそのモデルに対応する値を明示された場合だけ渡す。
      T3 Codeでは`--thinking`を渡さず、思考量の指定はworkerの作成後にT3 Codeで設定するようユーザーに伝える。
-4. 出力のthreadId・model・effortを報告する。
-   失敗時は理由を報告して停止し、create_threadを直接呼ばない。
-   T3 Codeでは`t3_thread_launch`も直接呼ばない。
+4. 成功したら出力のthreadId・model・effortを報告する。
+   結果不明・モデル不一致なら再送せず、下記の手順で状態を確認する。
+   失敗が確定したら理由を報告し、その起動を終了する。
+   create_threadやT3 Codeの`t3_thread_launch`を直接呼ばない。
 
 同じprojectIdとtaskIdの再実行は既存workerを返し、新規作成しない。
 結果不明・モデル不一致は`harnexus-crew state --request <JSON>`で確認する。
