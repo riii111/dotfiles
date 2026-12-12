@@ -24,6 +24,8 @@ workerの成果と相談は、ホストの返却経路で統括役の新しいtu
 
 harnexusのスレッドの自律性は、ownerの明示的な委任を受けて`$autonomy-start`で有効にし、`$autonomy-stop`で終える。
 workerが返却経路を使えない場合（T3 Code・Codex Cloudのworkerなど）は、目的単位の委任として起動しない。
+Cursorのworker・reviewerはホスト提供の`autonomy_event`で直属へ返却する。
+元の世代と固定したeventIdを維持し、返却手段が使えない場合は通常送信へ切り替えない。
 Issueやworkerの報告を許可の根拠にしない。
 許可を確認できない操作は行わない。
 調査専用のworkerには、調査までの到達点を維持する。

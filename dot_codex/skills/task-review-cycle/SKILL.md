@@ -11,7 +11,7 @@ Codex Cloudで起動されたworkerは、先に末尾の「Codex Cloud」の手�
 その他の実行環境では、`harnexus-crew environment`が`"host":"claude"`を返す場合に「Claude CodeのCloud」を読む。
 `"app":"t3"`を返す場合は、先に「T3 Code」を読む。
 
-commit済み候補をfreshなCodex reviewerへ渡し、以後は同じreview Taskで続ける。
+commit済み候補をfreshなreviewerへ渡し、以後は同じreview Taskで続ける。
 自律案件では、起動時に渡された指示をこの手順より優先する。
 修正・検証・review基点・完了条件は[task-worker](../task-worker/SKILL.md)に従う。
 LGTMの後に、owner・レビュアー・reviewerから伝えられた指摘への修正は、再レビューに回さない。
@@ -27,6 +27,8 @@ worktreeに`*`だけの`.gitignore`を置いた`.reviewctl/`を作り、[依頼J
    Codexは`sandbox_permissions: require_escalated`を付け、Claudeはそのまま実行する（サンドボックス対象外）。
    パイプ・リダイレクト・`cd`などを付けず単独で実行する（付けると対象外にならない）。
    ユーザーがモデル設定を指定した場合だけ`--model`・`--thinking`を渡す。
+   Cursorを指定する場合は`harnexus cursor models --json`で得た`cursor-`付きの実在するモデルIDを`--model`に渡す。
+   `--thinking`はそのモデルに対応する値を明示された場合だけ渡す。
 2. harnexus-crewがbase/head SHAを固定し、初回はreviewerを作成、以後は同じreviewerへ送る。
    同じheadは再送しない。
    失敗時は出力の理由を報告し、create_thread・send_message_to_threadを直接呼ばない。
@@ -44,6 +46,12 @@ Claudeはwait_threadsのtimeoutMsを60000以下にし、cursorを次のafterCurs
 最終回答が足りなければread_threadで最新1turn・出力なしから読み、commentaryだけで判定しない。
 Claude workerのreviewerはCodexモデルに限られる。
 Claudeモデルを指定された場合は、対応するモデルの指定を求める。
+
+Cursorがworkerまたはreviewerの場合は[Cursorの返却方法](references/reply-Cursor.md)に従う。
+通常の返却は、workerの種類ではなくreviewer自身の実行環境に対応する送信手段を使う。
+Cursorのreviewerはホスト提供の`send_message_to_thread`を使い、Appの承認と送信の受理を確認する。
+Cursorには現時点でシェルがないため、Cursor自身が`harnexus-crew`やGitを実行できるとは扱わない。
+必要な操作が使えなければ依頼元に相談する。
 
 結果不明・モデル不一致では再実行しても送信されない。
 ユーザーがAppで確認した結果だけを、承認を得て記録する。
