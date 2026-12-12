@@ -19,6 +19,15 @@ class DispatchCheck(unittest.TestCase):
             (desk / "items").mkdir()
             self.assertEqual(check(desk, True), "clear")
 
+    def test_retained_records_require_case_by_case_comparison(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            desk = Path(tmp)
+            (desk / "items").mkdir()
+            (desk / "items/old.yaml").write_text("key: manual:other\nstatus: done\n")
+            self.assertEqual(check(desk, True), "inspect-records")
+            (desk / "config.yaml").touch()
+            self.assertTrue(check(desk, True).startswith("review:"))
+
     def test_does_not_clear_ambiguous_ownership(self):
         for entry in (
             "config.yaml",

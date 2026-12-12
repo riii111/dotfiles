@@ -11,14 +11,17 @@ def check(root: Path, unscheduled: bool) -> str:
         entries = {entry.name for entry in root.iterdir()}
         if entries.intersection({"config.yaml", ".lock"}):
             return "review: inspect dispatch configuration or active run"
+        records = False
         for name in ("items", "requests"):
             if name in entries:
                 path = root / name
-                if path.is_symlink() or next(path.iterdir(), None) is not None:
-                    return f"review: inspect dispatch {name}"
+                if path.is_symlink():
+                    return f"review: unexpected symlink in {name}"
+                if next(path.iterdir(), None) is not None:
+                    records = True
     except OSError as error:
         return f"review: {error}"
-    return "clear"
+    return "inspect-records" if records else "clear"
 
 
 if __name__ == "__main__":
