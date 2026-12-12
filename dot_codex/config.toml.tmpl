@@ -15,7 +15,6 @@
 # Global Defaults
 # =============================================================================
 plan_mode_reasoning_effort = {{ $models.clients.codex.plan_thinking | toJson }}
-review_model = {{ $models.clients.codex.review_model | toJson }}
 personality = "pragmatic"
 project_doc_max_bytes = 65536
 
@@ -103,9 +102,8 @@ appearanceDarkCodeThemeId = "catppuccin"
 appearanceTheme = "system"
 git-branch-prefix = ""
 git-pr-instructions = """
-- 対象リポジトリにcreate-pr SKILLがあれば従い、なければPRテンプレートがある場合はそれに従う。
-- 内容について
-  変更内容は、diffを見ればわかるレベルの内容は冗長なので書かない。物理レベルではなく論理レベルでの情報を記述する。
+対象リポジトリに create-pr スキルがあれば、作成手順に従う。
+タイトルと本文は AGENTS.md の PR 規約を優先し、テンプレートは規約に沿う範囲で使う。
 """
 git-commit-instructions = """
 Conventional Commitに準拠。
