@@ -1,8 +1,8 @@
 ---
 name: task-worker
 description: |
-  割り当てられたtaskを再読し、Git worktreeで実装、独立レビュー、必須検証、Draft PRとCI成功まで進める。
-  `$task-session-launch`から起動された実装Taskで使う。
+  `$task-session-launch` から作業を割り当てられたときに使う。
+  起動依頼に応じて、調査、実装と検証、Draft PR と CI、マージのうち許可された段階まで進める。
 ---
 
 # Task Worker
@@ -43,7 +43,9 @@ Non-blockingの未対応だけでは再レビューしない。
 最終検証やCIで候補を修正した場合も、新headを独立レビューする。
 全検証は修正のたびに繰り返さず、LGTM後の最終headでリポジトリ所定の必須検証を完了する。
 
-そのheadを通常のpushで公開し、create-pr SKILL、なければPR templateと直近の慣例に従ってDraft PRを作成・更新する。
+そのheadを通常のpushで公開し、Draft PRを作成・更新する。
+対象リポジトリに create-pr スキルがあれば、作成手順に従う。
+タイトルと本文は「資料作成」の PR 規約を優先し、テンプレートは規約に沿う範囲で使う。
 Draft PRを初めて作成したら、実行環境に応じた方法でPR監視を始める。
 Cloud workerは末尾の各Cloud節の手順を使う。
 ローカルworkerは`harnexus-crew name --pr <PRのURL>`をサンドボックス外で一度実行する。

@@ -3,7 +3,6 @@
 .codex/skills/task-completion-report
 .codex/skills/completion-report
 .codex/skills/gh-pr-comments
-.codex/skills/task-orchestration/scripts
 .codex/skills/task-orchestration/tests
 .codex/skills/task-worker/scripts
 .codex/skills/task-worker/tests

@@ -1,4 +1,4 @@
 interface:
   display_name: "Task Worker"
-  short_description: "担当taskを実装し、Draft PRとレビュー反復を進める。"
-  default_prompt: "$task-workerを使い、担当taskを実装してDraft PRを作成してください。"
+  short_description: "起動依頼で許可された範囲まで担当作業を進める。"
+  default_prompt: "$task-worker を使い、起動依頼の「進めてよい範囲」まで作業してください。確認した結果と未検証の点を報告してください。"

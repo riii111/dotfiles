@@ -9,8 +9,8 @@
   },
   "skills": {
     "orchestration": {
-      "model": "gpt-6.2-sol",
-      "thinking": "high"
+      "model": "gpt-6.3-astra",
+      "thinking": "medium"
     },
     "dispatch": {
       "model": "claude-opus-5-5",
@@ -23,9 +23,8 @@
   },
   "clients": {
     "codex": {
-      "review_model": "gpt-5.5",
       "plan_thinking": "medium",
-      "subagent_model": "gpt-5.6-luna",
+      "subagent_model": "gpt-6-luna",
       "subagent_thinking": "xhigh"
     }
   }
