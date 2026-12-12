@@ -47,6 +47,11 @@ def record(path, observation):
             if seen[key] == row:
                 return "unchanged"
             raise ValueError("observation conflicts with existing history")
+        if any(
+            all(old[field] == row[field] for field in FIELDS if field != "at")
+            for old in rows
+        ):
+            return "unchanged"
         stream.seek(0, os.SEEK_END)
         if stream.tell():
             stream.seek(stream.tell() - 1)
