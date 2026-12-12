@@ -19,7 +19,7 @@ prompt / skill を自己再読ではなく、実行結果から調整する。
 1. 静的チェック
    - 対象prompt/skillのdescriptionと本文を読む。
    - trigger / 用途説明と、本文の手順が噛み合っているか確認する。
-   - 明らかな乖離があれば、empirical実行前に直す。
+   - 変更前の指示を保存し、気づいた問題は仮説として記録する。
 
 2. baseline準備
    - 現実的なシナリオを2-3個用意する。
@@ -28,16 +28,17 @@ prompt / skill を自己再読ではなく、実行結果から調整する。
    - 最低1項目は `[critical]` にする。
    - 結果を見た後でchecklistを変えない。
 
-3. fresh subagent実行
-   - シナリオごとに新しいsubagentを起動する。
-   - 対象prompt/skill、シナリオ、checklist、report formatを渡す。
-   - 意図した修正案や仮説は、検証対象でない限り渡さない。
+3. シナリオの実行
+   - 初回は変更前の指示を使う。
+   - シナリオごとに会話履歴を引き継がない新しいsubagentを起動する。
+   - 通常の依頼文、利用者が示した受入条件、作業に必要な資料を渡す。
+   - 自動選択の評価ではスキル名を教えず、本文の評価では対象の指示を指定する。
+   - 評価用のchecklist、仮説、修正案は評価者だけが持つ。
 
-4. 両面評価
-   - subagent自己申告から、不明瞭点・裁量補完・再試行を集める。
-   - 成果物から、checklistを `○` / `×` / `partial` で採点する。
+4. 評価
+   - 評価者が成果物と操作記録を照合し、checklistを `○` / `×` / `partial` で採点する。
    - `[critical]` が全て `○` の場合だけ成功とする。
-   - 定性的な曖昧さを主信号にする。
+   - 採点後、必要に応じて実行者に不明瞭点・裁量で補った点・再試行を聞き、原因を調べる。
      時間やtool countは補助扱いにする。
 
 5. 1テーマだけ直す
@@ -46,34 +47,8 @@ prompt / skill を自己再読ではなく、実行結果から調整する。
    - 無関係な改善は次のiterationに回す。
 
 6. fresh subagentで再実行
-   - 同じsubagentを再利用しない。
+   - 同じシナリオ・実行環境・推論設定で手順3〜4を繰り返し、変更前と比較する。
    - 新しい曖昧さが2iteration連続で出ない、または改善コストが見合わなくなったら止める。
-
-## Subagent prompt template
-
-```markdown
-あなたは <target prompt/skill> を白紙で読む実行者です。
-
-## Target prompt
-<全文、または読むべきpath>
-
-## Scenario
-<現実的なタスク設定>
-
-## Requirement checklist
-1. [critical] <must-pass requirement>
-2. <requirement>
-3. <requirement>
-
-## Task
-対象promptに従ってscenarioを実行し、期待される成果物を生成してください。
-その後、次の形式で報告してください。
-- 成果物
-- 要件達成: 各checklist項目を ○ / × / partial と理由で評価
-- 不明瞭点
-- 裁量補完
-- 再試行
-```
 
 ## Reporting
 

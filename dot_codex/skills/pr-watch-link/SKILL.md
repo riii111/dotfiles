@@ -23,7 +23,8 @@ Codex Cloudで既存PRの監視を依頼された場合は、PR URLを[ローカ
    別のチャットがすでに監視しているPRは登録できず、そのチャットIDがエラーに出る。
    PRのURLは`https://github.com/<owner>/<repo>/pull/<番号>`の形が必要。
 
-届いた知らせへの対応は、task-workerの「PRへの指摘対応」に従う。
+監視だけの依頼では、届いた知らせの内容と必要な判断を報告する。
+修正を委任された担当だけが、許可された範囲でtask-workerの「PRへの指摘対応」に従う。
 知らせは、ownerが`pr-wake watch sender`で登録した送信用チャットから届く。
 
 ## Claude CodeのCloud

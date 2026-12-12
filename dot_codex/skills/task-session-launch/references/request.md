@@ -19,6 +19,8 @@
   合意・規約・判断記録も必要な参照だけ加える。
 - completionTarget: ユーザーが許可した到達点。
   implementationは実装・検証、draft_prはDraft PR・CI成功、mergeはマージまで。
+  調査専用の値がないため、調査だけを委任するときは `implementation` を使い、[調査の進め方](../../task-worker/references/research.md)の絶対パスをdocumentRefsの末尾に加える。
+  調査範囲と成果物の指定は参照文書に残す。
 - projectId: list_projectsで選んだGit repositoryのprojectId。
   T3 Codeでは`t3_project_list`で選ぶ。
 - startingBranch: 任意。

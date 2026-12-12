@@ -109,9 +109,8 @@ ADRが要件定義そのものを目的にしていない限り、EpicのFR/NFR�
 
 ## 書き方
 
-文体は `../cognitive-rhythm-writing/SKILL.md` と `../japanese-tech-writing/SKILL.md` の規範に従う。
-ただしADRでは節間の橋渡し文を書かない。
-各セクションは結論から独立に始める。
+各決定を単独で読めるように、節間の橋渡し文を省く。
+`../japanese-tech-writing/SKILL.md` は用語・表記と根拠の確認に使う。
 
 - 決定を先に、理由を後に書く。
 - 決定ごとの本文は、まず結論を短く書き、その後に影響範囲を説明する。
