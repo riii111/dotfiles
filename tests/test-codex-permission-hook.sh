@@ -176,13 +176,25 @@ git -C "$tmpdir" remote set-url origin https://example.com/riii111/test.git
 expect_silent permission_request 'git push origin HEAD'
 expect_silent permission_request 'git fetch origin'
 
+# OpenSSH selects the user's config independently of HOME, so pass the test config explicitly.
+mkdir -p "$test_home/.ssh"
+cat >"$test_root/ssh" <<EOF
+#!/bin/sh
+exec "$(command -v ssh)" -F "\$HOME/.ssh/config" "\$@"
+EOF
+chmod +x "$test_root/ssh"
+export PATH="$test_root:$PATH"
+
 git -C "$tmpdir" remote set-url origin git@github.com:riii111/test.git
+: >"$test_home/.ssh/config"
 expect_allowed 'git push origin HEAD'
 
-mkdir -p "$test_home/.ssh"
+printf 'Host github.com\n  HostName example.com\n' >"$test_home/.ssh/config"
+expect_silent permission_request 'git push origin HEAD'
+
 printf 'Host github.com\n  HostName ssh.github.com\n  Port 443\n' >"$test_home/.ssh/config"
 expect_allowed 'git push origin HEAD'
-rm -f "$test_home/.ssh/config"
+: >"$test_home/.ssh/config"
 
 git -C "$tmpdir" switch -q -c main
 expect_silent permission_request 'git push origin HEAD'
