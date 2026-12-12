@@ -48,7 +48,7 @@ def main():
         env["CODEX_THREAD_ID"] = event["session_id"]
     try:
         result = subprocess.run(
-            [Path.home() / ".local/bin/pr-wake", "watch", "link", url],
+            [Path.home() / ".local/bin/harnexus-crew", "watch", "--link", url],
             env=env,
             capture_output=True,
             text=True,
