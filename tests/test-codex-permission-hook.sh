@@ -61,6 +61,26 @@ expect_silent() {
 	fi
 }
 
+mkdir -p "$test_home/.local/bin" "$test_root/shadow"
+printf '#!/bin/sh\nexit 0\n' >"$test_home/.local/bin/harnexus"
+printf '#!/bin/sh\nexit 0\n' >"$test_root/shadow/harnexus"
+chmod +x "$test_home/.local/bin/harnexus" "$test_root/shadow/harnexus"
+for command in \
+	'harnexus autonomy status 01a2-1234' \
+	'harnexus autonomy history 01a2-1234' \
+	'harnexus autonomy list' \
+	'harnexus autonomy event < /private/tmp/report.json' \
+	'harnexus autonomy continue < /private/tmp/report.json' \
+	'harnexus autonomy delegate < /private/tmp/report.json'; do
+	PATH="$test_home/.local/bin:$PATH" expect_allowed "$command"
+done
+PATH="$test_root/shadow:$test_home/.local/bin:$PATH" expect_silent permission_request \
+	'harnexus autonomy event < /private/tmp/report.json'
+PATH="$test_home/.local/bin:$PATH" expect_silent permission_request \
+	'harnexus autonomy event < /private/tmp/report.json; touch /tmp/nope'
+PATH="$test_home/.local/bin:$PATH" expect_silent pre_tool_use \
+	'harnexus autonomy event < /private/tmp/report.json'
+
 # A command no rule could approve starts no Git, and the denial checks and approvals share their Git lookups.
 git_log="$test_root/git.log"
 mkdir -p "$test_root/bin"

@@ -26,6 +26,7 @@ pub async fn decide(
   let home = environment.get("HOME").unwrap_or("")
   if words is Some(["gh", "auth", "status"]) ||
     is_task_dispatch_lock_release(words, home) ||
+    safe_autonomy_request(command, home, environment) ||
     safe_git_request(words, cwd, environment, has_config) ||
     safe_push(words, cwd, environment, has_config) {
     Some(Allow)
