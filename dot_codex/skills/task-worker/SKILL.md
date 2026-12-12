@@ -42,7 +42,8 @@ Cursorの自律委任では、起動時の元の許可・世代と直属の返�
 `pending`・`unknown`は受領記録で照合し、再送しない。
 停止・世代違い・返却手段が使えない場合は通常送信に切り替えず停止する。
 返却の受理だけで相手のturnや作業の完了と判断しない。
-自律委任でreviewerを起動・続行する場合は、ホスト提供の`autonomy_delegate`・`autonomy_continue`を元の許可に従って使う。
+子への委任・続行を明示された場合は、ホスト提供の`autonomy_delegate`・`autonomy_continue`を元の許可に従って使う。
+レビュー依頼には指定されたcrewの手順を使い、CLIが使えなければ依頼元に相談する。
 
 候補をcommitする。
 `implementation`（実装・検証まで）の場合は検証結果とcommitを報告して完了する。
