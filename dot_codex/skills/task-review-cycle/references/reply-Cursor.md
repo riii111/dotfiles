@@ -8,6 +8,7 @@ Cursorのreviewerはホスト提供の`send_message_to_thread`を使い、Appの
 自律委任では、起動時の元の許可・世代を使い、直属の依頼元に`autonomy_event`で返す。
 reviewerは登録された親を`parentThreadId`、起動元のworkerを`threadId`に指定する。
 Cursorのreviewerはホスト提供の`autonomy_event`を使う。
+それ以外のreviewerは`harnexus autonomy event`を使う。
 操作ごとのeventIdと入力を送信前に記録する。
 `not_sent`だけ同じ世代・宛先・eventId・入力で再試行し、`pending`・`unknown`は受領記録で照合して再送しない。
 停止・世代違い・返却手段が使えない場合は通常送信へ切り替えず停止する。
