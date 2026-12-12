@@ -5,7 +5,7 @@
 Codexのreviewerは`codex_app__send_message_to_thread`を使う。
 Cursorのreviewerはホスト提供の`send_message_to_thread`を使い、Appの承認と送信の受理を確認する。
 
-自律委任では、起動時の元の許可・世代を使い、直属の依頼元に`autonomy_event`で返す。
+自律委任では、起動時の元の許可・世代を使い、直属の依頼元に返す。
 reviewerは登録された親を`parentThreadId`、起動元のworkerを`threadId`に指定する。
 Cursorのreviewerはホスト提供の`autonomy_event`を使う。
 それ以外のreviewerは`harnexus autonomy event`を使う。
