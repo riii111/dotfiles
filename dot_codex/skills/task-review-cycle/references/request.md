@@ -15,11 +15,16 @@ T3 Codeでは`t3_project_list`でprojectIdを選ぶ。
 }
 ```
 
-workerAIはCodexまたはClaudeで、reviewerの返却方法を決める。
+workerAIは依頼元のCodex・Claude・Cursorを指定し、reviewerの返却方法を決める。
+reviewerに指定するモデルとは別の項目とする。
 taskIdは管理元内の対象識別子。
+レビュー依頼でもworkerの起動時と同じtaskIdを使う。
 documentRefsは管理元を先頭に置く絶対パス・HTTPS URLの配列で、合意・規約・判断記録も文書として参照する。
 資料本文や補足文をJSONへ入れない。
 workerのチャットIDはharnexus-crewが`CODEX_THREAD_ID`から取得する。
+Cursorではホスト提供の`current_thread_id`を使って実際の呼び出し元を確認する。
+シェルが利用可能な構成では、対象コマンドの呼び出しに限りそのIDを`CODEX_THREAD_ID`に渡す。
+親のIDの継承や本文の自己申告は使わない。
 checkoutは`~/.codex/worktrees/`配下のworker worktreeに限る。
 T3 Codeでは、チャットIDを`T3CODE_THREAD_ID`から取得し、checkoutは`~/.t3/worktrees/`配下に限る。
 

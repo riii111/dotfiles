@@ -24,6 +24,8 @@ description: |
      パイプ・リダイレクト・`cd`などを付けず単独で実行する（付けると対象外にならない）。
    - モデルと思考量は`harnexus-crew`の既定に任せる。
      ユーザーが別モデルを指定した場合だけ`--model`・`--thinking`を渡す。
+     Cursorを指定する場合は`harnexus cursor models --json`で得た`cursor-`付きの実在するモデルIDを`--model`に渡す。
+     `--thinking`はそのモデルに対応する値を明示された場合だけ渡す。
      T3 Codeでは`--thinking`を渡さず、思考量の指定はworkerの作成後にT3 Codeで設定するようユーザーに伝える。
 4. 出力のthreadId・model・effortを報告する。
    失敗時は理由を報告して停止し、create_threadを直接呼ばない。
@@ -34,6 +36,10 @@ description: |
 最上位の`workerThreadId`・`pending`・`pendingThreadId`・`requested`/`actual`を見る。
 ユーザーがAppで確認した結果だけを、承認を得て記録する。
 送信済みなら`harnexus-crew resolve --request <JSON> --sent [--thread-id <ID>]`、未送信なら`--not-sent`で記録する。
+
+Cursorの親からは、現時点でシェルを使えないため`harnexus-crew`やモデル一覧のCLIを実行できない。
+利用可能な返却・委任ツールと元の許可の範囲で進め、CLIが必要な操作は依頼元に相談する。
+ホストの`current_thread_id`は実際のスレッドIDを返すが、CLIが使えることを意味しない。
 
 ## PRの積み方
 

@@ -23,13 +23,28 @@ Codex Cloudで起動されたworkerは、先に末尾の「Codex Cloud」を読�
 同じ条件で、完了時は起動元にも結果を送る。
 Codex Appでは`codex_app__send_message_to_thread`を使う。
 harnexus内のClaudeでは`mcp__codex_link__send_message_to_thread`、T3 Codeでは`t3_thread_send`を使う。
+Cursorではホスト提供の`send_message_to_thread`を使い、Appの承認と送信の受理を確認する。
 起動元または送信の許可が明示されていない場合は送信せず、結果をこのチャットに報告する。
 送信に失敗した場合は、結果と失敗をこのチャットに報告する。
 参照文書に[調査の進め方](references/research.md)がある場合は、それに従い、以降の実装・レビュー・PRの手順は使わない。
 ただし、続行の指示が調査の進め方を使わず到達点を変えると伝えた場合は、その到達点で以降の手順に従う。
 割り当てられたGit worktreeでConventionalな英語branchを作り、実装する。
-自身のTask IDはCodex・Claudeとも`CODEX_THREAD_ID`とする。
+自身のスレッドIDはCodex・Claudeとも`CODEX_THREAD_ID`とする。
+レビュー依頼JSONのtaskIdはスレッドIDではなく、起動時に渡された管理元の識別子を使う。
 `harnexus-crew environment`が`"app":"t3"`を返すT3 Codeでは`T3CODE_THREAD_ID`とする。
+Cursorではホスト提供の`current_thread_id`で実際のスレッドIDを確認する。
+現時点のCursorにはシェルがないため、CLIによるbranch作成・検証・レビュー依頼などを実行済みと扱わない。
+必要な操作が利用できなければ依頼元に相談し、別経路で権限を広げない。
+
+Cursorの自律委任では、起動時の元の許可・世代と直属の返却先を維持し、ホスト提供の`autonomy_event`で相談・完了を返す。
+操作ごとにeventIdと入力を送信前に記録する。
+`not_sent`だけ同じ世代・宛先・eventId・入力で再試行できる。
+`pending`・`unknown`は受領記録で照合し、再送しない。
+停止・世代違い・返却手段が使えない場合は通常送信に切り替えず停止する。
+返却の受理だけで相手のturnや作業の完了と判断しない。
+子への委任・続行を明示された場合は、ホスト提供の`autonomy_delegate`・`autonomy_continue`を元の許可に従って使う。
+レビュー依頼には指定されたcrewの手順を使い、CLIが使えなければ依頼元に相談する。
+
 候補をcommitする。
 `implementation`（実装・検証まで）の場合は検証結果とcommitを報告して完了する。
 `draft_pr`（Draft PR・CI成功まで）と`merge`（マージまで）の場合は[task-review-cycle](../task-review-cycle/SKILL.md)を読み、独立レビューを受ける。
