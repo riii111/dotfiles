@@ -10,7 +10,7 @@
   "skills": {
     "orchestration": {
       "model": "gpt-6.3-astra",
-      "thinking": "high"
+      "thinking": "medium"
     },
     "dispatch": {
       "model": "claude-opus-5-5",
