@@ -4,8 +4,8 @@
     "thinking": "xhigh"
   },
   "reviewer": {
-    "model": "gpt-6.2-sol",
-    "thinking": "high"
+    "model": "gpt-6.3-astra",
+    "thinking": "medium"
   },
   "skills": {
     "orchestration": {
