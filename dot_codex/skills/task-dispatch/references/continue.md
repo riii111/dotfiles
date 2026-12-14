@@ -24,6 +24,7 @@
 | 4   | 同じ理由の`continue_sent`が、最後の`launched`の後に`limits.max_continues`件ある      | 送らずに`needs_decision`にし、繰り返し止まった位置を`next_action`に書く                                     |
 | 5   | 上のどれでもない                                                                     | 送る                                                                                                        |
 
+送信直前に[自律委任中の仕事を除く](../SKILL.md#自律委任中の仕事を除く)の一覧を取り直し、委任された項目は飛ばす。
 送るときは、先に`attempts`に`continue_sent`を追記してファイルへ書く。
 その後、`codex_app__send_message_to_thread`の`threadId`に`worker_thread`を指定して送る。
 同じ項目に複数の理由があれば1通にまとめ、`continue_sent`は理由ごとに書く。

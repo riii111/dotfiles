@@ -72,6 +72,25 @@ Scheduled Taskの作業ディレクトリは`~/agent-desk/`とし、gitでは管
 
 1回の実行は`limits.run_minutes`分までとし、時間を過ぎたら新しい項目に手を付けず、記録へ進む。
 
+## 自律委任中の仕事を除く
+
+予定・起動・報告・その返事では、lock取得後に次を実行する。
+
+```sh
+harnexus autonomy list | python3 ~/.codex/skills/task-orchestration/references/dispatch-check.py
+```
+
+`owners` にあるkeyは、委任中だけ予定への掲載・承認・新規起動・続行から外す。
+英字の大小を区別せず、Issueのリポジトリと番号で照合する。
+手動登録の別名も同じ仕事なら外す。
+`unresolved` は該当スレッドの登録から対象を照合する。
+一覧を取得できない場合は再取得し、確認できなければその回の起動・送信を保留して理由を記録する。
+
+台帳とGitHubの照合は続ける。
+委任中の項目に限り、未使用の予定は `plan_cancelled`、有効なOKは `approval_revoked`（note：自律委任）で閉じる。
+委任終了後は次回の一覧から消えるため、通常の判断に戻す。
+完了済みの成果や作成済みのPRを確認してから未完の仕事だけを候補にする。
+
 ## 実行別の手順
 
 開始時の確認を済ませ、該当する手順だけを行う。

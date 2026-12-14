@@ -105,7 +105,10 @@ OKのない`planned`は起動せず、そのまま残す。
 noteが`引き継ぎ`の項目は、`review_ready`で台帳の`pr`がopenなら起動する。
 上の確認を通らなかった`planned`も、`plan_cancelled`に確認の番号を書いて閉じる。
 
+確認3では、自律委任の終了を確認できた過去のlaunchは、起動中・稼働中のworkerがなく成果も確認済みなら重複に数えない。
+
 新規起動は、上の確認をすべて通ったものだけ次の順に進める。
+起動依頼の作成直前に[自律委任中の仕事を除く](../SKILL.md#自律委任中の仕事を除く)の一覧を取り直し、委任された項目は飛ばす。
 
 1. `requests/<file>.json`を[起動依頼JSON](../../task-session-launch/references/request.md)の書式で作る。
    - `taskId`：keyから`gh:`を除いた値（例：`org/repo#456`）。
