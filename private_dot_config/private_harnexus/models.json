@@ -13,7 +13,7 @@
       "thinking": "medium"
     },
     "dispatch": {
-      "model": "claude-opus-5-5",
+      "model": "gpt-6.3-astra",
       "thinking": "medium"
     },
     "explore": {

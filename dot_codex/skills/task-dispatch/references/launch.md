@@ -13,8 +13,8 @@
 | 取り消し                 | OKがあれば`approval_revoked`、未使用の`planned`に`plan_cancelled`を記録する（どちらもnote：返事で取り消し）                                                                                                                                                                                                                                                                                                                              |
 | 量                       | [新規起動する件数](#新規起動する件数)に従い、枠が増えたら[追加分](#追加分と外れた仕事)を見せる                                                                                                                                                                                                                                                                                                                                           |
 | 予定で聞いた問いへの答え | [決めたことのメモ](#決めたことのメモ)に残し、その項目を[判定し直す](plan.md#着手できるか判断する)。`ready`になれば改めてOKを聞かず、`planned`（note：`launch 答え`）と`approved`（note：`答え`）を記録して、ほかのOKと同じく翌朝に起動する。`ready`にならなければ、何が足りないかを返す                                                                                                                                                  |
-| 候補にないIssueの指定    | `sources`の`repo:`と同じリポジトリのIssueだけ受ける。クエリにも`add`にも当たらなければ、担当になっていないことを伝えて始めてよいかを聞き、OKなら`discovered`で追加して[判定する](plan.md#着手できるか判断する)。`ready`なら`planned`（note：`launch 指定`）と`approved`（note：`担当外でOK`）を記録して翌朝に起動する                                                                                                                    |
-| 既存PRの引き継ぎの依頼   | ownerがPRを指して作り直しを頼んだら、PRが閉じるIssueを台帳で探し（なければ`discovered`で追加して判定する）、`pr`にそのPRを書く。`planned`（note：`launch 指定 引き継ぎ`）と`approved`（note：`担当外でOK`）を記録し、依頼の方針を[決めたことのメモ](#決めたことのメモ)に残して翌朝に起動する。`review_ready`のままでよい                                                                                                                 |
+| Issueを指定した委任      | [途中引き継ぎ](plan.md#issue指定の途中引き継ぎ)に従う。質問・候補への追加と起動の承認を区別する。                                                                                                                                                                                                                                                                                                                                        |
+| 既存PRの引き継ぎの依頼   | ownerがPRを指して作り直しを頼んだら、PRが閉じるIssueを台帳で探し（なければ`discovered`で追加して判定する）、`pr`にそのPRを書く。`planned`（note：`launch 指定 引き継ぎ`）と`approved`（note：`担当外でOK`）を記録し、依頼の方針を[決めたことのメモ](#決めたことのメモ)に残して翌朝に起動する。`review_ready`のままでよい。                                                                                                               |
 | 仕事の種類の指定         | 「調査で」なら`kind: research`、「実装で」なら`kind: implementation`を書く。調査の範囲や成果の書き先、実装へ進めることは[決めたことのメモ](#決めたことのメモ)に残す。種類を変えたら、`ready`の項目も含めて新しい種類の基準で[判定し直す](plan.md#着手できるか判断する)。`ready`になれば、予定で聞いた問いへの答えと同じく`planned`と`approved`を記録して翌朝に起動か続行する。`running`の項目は種類を変えず、Appでworkerに伝えるよう返す |
 | workerのモデルの指定     | 新規起動の項目なら、未使用の`planned`のnoteに`model=<モデル> thinking=<思考量>`を足す。思考量の指定がなければ`thinking`は書かない。続行の項目には効かないことを返す                                                                                                                                                                                                                                                                      |
 | 休み                     | 未使用の`planned`をすべて取り消しと同じに扱う。退勤時刻は記録しない                                                                                                                                                                                                                                                                                                                                                                      |
@@ -85,14 +85,14 @@ OK済みの項目は翌朝の早朝の実行で起動する。
 予定作成の実行で`ready`の項目を新規起動として予定に載せる前と、起動する直前に、次をすべて確かめる。
 通らなければ表の扱いにし、`status`を変えたら`attempts`に記録して、次の項目へ進む。
 
-| 確認                                                                                                                                                                                                                 | 通らないとき                                                                                     |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| 1. `worker_thread`が空である。`planned`のnoteが`引き継ぎ`の項目は確かめず、新しいworkerを起動して`worker_thread`を置き換える                                                                                         | 新規起動にせず、[続行の送信](continue.md)の理由`resume`で既存workerへの続行として扱う            |
-| 2. Issueに紐づく未mergeのPRがない。`owner`以外の担当者もいない。ownerがスレッドでIssueを指して頼んだ項目（`planned`のnoteが`launch 指定`）は、担当者を確かめない。noteが`引き継ぎ`の項目は、台帳の`pr`のPRを数えない | `needs_decision`                                                                                 |
-| 3. `harnexus-crew state`（`--request`なし）の記録に、同じIssueを指す別のlaunchがない。taskIdが別の書き方（`#456`・`456`など）のものと、documentRefsに同じIssueのURLを含むものも探す                                  | `needs_decision`                                                                                 |
-| 4. 依存先（blocked by）がすべて完了している、または未完了の依存先が積み先のPRだけである。Issueが今も`sources`のクエリか`add`に当たるか、有効なOKのnoteが`担当外でOK`で、`exclude`にない                              | 依存先が未完了なら`ready`のまま`next_action`に依存先を書く。候補から外れていれば`needs_decision` |
-| 5. `codex_app__list_projects`を一度呼び、パスの`git remote get-url origin`がIssueのリポジトリと一致するprojectが1つだけある                                                                                          | `needs_decision`                                                                                 |
-| 6. 積み先を選んだ場合（起動直前は`planned`のnoteの積み先）、積み先のPRがopenで、mainから2段目までにあり、そのbranchをbaseにするopenのPRがない                                                                        | 積まずに起動せず、`plan_cancelled`で閉じる。積み方は次の予定で決め直す                           |
+| 確認                                                                                                                                                                                                                 | 通らないとき                                                                           |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| 1. `worker_thread`が空である。`planned`のnoteが`引き継ぎ`の項目は確かめず、新しいworkerを起動して`worker_thread`を置き換える                                                                                         | 新規起動にせず、[続行の送信](continue.md)の理由`resume`で既存workerへの続行として扱う  |
+| 2. Issueに紐づく未mergeのPRがない。`owner`以外の担当者もいない。ownerがスレッドでIssueを指して頼んだ項目（`planned`のnoteが`launch 指定`）は、担当者を確かめない。noteが`引き継ぎ`の項目は、台帳の`pr`のPRを数えない | `needs_decision`                                                                       |
+| 3. `harnexus-crew state`（`--request`なし）の記録に、同じIssueを指す別のlaunchがない。taskIdが別の書き方（`#456`・`456`など）のものと、documentRefsに同じIssueのURLを含むものも探す                                  | `needs_decision`                                                                       |
+| 4. 依存先（blocked by）がすべて完了している、または未完了の依存先が積み先のPRだけである。Issueが今も`sources`のクエリか`add`に当たるか、有効なOKのnoteが`担当外でOK`である                                           | 依存先が未完了なら`ready`のまま`next_action`に依存先を書く。対象外なら`needs_decision` |
+| 5. `codex_app__list_projects`を一度呼び、パスの`git remote get-url origin`が`implementation_repo`（省略時はIssueのリポジトリ）と一致するprojectが1つだけある                                                         | `needs_decision`                                                                       |
+| 6. 積み先を選んだ場合（起動直前は`planned`のnoteの積み先）、積み先のPRがopenで、mainから2段目までにあり、そのbranchをbaseにするopenのPRがない                                                                        | 積まずに起動せず、`plan_cancelled`で閉じる。積み方は次の予定で決め直す                 |
 
 ## 起動の手順
 
@@ -120,9 +120,10 @@ noteが`引き継ぎ`の項目は、`review_ready`で台帳の`pr`がopenなら�
      `引き継ぎ`の項目は、積み先の代わりに引き継ぐPRのURLを加える。
      [決めたことのメモ](#決めたことのメモ)があれば、末尾にその絶対パスを加える。
      `kind`が`research`なら、最後に[調査の進め方](../../task-worker/references/research.md)の絶対パスを加える。
-   - `completionTarget`：`kind`が`research`なら`implementation`、それ以外は`draft_pr`にする。
-     `harnexus-crew`には調査用の到達点がないため、PRを作らない`implementation`を使う。
-   - `projectId`：確認5で選んだもの。
+   - `completionTarget`：調査は常に`implementation`。
+     実装は台帳の`completion_target`（省略時は`draft_pr`）を使う。
+     `implementation`はPRを作らず、実装・検証・commitの報告で停止する。
+   - `projectId`：確認5で選んだ`implementation_repo`のproject。
    - `startingBranch`：積み先がある場合だけ、積み先のPRのhead branch。
      `gh pr view <番号> --repo <owner>/<repo> --json headRefName`で取得する。
      `引き継ぎ`の項目は、引き継ぐPRのhead branch。

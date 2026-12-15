@@ -15,8 +15,6 @@ sources:
       repo:org/repo is:issue is:open assignee:@me
     add:                       # クエリに当たらなくても候補にするIssue。省略可
       - org/repo#456
-    exclude:                   # クエリに当たっても候補にしないIssue。省略可
-      - org/repo#789
 limits:
   max_waiting_reviews: 3       # レビュー待ちのPRがこの数以上なら新しく始めない
   max_continues: 2             # 同じ理由でworkerへ続行を送る回数の上限
@@ -31,7 +29,7 @@ calendar:
 
 - `sources[].query`は`gh search issues`にそのまま渡す。
   リポジトリと担当者で絞り、GitHubに目印を付けずに候補を決める。
-  個別の出し入れは`add`・`exclude`に`<owner>/<repo>#<番号>`で書く。
+  個別に加えるIssueは`add`に`<owner>/<repo>#<番号>`で書く。
 - `sources[].name`と`umbrella`の表示方法は[予定と報告の書き方](digest.md#書き方)に従う。
 - `project`による優先順は[明日の予定を作成する](plan.md#明日の予定を作成する)に従う。
 - `max_continues`の数え方と上限到達時の扱いは[既存workerへの続行](continue.md)に従う。
@@ -45,7 +43,6 @@ calendar:
 
 人が作るScheduled Taskは3つで、どれも`~/agent-desk/`を作業ディレクトリにする。
 登録時は`~/.config/harnexus/models.json`の`skills.dispatch.model`と`skills.dispatch.thinking`を使う。
-予定のスレッドから別のスキルを暗黙に呼び出してworkerを起動する挙動を避けるため、既定はClaudeを使う。
 設定を変更したら、登録済みのScheduled Taskのモデルと思考量も更新する。
 起動は深夜帯（22:00〜5:00）の後、報告は起動した仕事が進む時間を空けた後に置く。
 退勤予定は報告と別のスレッドにし、報告への質問と混ざらないようにする。
