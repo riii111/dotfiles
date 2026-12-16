@@ -154,3 +154,8 @@
 # ==========================================
 [ghq]
 	root = ~/ghq
+
+# Keep the repository's hooksPath (including Lefthook).
+[hook "guard-pr-push"]
+	event = pre-push
+	command = ~/bin/git-guard-pr-push

@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""Check merges on existing remote branches before pushing."""
+
+import json
+import re
+import subprocess
+import sys
+
+
+def run(*args, timeout=None):
+    return subprocess.check_output(args, stdin=subprocess.DEVNULL, timeout=timeout)
+
+
+def git(*args):
+    return run("git", *args).decode().strip()
+
+
+def count(base, tip):
+    return run("git", "diff", "--no-ext-diff", "--name-only", "-z", base, tip).count(
+        b"\0"
+    )
+
+
+def pr_base(url, branch, old):
+    match = re.fullmatch(
+        r"(?:https://|ssh://git@|git@)github\.com(?:-[\w.-]+)?[/:]([\w.-]+/[\w.-]+?)(?:\.git)?",
+        url,
+    )
+    if not match:
+        return None
+    try:
+        prs = json.loads(
+            run(
+                "gh",
+                "pr",
+                "list",
+                "--repo",
+                match[1],
+                "--head",
+                branch,
+                "--json",
+                "baseRefName,baseRefOid,headRefOid,isCrossRepository",
+                timeout=5,
+            )
+        )
+        matches = [
+            p for p in prs if p["headRefOid"] == old and not p["isCrossRepository"]
+        ]
+        if len(matches) == 1:
+            return matches[0]
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError):
+        print(
+            "pre-push: PR情報を取得できないためローカルの追跡ブランチで確認します。",
+            file=sys.stderr,
+        )
+    return None
+
+
+def check(remote, url, branch, old, new):
+    merges = git("rev-list", "--first-parent", "--merges", "-1", f"{old}..{new}")
+    if not merges:
+        return
+    pr = pr_base(url, branch, old)
+    prefix = f"refs/remotes/{remote}/"
+    if pr:
+        name = pr["baseRefName"]
+    else:
+        default = subprocess.run(
+            ["git", "symbolic-ref", "-q", prefix + "HEAD"],
+            capture_output=True,
+            text=True,
+        )
+        name = default.stdout.strip().removeprefix(prefix) or "main"
+    if name == branch:
+        return
+    base = prefix + name
+    if subprocess.run(["git", "show-ref", "--verify", "--quiet", base]).returncode:
+        if not pr:
+            print(
+                f"pre-push: {base} がなく、{branch} の比較を省略します。",
+                file=sys.stderr,
+            )
+            return
+        base = pr["baseRefOid"]
+    # Only follow merges on the pushed branch, not merges inside main.
+    merges = git(
+        "rev-list",
+        "--first-parent",
+        "--merges",
+        "--parents",
+        new,
+        "^" + old,
+        "^" + base,
+    )
+    for line in merges.splitlines():
+        _, first, *others = line.split()
+        if git("merge-base", first, base) != first:
+            continue
+        if any(git("merge-base", old, parent) == old for parent in others):
+            raise ValueError(
+                f"{branch}: {name} が第一親です。元の作業ブランチに {name} を取り込んでください。"
+            )
+    if not merges:
+        return
+    before = count(git("merge-base", pr["baseRefOid"] if pr else base, old), old)
+    after = count(git("merge-base", base, new), new)
+    if after >= before * 5 and after - before >= 50:
+        raise ValueError(
+            f"{branch}: 変更ファイルが {before} → {after} 件に増えました。{name} との差分を確認してください。"
+        )
+
+
+def main():
+    remote, url = sys.argv[1:]
+    for line in sys.stdin:
+        _, new, ref, old = line.split()
+        if not ref.startswith("refs/heads/") or not int(old, 16) or not int(new, 16):
+            continue
+        try:
+            check(remote, url, ref[len("refs/heads/") :], old, new)
+        except (ValueError, subprocess.CalledProcessError) as error:
+            sys.exit(f"pre-push: {error}")
+
+
+if __name__ == "__main__":
+    main()
