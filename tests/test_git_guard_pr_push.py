@@ -50,10 +50,10 @@ class PushGuardTest(unittest.TestCase):
         self.git("commit", "-qm", prefix)
         return self.git("rev-parse", "HEAD")
 
-    def check_push(self, blocked):
+    def check_push(self, blocked, url="local"):
         line = f"HEAD {self.git('rev-parse', 'HEAD')} refs/heads/topic {self.old}\n"
         result = subprocess.run(
-            [str(HOOK), "origin", "local"],
+            [str(HOOK), "origin", url],
             input=line,
             text=True,
             capture_output=True,
@@ -77,30 +77,61 @@ class PushGuardTest(unittest.TestCase):
         self.add("last", 1)
         self.assertIn("10 → 60", self.check_push(True))
 
-    def test_stale_pr_base_does_not_count_new_main_changes(self):
+    def test_linear_growth_requires_both_thresholds(self):
         self.git("switch", "-q", "topic")
-        self.git("merge", "-qm", "normal", "main")
+        self.old = self.add("more", 5)
+        self.add("large", 59)
+        self.check_push(False)
+        self.add("last", 1)
+        self.assertIn("15 → 75", self.check_push(True))
+
+    url = "ssh://git@github.com/org/repo.git"
+
+    def mock_pr(self, base):
         gh = self.repo / "bin/gh"
         gh.write_text(
             "#!/bin/sh\n"
             """echo '[{"baseRefName":"main","baseRefOid":"%s","headRefOid":"%s","isCrossRepository":false}]'\n"""
-            % (self.git("merge-base", self.old, self.base), self.old)
+            % (base, self.old)
         )
         gh.chmod(0o755)
         self.env["PATH"] = str(gh.parent) + os.pathsep + self.env["PATH"]
+
+    def test_stale_tracking_branch(self):
+        self.mock_pr(self.base)
+        initial = self.git("merge-base", self.old, self.base)
+        self.git("update-ref", "refs/remotes/origin/main", initial)
+        self.git("switch", "-q", "topic")
+        self.git("merge", "-qm", "normal", "main")
+        self.check_push(False, self.url)
+        self.git("switch", "-q", "main")
+        self.git("merge", "-qm", "reverse", self.old)
+        self.assertIn("第一親", self.check_push(True, self.url))
+
+    def test_unfetched_pr_tip(self):
+        self.mock_pr("a" * 40)
+        self.git("switch", "-q", "topic")
+        self.git("merge", "-qm", "normal", "main")
+        self.check_push(False, self.url)
+
+        self.git("update-ref", "-d", "refs/remotes/origin/main")
+        self.assertIn("取得して", self.check_push(True, self.url))
+
+    def test_no_open_pr(self):
+        self.mock_pr(self.base)
+        (self.repo / "bin/gh").write_text("#!/bin/sh\necho '[]'\n")
+        self.git("merge", "-qm", "reverse", "topic")
+        self.check_push(False, self.url)
+
+    def test_stale_pr_base_does_not_count_new_main_changes(self):
+        self.git("switch", "-q", "topic")
+        self.git("merge", "-qm", "normal", "main")
+        self.mock_pr(self.git("merge-base", self.old, self.base))
         self.git("update-ref", "refs/remotes/origin/release", self.old)
         self.git(
             "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/release"
         )
-        result = subprocess.run(
-            [str(HOOK), "origin", "ssh://git@github.com/org/repo.git"],
-            input=f"HEAD {self.git('rev-parse', 'HEAD')} refs/heads/topic {self.old}\n",
-            cwd=self.repo,
-            env=self.env,
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.check_push(False, self.url)
 
     def test_existing_hook_receives_same_input(self):
         hooks = subprocess.run(
