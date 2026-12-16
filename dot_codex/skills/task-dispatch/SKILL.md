@@ -101,7 +101,7 @@ harnexus autonomy list | python3 ~/.codex/skills/task-orchestration/references/d
 1. [GitHubと台帳の状態を合わせる](#githubと台帳の状態を合わせる)。
 2. 状態の照合で確かめた理由`stopped`の続行を、[既存workerへの続行](references/continue.md)に従って送る。
 3. [前日以前の後始末](references/schedule.md#前日以前の後始末)。
-4. 前回の報告（なければ比較対象の予定）より後の`attempts`、GitHubの状態、workerの最新の最終回答から、[朝の報告](references/digest.md#朝の報告)を書く。
+4. [朝の報告](references/digest.md#朝の報告)の条件で本人の依頼だけを抽出し、該当する仕事の結果を報告する。
    比較対象は、今日より前の日付で最新の`runs/<日付>-plan.md`とする。
    出力先は`runs/<日付>-report.md`。
 
@@ -144,7 +144,7 @@ harnexus autonomy list | python3 ~/.codex/skills/task-orchestration/references/d
 台帳の正しさはファイルの内容で保ち、履歴は`attempts`に残す。
 早朝の実行と返事への対応は予定の本文を書き換えない。
 起動を止めた理由や失敗は`attempts`に残す。
-[後始末](references/schedule.md#前日以前の後始末)以外の項目外の問題は、`runs/<日付>-plan.md`の`## そのほか`に記録し、朝の報告で伝える。
+[後始末](references/schedule.md#前日以前の後始末)以外の項目外の問題は、`runs/<日付>-plan.md`の`## そのほか`に記録し、依頼の遂行に影響するものだけ朝の報告で伝える。
 最終回答は実行の種類に応じて返す。
 
 - 朝の実行・退勤予定の実行・予定作成の実行：書いた本文だけ。
