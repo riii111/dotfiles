@@ -30,7 +30,7 @@ def pr_base(url, branch, old):
         url,
     )
     if not match:
-        return None
+        return NO_PR
     try:
         prs = json.loads(
             run(
@@ -68,7 +68,7 @@ def ancestor(commit, tip):
     return result.returncode == 0
 
 
-def comparison_base(tracking, pr):
+def comparison_base(tracking, pr, url):
     local = subprocess.run(
         ["git", "rev-parse", "--verify", "--quiet", tracking],
         capture_output=True,
@@ -78,13 +78,22 @@ def comparison_base(tracking, pr):
         return local
     oid = pr["baseRefOid"]
     if subprocess.run(["git", "cat-file", "-e", oid]).returncode:
-        if not local:
-            raise ValueError(f"{tracking} を取得してから再試行してください。")
-        print(
-            f"pre-push: PRの比較元が未取得のため {tracking} を使います。",
-            file=sys.stderr,
-        )
-        return local
+        # 追跡先が古いと通常の取り込みも大量変更に見えるため、比較に必要な履歴だけ取得する。
+        try:
+            run(
+                "git",
+                "fetch",
+                "--no-write-fetch-head",
+                "--no-tags",
+                "--no-recurse-submodules",
+                url,
+                oid,
+                timeout=15,
+            )
+        except subprocess.SubprocessError as error:
+            raise ValueError(
+                f"{tracking} を取得してから再試行してください。"
+            ) from error
     # PR情報と追跡ブランチの更新に時間差があるため、履歴が続く場合は新しい方を使う。
     if local and local != oid and ancestor(oid, local):
         return local
@@ -107,7 +116,7 @@ def check(remote, url, branch, old, new):
         name = default.stdout.strip().removeprefix(prefix) or "main"
     if name == branch:
         return
-    base = comparison_base(prefix + name, pr)
+    base = comparison_base(prefix + name, pr, url)
     if not base:
         print(
             f"pre-push: {prefix}{name} がなく、{branch} の比較を省略します。",
