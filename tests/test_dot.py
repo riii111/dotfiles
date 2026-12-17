@@ -341,13 +341,15 @@ class SyncCheckoutsTest(unittest.TestCase):
         self.assertRegex(printed, r"^app: \w+ -> \w+, failed\nreopen app\n$")
 
     def test_clones_a_missing_checkout(self):
-        code, printed = self.sync([self.target("app", repo="app")])
+        app = self.target("app", repo="app", follows_commit=True)
+        code, printed = self.sync([app])
         self.assertEqual(code, 0)
         self.assertEqual(
             self.calls,
             [["ghq", "get", "app"], ["git", "pull", "--ff-only"], ["install"]],
         )
         self.assertRegex(printed, r"^app: \w+ \(cloned\)\nreopen app\n$")
+        self.assertEqual(self.setup_runs(app), (0, []))
 
     def setup_runs(self, target, **options):
         code, _ = self.sync([target], **options)
@@ -365,6 +367,22 @@ class SyncCheckoutsTest(unittest.TestCase):
         app = self.target("app", follows_commit=True)
         self.assertEqual(self.setup_runs(app, failing=["install"]), (1, [["install"]]))
         self.assertEqual(self.setup_runs(app), (0, [["install"]]))
+        self.assertEqual(
+            self.setup_runs(app, failing=["install"], force=True), (1, [["install"]])
+        )
+        self.assertEqual(self.setup_runs(app), (0, [["install"]]))
+
+    def test_reports_a_setup_record_that_cannot_be_written(self):
+        self.init(self.root / "app")
+        self.init(self.root / "later")
+        (self.root / "app" / ".git" / "dotctl-setup").mkdir()
+        code, printed = self.sync(
+            [self.target("app", follows_commit=True), self.target("later")],
+            pull_moves=True,
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(self.calls, [["git", "pull", "--ff-only"]])
+        self.assertRegex(printed, r"^app: \w+ -> \w+, failed\nreopen app\n$")
 
     def test_sets_up_again_when_forced_or_when_the_steps_change(self):
         self.init(self.root / "app")

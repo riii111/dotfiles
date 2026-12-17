@@ -679,9 +679,15 @@ def run_sync_step(target: SyncTarget, step: tuple[str, ...]) -> bool:
     return True
 
 
+def set_up(target: SyncTarget) -> bool:
+    return all(run_sync_step(target, step) for step in target.setup)
+
+
 def pull_and_set_up(target: SyncTarget, force: bool) -> bool:
     if not run_sync_step(target, ("git", "pull", "--ff-only")):
         return False
+    if not target.setup_follows_commit:
+        return set_up(target)
 
     record = target.path / run_capture(
         "git", "rev-parse", "--git-path", "dotctl-setup", cwd=target.path
@@ -693,15 +699,24 @@ def pull_and_set_up(target: SyncTarget, force: bool) -> bool:
             *(shlex.join(step) for step in target.setup),
         ]
     )
-    if target.setup_follows_commit and not force:
-        if record.is_file() and record.read_text() == finished:
-            return True
 
-    for step in target.setup:
-        if not run_sync_step(target, step):
-            return False
-    if target.setup_follows_commit:
+    def record_failed(error: OSError) -> bool:
+        print(f"{target.name}: setup record {record}: {error}", file=sys.stderr)
+        return False
+
+    try:
+        if not force and record.is_file() and record.read_text() == finished:
+            return True
+        # A setup that fails halfway undoes an earlier success, so its record goes first.
+        record.unlink(missing_ok=True)
+    except OSError as error:
+        return record_failed(error)
+    if not set_up(target):
+        return False
+    try:
         record.write_text(finished)
+    except OSError as error:
+        return record_failed(error)
     return True
 
 
