@@ -281,16 +281,17 @@ class SyncCheckoutsTest(unittest.TestCase):
             check=True,
         )
 
-    def target(self, name, setup=(("install",),), repo=None):
+    def target(self, name, setup=(("install",),), repo=None, follows_commit=False):
         return cli.SyncTarget(
             name=name,
             path=self.root / name,
             repo=repo,
             setup=setup,
             moved_notice=f"reopen {name}",
+            setup_follows_commit=follows_commit,
         )
 
-    def sync(self, targets, failing=None, pull_moves=False):
+    def sync(self, targets, failing=None, pull_moves=False, force=False):
         self.calls = []
 
         def run_command(args, cwd):
@@ -306,7 +307,7 @@ class SyncCheckoutsTest(unittest.TestCase):
             mock.patch("sys.stdout") as stdout,
             mock.patch("sys.stderr"),
         ):
-            code = cli.sync_checkouts(targets)
+            code = cli.sync_checkouts(targets, force=force)
         printed = "".join(call.args[0] for call in stdout.write.call_args_list)
         return code, printed
 
@@ -347,6 +348,37 @@ class SyncCheckoutsTest(unittest.TestCase):
             [["ghq", "get", "app"], ["git", "pull", "--ff-only"], ["install"]],
         )
         self.assertRegex(printed, r"^app: \w+ \(cloned\)\nreopen app\n$")
+
+    def setup_runs(self, target, **options):
+        code, _ = self.sync([target], **options)
+        return code, self.calls[1:]
+
+    def test_sets_up_a_commit_once(self):
+        self.init(self.root / "app")
+        app = self.target("app", follows_commit=True)
+        self.assertEqual(self.setup_runs(app), (0, [["install"]]))
+        self.assertEqual(self.setup_runs(app), (0, []))
+        self.assertEqual(self.setup_runs(app, pull_moves=True), (0, [["install"]]))
+
+    def test_sets_up_again_after_a_failed_setup(self):
+        self.init(self.root / "app")
+        app = self.target("app", follows_commit=True)
+        self.assertEqual(self.setup_runs(app, failing=["install"]), (1, [["install"]]))
+        self.assertEqual(self.setup_runs(app), (0, [["install"]]))
+
+    def test_sets_up_again_when_forced_or_when_the_steps_change(self):
+        self.init(self.root / "app")
+        app = self.target("app", follows_commit=True)
+        self.setup_runs(app)
+        self.assertEqual(self.setup_runs(app, force=True), (0, [["install"]]))
+        relinked = self.target("app", setup=(("link",),), follows_commit=True)
+        self.assertEqual(self.setup_runs(relinked), (0, [["link"]]))
+
+    def test_always_sets_up_a_checkout_whose_setup_reads_more_than_the_commit(self):
+        self.init(self.root / "app")
+        app = self.target("app")
+        self.setup_runs(app)
+        self.assertEqual(self.setup_runs(app), (0, [["install"]]))
 
 
 if __name__ == "__main__":
