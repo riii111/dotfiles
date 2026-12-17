@@ -78,10 +78,11 @@ Codexは`sandbox_permissions: require_escalated`を付け、Claudeはそのま�
 失敗しても再実行せず作業を続け、完了報告の冒頭に「PRは監視されていない」と書いてエラーを添える。
 成功しても出力に`warning`や`renameError`があれば、完了報告にそのまま書く。
 完了条件はPR headとreview済みheadの一致、そのheadの必須検証・独立LGTM・CI成功とする。
-CI待機には`gh-loupe pr checks <PR> --wait --head <対象headの40桁SHA> --required`を使い、終了コードと`data.status`を確認する。
-失敗、head変更、期限切れ、取得失敗は成功とせず、状況を確認する。
-Draftや承認待ちではチェック成功後も期限切れになりうるため、従来の方法でも対象headの必須CIを確認する。
-旧版で待機オプションが使えない場合は、従来のCI確認を行う。
+CI待機には`gh-loupe pr checks <PR> --wait --head <対象headの40桁SHA>`を使う。
+終了コードと`data.status`・`data.head`・`data.requiredStatus`を確認する。
+観測済みチェックの成功は、後から出現するチェックや必須条件の充足を保証しないため、対象headの必須CIを別途確認する。
+失敗、head変更、期限切れ、必須条件の未確認、取得失敗は成功とせず、状況を確認する。
+旧版で待機オプションが使えない場合は、従来の方法でCIを確認する。
 LGTM後の指摘への修正だけで進んだheadは、[PRへの指摘対応](#prへの指摘対応)の完了条件に従う。
 完了報告は、指示文の「対話」と「共通の表現」の規則で書く。
 完了報告のGit・PR・CI状態は直近の確認結果に基づき、未追跡・失敗などを未確認のまま断言しない。
