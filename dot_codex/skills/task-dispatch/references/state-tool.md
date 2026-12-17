@@ -35,7 +35,6 @@ python3 ~/.codex/skills/task-dispatch/references/dispatch-state.py ~/agent-desk/
 
 優先する条件が確定すれば、それより後の観測は不要。
 `result`は変更があれば`changed`、なければ`unchanged`、`stopped`なら続行候補にする。
-`stopped`でもPRの対応を新たに記録した場合がある。
 着手可否の判定はこれまでどおりAIが行い、予定作成時の判定結果を記録する。
 workerの回答の解釈、調査ファイルの存在確認、PRの探索と過去の引き継ぎの照合もAIが行う。
 
