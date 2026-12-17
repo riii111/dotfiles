@@ -7,10 +7,20 @@ install_root="${HOME}/.local"
 [ -d "$repo" ] || exit 0
 command -v cargo >/dev/null 2>&1 || exit 0
 
-if command -v rustup >/dev/null 2>&1 && rustup toolchain list | grep -q '^1\.96\.0-'; then
-	rustup run 1.96.0 cargo install --path "$repo" --root "$install_root" --locked --force
-else
-	cargo install --path "$repo" --root "$install_root" --locked --force
+record=$(git -C "$repo" rev-parse --path-format=absolute --git-path dotfiles-installed)
+current="$(git -C "$repo" rev-parse HEAD) $(cksum <"$0")"
+# The install builds uncommitted edits too, so only a clean checkout can match the record.
+edits=$(git -C "$repo" status --porcelain)
+
+if [ -n "$edits" ] || [ ! -x "${install_root}/bin/git-prune-gone" ] ||
+	[ "$(cat "$record" 2>/dev/null)" != "$current" ]; then
+	rm -f "$record"
+	if command -v rustup >/dev/null 2>&1 && rustup toolchain list | grep -q '^1\.96\.0-'; then
+		rustup run 1.96.0 cargo install --path "$repo" --root "$install_root" --locked --force
+	else
+		cargo install --path "$repo" --root "$install_root" --locked --force
+	fi
+	[ -n "$edits" ] || printf '%s\n' "$current" >"$record"
 fi
 
 mkdir -p "${HOME}/bin"
