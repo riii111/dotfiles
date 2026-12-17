@@ -37,7 +37,7 @@ worktreeに`*`だけの`.gitignore`を置いた`.reviewctl/`を作り、[依頼J
 3. 結果を受け取る。
    Codexはturnを終了し、reviewerの返信で次turnを始める。
    Claudeはharnexusの`wait_threads` / `read_thread`で待つ。
-4. 依頼したreviewerの最終回答のbase/headが`harnexus-crew state --request <JSON>`の`base`・`head`と一致することを確認する。
+4. 依頼したreviewerの最終回答の送信元とbase/headが`harnexus-crew state --request <JSON> --compact`の`reviewerThreadId`・`base`・`head`と一致することを確認する。
    不一致や送信元が確認できない結果は採用せず、確認してから続ける。
    修正後は同じJSONのPR URL・参照文書を必要に応じて更新し、手順1から繰り返す。
    LGTM後の指摘への修正では繰り返さない。
@@ -61,11 +61,13 @@ Cursorには現時点でシェルがないため、Cursor自身が`harnexus-crew
 
 ## 再開と基点更新
 
-`harnexus-crew state --request <JSON>`の出力は平らなJSONで、次のキーを最上位から読む。
+`harnexus-crew state --request <JSON> --compact`の出力は`prompt`を除く平らなJSON。
+旧版で`--compact`が使えない場合や、復旧で送信本文が必要な場合は`--compact`を外す。
+次のキーを最上位から読む。
 
 - `reviewerThreadId`
 - `base`・`head`
-- `prompt`：最後に送ったもの
+- `prompt`：最後に送ったもの（詳細表示のみ）
 - `requested`/`actual`：reviewerのモデル
 - `pending`・`pendingHead`・`pendingThreadId`
 
