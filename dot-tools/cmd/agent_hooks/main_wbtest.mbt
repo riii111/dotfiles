@@ -207,6 +207,12 @@ async test "pre-tool-use answers with the strongest decision of its checks" {
 }
 
 ///|
+async test "the documented preflight command passes the combined hook" {
+  let command = "printf '%s' '{\"tool_input\":{\"command\":\"gh pr create --draft --repo OWNER/REPO\"}}' | agent-hooks pr-format-preflight"
+  assert_eq(combined(bash(command), ["--steer-tools", "--require-draft"]), None)
+}
+
+///|
 async test "pre-tool-use runs each check on the tools its hook matched" {
   let comment : Json = {
     "tool_name": "mcp__github__add_issue_comment",

@@ -15,6 +15,36 @@ let unset_language : String = "このリポジトリのPRの言語が未設定�
 let unreadable_body : String = "本文をコマンド内に直接書く。`--body \"$(cat <<'EOF' ... EOF)\"` の形にする。ファイルや変数を経由すると本文を検査できない"
 
 ///|
+pub async fn preflight(
+  event : Json,
+  cwd : String,
+  read_config : async (String, String) -> String?,
+  home? : String,
+) -> Json {
+  let home = home.unwrap_or(@env.get_env_var("HOME").unwrap_or(""))
+  let repository = target(event, cwd, home)
+  let language = @async.with_timeout(3000, () => {
+    configured_language(repository, home, read_config)
+  }) catch {
+    _ =>
+      return {
+        "status": "error",
+        "message": "PRの言語を照会できない",
+      }
+  }
+  guard language is Some("ja" | "en" as language) else {
+    return { "status": "unset", "message": unset_language }
+  }
+  {
+    "status": "ok",
+    "language": language,
+    "body": "ghでは本文をコマンド内に直接書く。--bodyのリテラルか、引用したheredocを使う。GitHub MCPではbodyに直接渡す",
+    "references": "対象Issueは先頭にClose #Nと書く。Refsや文中の番号、PR番号は書かない。対象Issueがなければ参照は不要",
+    "draft": "作成経路とリポジトリの規約に従う。GitHub MCPのcreate_pull_requestはdraft: trueが必要",
+  }
+}
+
+///|
 /// Returns the problems of the pull request a PreToolUse event creates or edits.
 /// `read_config` returns `git config <key>` for a folder and key; an error it raises is passed on.
 /// `home` defaults to `$HOME`.

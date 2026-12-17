@@ -14,6 +14,8 @@ pub let denial_header : String
 
 pub fn denial_reason(Array[String]) -> String
 
+pub async fn preflight(Json, String, async (String, String) -> String?, home? : String) -> Json
+
 pub fn read_command(String) -> CommandPr?
 
 pub async fn read_config(String, String) -> String?
