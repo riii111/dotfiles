@@ -386,3 +386,46 @@ async test "repository and owner keys override the default language" {
   )
   assert_true(passes([("pr.acme/other.language", "en"), ("pr.language", "ja")]))
 }
+
+///|
+async test "preflight and create resolve the same language and body requirements" {
+  let english = "close #12\n\nTrim the logs to make failures visible.\n"
+  for
+    pair in [
+      ("ja", good_body, "ci: テストのログを減らす"),
+      ("en", english, "ci: trim test logs"),
+    ] {
+    let (language, body, title) = pair
+    let event : Json = {
+      "tool_input": {
+        "command": "gh pr create --repo acme/app --draft --title \"\{title}\" --body \"$(cat <<'EOF'\n\{body}EOF\n)\"",
+      },
+    }
+    let config : async (String, String) -> String? = (_, key) => {
+      if key == "pr.acme/app.language" {
+        Some(language)
+      } else {
+        None
+      }
+    }
+    let result = @pr_format.preflight(event, "/tmp", config, home="/tmp")
+    assert_true(
+      result is { "status": "ok", "language": String(found), .. } &&
+      found == language,
+    )
+    assert_eq(@pr_format.check(event, "/tmp", config, home="/tmp"), [])
+    let file_event : Json = {
+      "tool_input": {
+        "command": "gh pr create --repo acme/app --title \"\{title}\" --body-file body.md",
+      },
+    }
+    assert_true(
+      !@pr_format.check(file_event, "/tmp", config, home="/tmp").is_empty(),
+    )
+  }
+  let event : Json = { "tool_input": { "command": "gh pr create" } }
+  for value in [None, Some("fr")] {
+    let result = @pr_format.preflight(event, "/tmp", (_, _) => value)
+    assert_true(result is { "status": "unset", .. })
+  }
+}

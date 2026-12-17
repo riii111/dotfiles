@@ -19,6 +19,10 @@ async fn hook_output(
   event : Json,
 ) -> Json? {
   match hook {
+    "pr-format-preflight" =>
+      return Some(
+        @pr_format.preflight(event, event_cwd(event), @pr_format.read_config),
+      )
     "pre-tool-use" =>
       return pre_tool_use_output(event, options, @pr_state.run_lookup)
     "permission-request" => return permission_output(event)
