@@ -36,6 +36,8 @@ class ToolInstallScriptsTest(unittest.TestCase):
             "HOME": str(self.home),
             "PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}",
         }
+        self.caller = self.home / "caller"
+        self.git(self.home, "init", "-q", str(self.caller))
 
     def git(self, repo, *args):
         subprocess.run(
@@ -59,7 +61,7 @@ class ToolInstallScriptsTest(unittest.TestCase):
         subprocess.run(
             ["sh", str(REPO_ROOT / script)],
             check=True,
-            env=self.environment,
+            env={**self.environment, "GIT_DIR": str(self.caller / ".git")},
             stdout=subprocess.DEVNULL,
         )
         log = self.home / "installs.log"
