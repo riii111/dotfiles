@@ -39,6 +39,7 @@ pub async fn preflight(
     "status": "ok",
     "language": language,
     "body": "ghでは本文をコマンド内に直接書く。--bodyのリテラルか、引用したheredocを使う。GitHub MCPではbodyに直接渡す",
+    "references": "対象Issueは先頭にClose #Nと書く。Refsや文中の番号、PR番号は書かない。対象Issueがなければ参照は不要",
     "draft": "作成経路とリポジトリの規約に従う。GitHub MCPのcreate_pull_requestはdraft: trueが必要",
   }
 }

@@ -429,3 +429,30 @@ async test "preflight and create resolve the same language and body requirements
     assert_true(result is { "status": "unset", .. })
   }
 }
+
+///|
+async test "preflight reference guidance agrees with the creation check" {
+  let event : Json = { "tool_input": { "command": "gh pr create --draft" } }
+  let guidance = @pr_format.preflight(event, "/tmp", (_, _) => Some("en"))
+  assert_true(
+    guidance is { "references": String(text), .. } &&
+    text.contains("Close #N") &&
+    text.contains("Refs"),
+  )
+  for
+    body in [
+      "Close #12\n\nTrim logs to make failures visible.\n", "Trim logs to make failures visible.\n",
+    ] {
+    assert_false(
+      denies(create_command(body, title="ci: trim logs"), language=Some("en")),
+    )
+  }
+  for
+    body in [
+      "Refs #12\n\nTrim logs to make failures visible.\n", "See https://github.com/acme/app/pull/12 for context.\n",
+    ] {
+    assert_true(
+      denies(create_command(body, title="ci: trim logs"), language=Some("en")),
+    )
+  }
+}
