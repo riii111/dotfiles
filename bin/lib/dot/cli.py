@@ -699,24 +699,13 @@ def pull_and_set_up(target: SyncTarget, force: bool) -> bool:
             *(shlex.join(step) for step in target.setup),
         ]
     )
-
-    def record_failed(error: OSError) -> bool:
-        print(f"{target.name}: setup record {record}: {error}", file=sys.stderr)
-        return False
-
-    try:
-        if not force and record.is_file() and record.read_text() == finished:
-            return True
-        # A setup that fails halfway undoes an earlier success, so its record goes first.
-        record.unlink(missing_ok=True)
-    except OSError as error:
-        return record_failed(error)
+    if not force and record.is_file() and record.read_text() == finished:
+        return True
+    # A setup that fails halfway undoes an earlier success, so its record goes first.
+    record.unlink(missing_ok=True)
     if not set_up(target):
         return False
-    try:
-        record.write_text(finished)
-    except OSError as error:
-        return record_failed(error)
+    record.write_text(finished)
     return True
 
 

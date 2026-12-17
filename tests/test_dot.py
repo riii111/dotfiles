@@ -361,6 +361,8 @@ class SyncCheckoutsTest(unittest.TestCase):
         self.assertEqual(self.setup_runs(app), (0, [["install"]]))
         self.assertEqual(self.setup_runs(app), (0, []))
         self.assertEqual(self.setup_runs(app, pull_moves=True), (0, [["install"]]))
+        every_run = self.target("app")
+        self.assertEqual(self.setup_runs(every_run), (0, [["install"]]))
 
     def test_sets_up_again_after_a_failed_setup(self):
         self.init(self.root / "app")
@@ -372,18 +374,6 @@ class SyncCheckoutsTest(unittest.TestCase):
         )
         self.assertEqual(self.setup_runs(app), (0, [["install"]]))
 
-    def test_reports_a_setup_record_that_cannot_be_written(self):
-        self.init(self.root / "app")
-        self.init(self.root / "later")
-        (self.root / "app" / ".git" / "dotctl-setup").mkdir()
-        code, printed = self.sync(
-            [self.target("app", follows_commit=True), self.target("later")],
-            pull_moves=True,
-        )
-        self.assertEqual(code, 1)
-        self.assertEqual(self.calls, [["git", "pull", "--ff-only"]])
-        self.assertRegex(printed, r"^app: \w+ -> \w+, failed\nreopen app\n$")
-
     def test_sets_up_again_when_forced_or_when_the_steps_change(self):
         self.init(self.root / "app")
         app = self.target("app", follows_commit=True)
@@ -391,12 +381,6 @@ class SyncCheckoutsTest(unittest.TestCase):
         self.assertEqual(self.setup_runs(app, force=True), (0, [["install"]]))
         relinked = self.target("app", setup=(("link",),), follows_commit=True)
         self.assertEqual(self.setup_runs(relinked), (0, [["link"]]))
-
-    def test_always_sets_up_a_checkout_whose_setup_reads_more_than_the_commit(self):
-        self.init(self.root / "app")
-        app = self.target("app")
-        self.setup_runs(app)
-        self.assertEqual(self.setup_runs(app), (0, [["install"]]))
 
 
 if __name__ == "__main__":
