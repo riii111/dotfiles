@@ -52,6 +52,7 @@ class SyncTarget(NamedTuple):
     repo: str | None
     setup: tuple[tuple[str, ...], ...]
     moved_notice: str | None = None
+    setup_follows_commit: bool = False
 
 
 # Each .envrc pins the toolchain its install needs, so installs run through direnv.
@@ -68,6 +69,7 @@ AGENT_TOOLS = (
             ("direnv", "exec", ".", "bun", "run", "install:cli"),
         ),
         moved_notice="Quit the ChatGPT app and reopen it with `harnexus open-app`.",
+        setup_follows_commit=True,
     ),
     SyncTarget(
         name="harnexus-crew",
@@ -85,6 +87,7 @@ AGENT_TOOLS = (
                 for host in (".codex", ".claude")
             ),
         ),
+        setup_follows_commit=True,
     ),
 )
 
@@ -668,16 +671,45 @@ def command_work_tools_update(args: argparse.Namespace) -> int:
     return 1 if failures else 0
 
 
-def pull_and_set_up(target: SyncTarget) -> bool:
-    for step in (("git", "pull", "--ff-only"), *target.setup):
-        result = run_command(list(step), target.path)
-        if result.returncode != 0:
-            print_process_failure(f"{target.name}: {shlex.join(step)}", result)
-            return False
+def run_sync_step(target: SyncTarget, step: tuple[str, ...]) -> bool:
+    result = run_command(list(step), target.path)
+    if result.returncode != 0:
+        print_process_failure(f"{target.name}: {shlex.join(step)}", result)
+        return False
     return True
 
 
-def sync_checkouts(targets: list[SyncTarget]) -> int:
+def set_up(target: SyncTarget) -> bool:
+    return all(run_sync_step(target, step) for step in target.setup)
+
+
+def pull_and_set_up(target: SyncTarget, force: bool) -> bool:
+    if not run_sync_step(target, ("git", "pull", "--ff-only")):
+        return False
+    if not target.setup_follows_commit:
+        return set_up(target)
+
+    record = target.path / run_capture(
+        "git", "rev-parse", "--git-path", "dotctl-setup", cwd=target.path
+    )
+    # The steps are part of the record, so editing them here runs the setup again.
+    finished = "\n".join(
+        [
+            run_capture("git", "rev-parse", "HEAD", cwd=target.path),
+            *(shlex.join(step) for step in target.setup),
+        ]
+    )
+    if not force and record.is_file() and record.read_text() == finished:
+        return True
+    # A setup that fails halfway undoes an earlier success, so its record goes first.
+    record.unlink(missing_ok=True)
+    if not set_up(target):
+        return False
+    record.write_text(finished)
+    return True
+
+
+def sync_checkouts(targets: list[SyncTarget], force: bool = False) -> int:
     cloned = set()
     for target in targets:
         if target.repo is None or target.path.exists():
@@ -702,7 +734,7 @@ def sync_checkouts(targets: list[SyncTarget]) -> int:
     succeeded = True
     for target in targets:
         before = run_capture("git", "rev-parse", "--short", "HEAD", cwd=target.path)
-        succeeded = pull_and_set_up(target)
+        succeeded = pull_and_set_up(target, force)
         after = run_capture("git", "rev-parse", "--short", "HEAD", cwd=target.path)
         if target.name in cloned:
             state = f"{after} (cloned)"
@@ -721,14 +753,14 @@ def sync_checkouts(targets: list[SyncTarget]) -> int:
     return 0 if succeeded else 1
 
 
-def command_sync_agent_tools(_: argparse.Namespace) -> int:
+def command_sync_agent_tools(args: argparse.Namespace) -> int:
     dotfiles = SyncTarget(
         name="dotfiles",
         path=Path(run_capture("chezmoi", "source-path")),
         repo=None,
         setup=(("chezmoi", "apply"),),
     )
-    return sync_checkouts([dotfiles, *AGENT_TOOLS])
+    return sync_checkouts([dotfiles, *AGENT_TOOLS], force=args.force)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -794,6 +826,11 @@ def build_parser() -> argparse.ArgumentParser:
     sync_agent_tools_parser = subparsers.add_parser(
         "sync-agent-tools",
         help="pull and install dotfiles, harnexus and harnexus-crew",
+    )
+    sync_agent_tools_parser.add_argument(
+        "--force",
+        action="store_true",
+        help="set up harnexus and harnexus-crew even when their commit is already set up",
     )
     sync_agent_tools_parser.set_defaults(func=command_sync_agent_tools)
 

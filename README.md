@@ -38,6 +38,7 @@ To pull dotfiles, [harnexus](https://github.com/riii111/harnexus) and [harnexus-
 
 Dotfiles get `chezmoi apply` only, so a Nix update still needs `sync-nix-profile`.
 It clones a missing checkout with `ghq`, and changes nothing while a checkout is on a branch other than `main`.
+harnexus and harnexus-crew are set up once per commit; `--force` sets them up again, for example after an installed command was removed.
 
 ## Test
 
