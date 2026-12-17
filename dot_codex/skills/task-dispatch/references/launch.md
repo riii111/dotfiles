@@ -50,6 +50,7 @@ GitHubには書き込まない。
 ### OKの記録
 
 OKは予定の一覧ではなく、Issueごとに`attempts`の`approved`で記録する。
+[台帳の定型処理](state-tool.md#予定と自律委任)で未使用の予定と有効なOKを確認する。
 有効なOKとは、最後の`approved`のうち、それより後に`approval_revoked`も、`ready`以外へ移る`status`の記録もないものをいう。
 一度OKした項目は、有効なOKが残る限り次の日も聞き直さない。
 
@@ -134,7 +135,7 @@ noteが`引き継ぎ`の項目は、`review_ready`で台帳の`pr`がopenなら�
      積み方は予定のOKで決まっており、起動時には変えない。
    - `displayName`：子Issueのタイトル。
      `manual:`の項目は、依頼の内容を短く言い表した名前にする。
-2. 台帳を`running`にし、`attempts`に`launch_requested`を追記してファイルへ書く。
+2. [台帳の定型処理](state-tool.md#起動)で起動前の確認と記録を行う。
 3. [task-session-launch](../../task-session-launch/SKILL.md)の手順3・4で`harnexus-crew launch`を実行する。
    同じprojectIdとtaskIdなら既存workerが返る。
    既存workerが返った場合は対象PR・作業ブランチと進行状況を照合し、一致して停止中なら[続行](continue.md)で依頼を伝える。
