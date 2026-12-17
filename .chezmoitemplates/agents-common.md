@@ -45,7 +45,7 @@
   リポジトリのテンプレートより優先し、検証手順・実装の詳細・PR画面に表示されるメタ情報は書かない。
   箇条書きは導入の段取り・未決事項・影響範囲・却下した代替案があるときだけ、最大3個で添える。
   PR作成前に `agent-hooks pr-format-preflight` へ、作成時と同じ対象を表すhook入力JSONを標準入力で渡し、言語と本文の渡し方を確認する。
-  例: `printf '%s' '{"tool_input":{"command":"gh pr create --repo OWNER/REPO"}}' | agent-hooks pr-format-preflight`。
+  例: `printf '%s' '{"tool_input":{"command":"gh pr create --draft --repo OWNER/REPO"}}' | agent-hooks pr-format-preflight`。
   現在のworktreeが対象なら `--repo` を省く。
   未設定なら英語か日本語かをユーザーに確認して設定する。
   旧環境で照会が使えなければ、日本語で書き、PR作成のhookの指摘に従う
