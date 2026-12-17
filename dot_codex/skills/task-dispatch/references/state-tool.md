@@ -31,10 +31,11 @@ python3 ~/.codex/skills/task-dispatch/references/dispatch-state.py ~/agent-desk/
 - `turn`：workerのある`running`だけ必須。
   進行中は`active`、確認済みの調査結果は`research`、人への問いは`question`、実装までの完了は`implementation`、通知条件で保留は`notification`、その他の最終回答は`stopped`。
 - `detail`：`research`・`question`・`implementation`・`notification`では、遷移表に従って書く1行の問いまたは次の行動。
-- `resumed`：PRのない`needs_decision`にworkerがある場合、再開済みなら`yes`、そうでなければ`no`。
+- `resumed`：PRがないかclose済みの`needs_decision`にworkerがある場合、再開済みなら`yes`、そうでなければ`no`。
 
 優先する条件が確定すれば、それより後の観測は不要。
-`result`が`stopped`なら続行候補にする。
+`result`は変更があれば`changed`、なければ`unchanged`、`stopped`なら続行候補にする。
+`stopped`でもPRの対応を新たに記録した場合がある。
 着手可否の判定はこれまでどおりAIが行い、予定作成時の判定結果を記録する。
 workerの回答の解釈、調査ファイルの存在確認、PRの探索と過去の引き継ぎの照合もAIが行う。
 
@@ -50,7 +51,8 @@ workerの回答の解釈、調査ファイルの存在確認、PRの探索と過
 起動の確認を通し、起動依頼を作り、自律委任の一覧を直前に取り直した後、`operation: prepare_launch`を使う。
 `facts`には`checks_passed: true`、`autonomy_clear: true`、引き継ぎなら`handoff: true`を渡す。
 未使用の予定・有効なOK・状態・workerの有無を再確認し、`launch_requested`を記録する。
-成功後だけ起動し、結果を従来の手順で記録する。
+終了状態0かつ`result`が`prepared`のときだけ起動し、結果を従来の手順で記録する。
+同じ予定を再処理すると終了状態1となり、起動しない。
 
 ## 続行
 
@@ -66,4 +68,5 @@ workerの回答の解釈、調査ファイルの存在確認、PRの探索と過
   1つでも異なれば記録しない。
 
 結果`wait`は持ち越し、`send`は送信可能、残りの3種類は送らず確認待ちにする。
+`prepare_continue`は重複時も終了状態0で判定の配列を返すため、全要素が`send`のときだけ送信する。
 送信対象かどうかの判断、自律委任一覧の再取得、送信と結果不明時の記録は従来の手順に従う。

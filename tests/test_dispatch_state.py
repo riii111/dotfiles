@@ -43,12 +43,18 @@ class DispatchState(unittest.TestCase):
 
     def test_transition_is_idempotent(self):
         facts = {"issue": "open", "discovered_pr": "example", "pr": "open"}
-        self.assertEqual(self.invoke("reconcile", facts).returncode, 0)
+        self.assertEqual(
+            json.loads(self.invoke("reconcile", facts).stdout)["result"], "changed"
+        )
         first = self.read()
+        first_bytes = self.path.read_bytes()
         self.assertEqual(first["status"], "review_ready")
         self.assertEqual(len(first["attempts"]), 1)
-        self.assertEqual(self.invoke("reconcile", facts).returncode, 0)
+        self.assertEqual(
+            json.loads(self.invoke("reconcile", facts).stdout)["result"], "unchanged"
+        )
         self.assertEqual(self.read(), first)
+        self.assertEqual(self.path.read_bytes(), first_bytes)
 
     def test_unavailable_leaves_item_unchanged(self):
         before = self.path.read_bytes()
@@ -56,8 +62,32 @@ class DispatchState(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), before)
 
     def test_closed_issue_takes_precedence(self):
-        self.assertEqual(self.invoke("reconcile", {"issue": "closed"}).returncode, 0)
+        self.assertEqual(
+            self.invoke(
+                "reconcile", {"issue": "closed", "discovered_pr": "example"}
+            ).returncode,
+            0,
+        )
         self.assertEqual(self.read()["status"], "done")
+        self.assertEqual(self.read()["pr"], "example")
+
+    def test_closed_issue_requires_discovery_before_completing(self):
+        before = self.path.read_bytes()
+        self.assertNotEqual(self.invoke("reconcile", {"issue": "closed"}).returncode, 0)
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_closed_record_resumes_only_after_worker_restarts(self):
+        self.item.update(status="needs_decision", pr="example")
+        self.save()
+        facts = {"issue": "open", "pr": "closed", "resumed": "no"}
+        self.assertEqual(
+            json.loads(self.invoke("reconcile", facts).stdout)["result"], "unchanged"
+        )
+        facts["resumed"] = "yes"
+        self.assertEqual(
+            json.loads(self.invoke("reconcile", facts).stdout)["result"], "changed"
+        )
+        self.assertEqual(self.read()["status"], "running")
 
     def test_handoff_and_revoked_approval(self):
         self.item.update(

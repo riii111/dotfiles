@@ -448,6 +448,7 @@
                 openssh
                 python3
                 ruff
+                yq-go
                 zsh
               ];
             };

@@ -49,9 +49,6 @@ def reconcile(item, facts, now):
     if current == "done":
         return "unchanged"
     issue = required(facts, "issue", {"open", "closed", "none"})
-    if issue == "closed":
-        status(item, "done", now, "Issue close")
-        return "changed"
     # PR discovery is supplied only after both source and implementation repositories
     # were checked, and after excluding PRs archived from a manual handoff.
     if current in {"running", "needs_decision"} and not item.get("pr"):
@@ -60,6 +57,9 @@ def reconcile(item, facts, now):
             raise Unavailable("PR discovery is unavailable")
         if found:
             item["pr"] = found
+    if issue == "closed":
+        status(item, "done", now, "Issue close")
+        return "changed"
     pr = required(facts, "pr", {"open", "closed", "merged", "none"})
     if bool(item.get("pr")) != (pr != "none"):
         raise Unavailable("PR observation does not match ledger")
@@ -278,6 +278,8 @@ def main():
     previous = copy.deepcopy(item)
     result = run(item, request)
     if item == previous:
+        if request["operation"] == "reconcile" and result == "changed":
+            result = "unchanged"
         print(json.dumps({"result": result}, ensure_ascii=False))
         return
     output = subprocess.run(
