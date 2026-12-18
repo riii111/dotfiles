@@ -34,12 +34,17 @@ worktreeに`*`だけの`.gitignore`を置いた`.reviewctl/`を作り、[依頼J
 2. harnexus-crewがbase/head SHAを固定し、初回はreviewerを作成、以後は同じreviewerへ送る。
    同じheadは再送しない。
    失敗時は出力の理由を報告し、create_thread・send_message_to_threadを直接呼ばない。
-3. 結果を受け取る。
-   Codexはturnを終了し、reviewerの返信で次turnを始める。
+3. 依頼が受理されたら、登録済みのreviewerから結果を取得する。
+   通常のローカルCodexでは、返信の送信が拒否されても作業を続けられるよう、workerはターンを終了せずに待つ。
+   `harnexus-crew state --request <JSON> --compact`の`reviewerThreadId`を指定して`codex_app__wait_threads`を呼び、タイムアウト時は返された`cursor`を次の`afterCursor`に渡して待ち続ける。
+   返信が届かなくても、今回のレビューが完了したら`codex_app__read_thread`でそのターンの最終回答を読み、手順4へ進む。
+   送信拒否の説明しかなく判定が取れない場合や、失敗・中断で回答がない場合は起動元に報告する。
+   自律委任のCodexはターンを終了し、指定された経路で結果を受け取る。
    Claudeはharnexusの`wait_threads` / `read_thread`で待つ。
 4. `harnexus-crew state --request <JSON> --compact`で状態を取得する。
    依頼したreviewerの最終回答の送信元とbase/headを、`reviewerThreadId`・`base`・`head`と照合する。
-   不一致や送信元が確認できない結果は採用せず、確認してから続ける。
+   照合できない結果や途中経過は採用しない。
+   同じレビューの返信と最終回答が両方届いても、指摘への対応は一度だけ行う。
    修正後は同じJSONのPR URL・参照文書を必要に応じて更新し、手順1から繰り返す。
    LGTM後の指摘への修正では繰り返さない。
    判定保留なら不足を解消する。
