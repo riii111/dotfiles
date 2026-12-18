@@ -45,6 +45,7 @@ class CloudSetupTest(unittest.TestCase):
                 "GIT_CONFIG_NOSYSTEM": "1",
                 "AGENT_HOOKS_INSTALLER": str(self.installer),
                 "HARNEXUS_CREW_MOON_INSTALLER": str(self.moon_installer),
+                "HARNEXUS_CREW_PREFIX": str(self.home / "bin"),
                 **env,
             },
             capture_output=True,
@@ -858,6 +859,57 @@ class CloudSetupTest(unittest.TestCase):
         )
         self.assertFalse((hooks / "git-force-check.py").exists())
         self.assertTrue((hooks / "pr-state-check.py").exists())
+
+    def test_agent_hooks_runs_by_its_command_name(self):
+        self.run_setup()
+
+        ran = subprocess.run(
+            ["agent-hooks", "pr-format-preflight"],
+            input="{}",
+            env={"PATH": f"{self.home / 'bin'}:{os.environ['PATH']}"},
+            capture_output=True,
+            text=True,
+        )
+
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+
+    def test_the_command_name_runs_a_rebuilt_agent_hooks(self):
+        self.run_setup()
+        rebuilt = self.home / "rebuilt-install-agent-hooks.sh"
+        # The real build replaces the binary by a rename, which a hard link or a copy would not follow.
+        rebuilt.write_text(
+            'printf "#!/bin/sh\\necho rebuilt\\n" > "$1/.agent-hooks.new"\n'
+            'chmod +x "$1/.agent-hooks.new" && mv -f "$1/.agent-hooks.new" "$1/agent-hooks"\n'
+        )
+
+        self.run_setup(AGENT_HOOKS_INSTALLER=str(rebuilt))
+
+        ran = subprocess.run(
+            [str(self.home / "bin/agent-hooks")], capture_output=True, text=True
+        )
+        self.assertEqual(ran.stdout, "rebuilt\n")
+
+    def test_a_failed_first_build_leaves_no_command_link(self):
+        link = self.home / "bin/agent-hooks"
+        link.parent.mkdir()
+        link.symlink_to(self.home / ".claude/hooks/agent-hooks")
+
+        ran = subprocess.run(
+            ["bash", str(SCRIPT)],
+            cwd=self.home,
+            env={
+                "PATH": os.environ["PATH"],
+                "HOME": str(self.home),
+                "GIT_CONFIG_NOSYSTEM": "1",
+                "AGENT_HOOKS_INSTALLER": self.failing_installer(),
+                "HARNEXUS_CREW_PREFIX": str(link.parent),
+            },
+            capture_output=True,
+            text=True,
+        )
+
+        self.assertNotEqual(ran.returncode, 0)
+        self.assertFalse(link.is_symlink())
 
     def test_a_failed_first_build_installs_the_rest_and_fails(self):
         ran = subprocess.run(
