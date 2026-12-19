@@ -56,6 +56,7 @@ harnexus autonomy list | python3 ~/.codex/skills/task-orchestration/references/d
 ## 統括役が判断する
 
 目的の比較、未完了PRの再確認、差し戻しの記録は[目的の再判定](goal-followup.md)に従う。
+マージの可否を判断するときは、[マージ判断の根拠の確かめ方](merge-evidence.md)に従う。
 
 - 仮説、担当、依存関係、受け入れ条件は統括役が決める。
   軽い調査は統括役で完結できる。
