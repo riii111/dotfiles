@@ -131,19 +131,19 @@
 	# - Enter to view full diff in less
 	hf = "!f() { \
 		unpushed=$(git log --format='%h' @{u}..HEAD 2>/dev/null); \
-		git log --color=always \
-			--format='%h %C(blue)%ar%C(reset) %s %C(dim)- %an%C(reset)%C(auto)%d' \
-			$(git rev-parse --abbrev-ref HEAD) \
-		| while IFS= read -r line; do \
-			short_hash=$(echo \"$line\" | rg -o '^[a-f0-9]+'); \
-			if echo \"$unpushed\" | rg -qF \"$short_hash\"; then \
-				printf '⬆ %s\\n' \"$line\"; \
-			else \
-				printf '  %s\\n' \"$line\"; \
-			fi; \
-		done \
+		ahead=$(printf '%s\\n' \"$unpushed\" | grep -c .); \
+		{ \
+			printf '%s\\n\\n' \"$unpushed\"; \
+			git log --color=always \
+				--format='%h %C(blue)%ar%C(reset) %s %C(dim)- %an%C(reset)%C(auto)%d' \
+				$(git rev-parse --abbrev-ref HEAD); \
+		} | awk ' \
+			!NF { history = 1; next } \
+			!history { unpushed[$1] = 1; next } \
+			{ print (($1 in unpushed) ? \"⬆ \" : \"  \") $0 } \
+		' \
 		| fzf --ansi --no-sort --reverse \
-			--header=\"$(git log --oneline @{u}..HEAD 2>/dev/null | wc -l | tr -d ' ') commits ahead of origin\" \
+			--header=\"$ahead commits ahead of origin\" \
 			--preview 'hash=$(echo {} | rg -o \"[a-f0-9]{7,}\" | head -1); git show --stat --color=always $hash && echo && git show $hash --color=always | delta --no-gitconfig --line-numbers --syntax-theme=Nord' \
 			--preview-window=right:60% \
 			--bind 'enter:execute(hash=$(echo {} | rg -o \"[a-f0-9]{7,}\" | head -1); git show $hash --color=always | delta --no-gitconfig --line-numbers --syntax-theme=Nord | less -R)'; \
