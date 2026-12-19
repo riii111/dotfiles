@@ -118,6 +118,16 @@ for name in pre-tool-use github-comment-check git-force-check pr-format-check pr
 		missing+=("$name")
 	fi
 done
+# A later build replaces the binary by a rename, so the command is a symlink, which a copy would not follow.
+command_link="$task_prefix/agent-hooks"
+if [[ -x $hooks/agent-hooks ]]; then
+	if ! { mkdir -p "$task_prefix" && ln -sfn "$hooks/agent-hooks" "$command_link"; }; then
+		echo "cloud-setup: agent-hooks was not linked into $task_prefix; run it as $hooks/agent-hooks" >&2
+	fi
+elif [[ -L $command_link && $(readlink "$command_link") == "$hooks/agent-hooks" ]]; then
+	# Only this setup's own link is removed, so a command installed there by other means stays.
+	rm -f "$command_link"
+fi
 install -m 0755 "$own/codex-auth.sh" "$hooks/codex-auth.sh"
 install -m 0755 "$own/refresh.sh" "$hooks/cloud-refresh.sh"
 # The commits are kept only when given, so a refresh follows the pins of the latest dotfiles.
