@@ -6,14 +6,12 @@ dotfiles=${DOTFILES_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 project=${1:?usage: codex-cloud-setup.sh PROJECT_DIRECTORY}
 project=$(cd "$project" && pwd)
 own="$dotfiles/scripts/cloud-setup"
+# shellcheck source=/dev/null
+. "$own/crew.sh"
 skills="$project/.agents/skills"
 config="${XDG_CONFIG_HOME:-$HOME/.config}/harnexus"
 hooks="$HOME/.local/share/dotfiles-cloud/hooks"
 task_prefix=${HARNEXUS_CREW_PREFIX:-$HOME/.local/bin}
-# shellcheck disable=SC2034 # Used by crew.sh.
-crew_repo=${HARNEXUS_CREW_REPO:-https://github.com/riii111/taskctl.git}
-# shellcheck disable=SC2034 # Used by crew.sh.
-crew_rev=${HARNEXUS_CREW_REV:-f435b3f9290b1f5bb24ae6f4bde705283ae5740a}
 stage=$(mktemp -d)
 names=()
 while IFS= read -r name; do
@@ -29,6 +27,7 @@ if [[ -e $hooks/agent-hooks ]]; then
 	echo "codex-cloud-setup: $hooks/agent-hooks already exists" >&2
 	exit 1
 fi
+# shellcheck disable=SC2154 # Set by crew.sh.
 if [[ -e $task_prefix/harnexus-crew ]] && [[ $(cat "$task_prefix/.harnexus-crew.commit" 2>/dev/null) != "$crew_rev" ]]; then
 	echo "codex-cloud-setup: $task_prefix/harnexus-crew already exists with a different or unknown revision" >&2
 	exit 1
@@ -55,8 +54,6 @@ print(json.dumps({"templates": {
 PY
 }
 task_json "$stage/skills" >"$stage/config/harnexus/task.json"
-# shellcheck source=/dev/null
-. "$own/crew.sh"
 install_crew
 bash "${AGENT_HOOKS_INSTALLER:-$dotfiles/scripts/install-agent-hooks.sh}" "$stage/hooks"
 for name in pre-tool-use permission-request; do
