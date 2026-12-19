@@ -37,6 +37,9 @@ prUrlはPRのURL。
 未作成ならnullまたは項目省略。
 PRのheadと候補SHAの一致はreviewerが確認する。
 
+impactは任意で、マージの影響の調査結果と残る条件を書く。
+書き方は[影響の調査結果と残る条件](impact.md)に従う。
+
 displayNameは任意で、スレッド一覧で仕事が分かる一行の名前。
 起動依頼のdisplayNameやIssueのタイトルを使う。
 指定するとreviewerのスレッド名は`Review｜<displayName>`、省略時は`Review <taskId>`になる。
