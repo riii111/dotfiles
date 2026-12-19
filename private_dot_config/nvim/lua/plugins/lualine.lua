@@ -62,7 +62,6 @@ local icons = {
 	treesitter = "",
 	ls_inactive = "󰒲 ",
 	ls_active = " ",
-	lock = "",
 	code_lens_action = "",
 	typos = "󰗊",
 }
@@ -368,48 +367,6 @@ local function treesitter()
 	return component
 end
 
-local function file_size()
-	local colors = get_colors()
-	local component = {
-		function()
-			local file = vim.fn.expand("%:p")
-			if string.len(file) == 0 then
-				return ""
-			end
-			local size = vim.fn.getfsize(file)
-			if size <= 0 then
-				return ""
-			end
-			local sufixes = { "b", "k", "m", "g" }
-			local i = 1
-			while size > 1024 do
-				size = size / 1024
-				i = i + 1
-			end
-			return string.format("%.1f%s", size, sufixes[i])
-		end,
-		cond = conditions.buffer_not_empty,
-	}
-	if colors then
-		component.color = { fg = colors.fg }
-	end
-	return component
-end
-
-local function file_format()
-	local colors = get_colors()
-	local component = {
-		"fileformat",
-		fmt = string.upper,
-		icons_enabled = true,
-		cond = conditions.hide_in_width,
-	}
-	if colors then
-		component.color = { fg = colors.green, gui = "bold" }
-	end
-	return component
-end
-
 local function get_lsp_client_names(buf_clients)
 	local client_names = {}
 	for _, client in pairs(buf_clients) do
@@ -468,22 +425,6 @@ local function current_time()
 	}
 	if colors then
 		component.color = { fg = colors.cyan }
-	end
-	return component
-end
-
-local function file_read_only()
-	local colors = get_colors()
-	local component = {
-		function()
-			if not vim.bo.readonly or not vim.bo.modifiable then
-				return ""
-			end
-			return string.gsub(icons.lock, "%s+", "")
-		end,
-	}
-	if colors then
-		component.color = { fg = colors.red }
 	end
 	return component
 end
@@ -642,97 +583,61 @@ local function get_lualine_theme()
 	}
 end
 
+local function setup_lualine()
+	require("lualine").setup({
+		options = {
+			theme = get_lualine_theme(),
+			globalstatus = true,
+			component_separators = { left = "", right = "" },
+			section_separators = { left = "", right = "" },
+			always_divide_middle = true,
+		},
+		sections = {
+			lualine_a = {
+				mode(),
+			},
+			lualine_b = {
+				git(),
+			},
+			lualine_c = {
+				file_icon(),
+				file_name(),
+				diff(),
+				lazy_status(),
+				section_separator_right(),
+			},
+			lualine_x = {
+				section_separator_left(),
+			},
+			lualine_y = {
+				diagnostic_ok(),
+				diagnostics(),
+				space(),
+				treesitter(),
+				typos_lsp(),
+				harper_ls(),
+				null_ls(),
+				lsp_servers(),
+			},
+			lualine_z = {
+				location(),
+				current_time(),
+			},
+		},
+	})
+end
+
 return {
 	"nvim-lualine/lualine.nvim",
 	config = function()
-		require("lualine").setup({
-			options = {
-				theme = get_lualine_theme(),
-				globalstatus = true,
-				component_separators = { left = "", right = "" },
-				section_separators = { left = "", right = "" },
-				always_divide_middle = true,
-			},
-			sections = {
-				lualine_a = {
-					mode(),
-				},
-				lualine_b = {
-					git(),
-				},
-				lualine_c = {
-					file_icon(),
-					file_name(),
-					diff(),
-					lazy_status(),
-					section_separator_right(),
-				},
-				lualine_x = {
-					section_separator_left(),
-				},
-				lualine_y = {
-					diagnostic_ok(),
-					diagnostics(),
-					space(),
-					treesitter(),
-					typos_lsp(),
-					harper_ls(),
-					null_ls(),
-					lsp_servers(),
-				},
-				lualine_z = {
-					location(),
-					current_time(),
-				},
-			},
-		})
+		setup_lualine()
 
 		-- Refresh lualine when colorscheme changes
 		vim.api.nvim_create_autocmd("ColorScheme", {
 			callback = function()
 				_cache.colors = nil
 				_file_icon_color_cache = nil
-				require("lualine").setup({
-					options = {
-						theme = get_lualine_theme(),
-						globalstatus = true,
-						component_separators = { left = "", right = "" },
-						section_separators = { left = "", right = "" },
-						always_divide_middle = true,
-					},
-					sections = {
-						lualine_a = {
-							mode(),
-						},
-						lualine_b = {
-							git(),
-						},
-						lualine_c = {
-							file_icon(),
-							file_name(),
-							diff(),
-							lazy_status(),
-							section_separator_right(),
-						},
-						lualine_x = {
-							section_separator_left(),
-						},
-						lualine_y = {
-							diagnostic_ok(),
-							diagnostics(),
-							space(),
-							treesitter(),
-							typos_lsp(),
-							harper_ls(),
-							null_ls(),
-							lsp_servers(),
-						},
-						lualine_z = {
-							location(),
-							current_time(),
-						},
-					},
-				})
+				setup_lualine()
 			end,
 			group = vim.api.nvim_create_augroup("LualineThemeRefresh", { clear = true }),
 		})

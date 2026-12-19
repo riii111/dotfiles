@@ -19,6 +19,7 @@ async fn hook_output(
   event : Json,
 ) -> Json? {
   match hook {
+    "watch-created-pr" => return watch_created_pr(event)
     "pr-format-preflight" =>
       return Some(
         @pr_format.preflight(event, event_cwd(event), @pr_format.read_config),
@@ -54,7 +55,7 @@ async fn hook_output(
     "comment-review-check" => comment_review_decision(event)
     _ =>
       fail(
-        "usage: agent-hooks pre-tool-use [--codex] [--steer-tools] [--require-draft] [--deny-force-push] | git-force-check [--deny-force-push] | github-comment-check | pr-state-check [--deny-merge] | pr-format-check | pr-format-preflight | comment-review-check | permission-request | pr-footer-reset | reply-reminder | worktree-post-add | permission-log",
+        "usage: agent-hooks pre-tool-use [--codex] [--steer-tools] [--require-draft] [--deny-force-push] | git-force-check [--deny-force-push] | github-comment-check | pr-state-check [--deny-merge] | pr-format-check | pr-format-preflight | comment-review-check | permission-request | pr-footer-reset | reply-reminder | worktree-post-add | permission-log | watch-created-pr",
       )
   }
 

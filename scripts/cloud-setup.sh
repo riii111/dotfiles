@@ -80,10 +80,6 @@ elif [[ ${HARNEXUS_TASK:-} == 1 && ${HARNEXUS_CREW+x} != x ]]; then
 	echo "cloud-setup: replace HARNEXUS_TASK=1 with HARNEXUS_CREW=1 in the Cloud setup script and rerun it" >&2
 	exit 1
 fi
-# shellcheck disable=SC2034 # Used by crew.sh.
-crew_repo=${HARNEXUS_CREW_REPO:-https://github.com/riii111/taskctl.git}
-# shellcheck disable=SC2034 # Used by crew.sh.
-crew_rev=${HARNEXUS_CREW_REV:-f435b3f9290b1f5bb24ae6f4bde705283ae5740a}
 task_prefix=${HARNEXUS_CREW_PREFIX:-/usr/local/bin}
 if [[ -z $dotfiles ]]; then
 	dotfiles=$(mktemp -d)
@@ -91,6 +87,8 @@ if [[ -z $dotfiles ]]; then
 	git clone --quiet --depth 1 "$dotfiles_repo" "$dotfiles"
 fi
 own="$dotfiles/scripts/cloud-setup"
+# shellcheck source=/dev/null
+. "$own/crew.sh"
 
 hooks="$HOME/.claude/hooks"
 mkdir -p "$hooks"
@@ -134,6 +132,7 @@ install -m 0755 "$own/refresh.sh" "$hooks/cloud-refresh.sh"
 {
 	printf 'export HARNEXUS_CREW=%q\n' "${HARNEXUS_CREW:-}"
 	printf 'export DOTFILES_REPO=%q\n' "$dotfiles_repo"
+	# shellcheck disable=SC2154 # Set by crew.sh.
 	printf 'export HARNEXUS_CREW_REPO=%q\n' "$crew_repo"
 	printf 'export HARNEXUS_CREW_REV=%q\n' "${HARNEXUS_CREW_REV:-}"
 	printf 'export HARNEXUS_CREW_PREFIX=%q\n' "$task_prefix"
@@ -177,9 +176,6 @@ task_json() {
 JSON
 }
 task_json "$stage/skills" >"$stage/config/harnexus/task.json"
-
-# shellcheck source=/dev/null
-. "$own/crew.sh"
 
 switch_set=yes
 if [[ ${HARNEXUS_CREW:-} == 1 ]]; then

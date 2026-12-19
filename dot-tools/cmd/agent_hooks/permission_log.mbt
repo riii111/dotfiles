@@ -1,12 +1,3 @@
-// Records Claude Code's permission prompts and auto mode denials for permission-analyze, in the format the Python hook
-// wrote. It never answers, so the prompt or denial goes on unchanged, and a failure to log is ignored.
-
-///|
-let max_command : Int32 = 500
-
-///|
-let max_reason : Int32 = 300
-
 ///|
 async fn permission_log(event : Json, home~ : String) -> Unit {
   guard event is Object(fields) && home != "" else { return }
@@ -22,19 +13,21 @@ async fn permission_log(event : Json, home~ : String) -> Unit {
     ("mode", field("permission_mode")),
     ("tool", field("tool_name")),
   ]
-  // Only PermissionDenied carries a reason: the matched rule, or a note that the classifier gave no verdict.
-  if truthy(field("reason")) {
-    record.push(
-      ("reason", Json::string(prefix(text(field("reason")), max_reason))),
-    )
+  let classification : Map[String, Json] = Map([])
+  if field("hook_event_name") is String("PermissionDenied") {
+    classification["cause"] = Json::string(denial_cause(field("reason")))
   }
   if field("tool_name") is String("Bash") {
     let input = match field("tool_input") {
       Object(input) => input
       _ => Map([])
     }
-    let command = input.get("command").unwrap_or(Json::string(""))
-    record.push(("command", Json::string(prefix(text(command), max_command))))
+    let (head, shape) = match input.get("command") {
+      Some(String(command)) => classify_command(command)
+      _ => ("unknown", "unknown")
+    }
+    classification["head"] = Json::string(head)
+    classification["shape"] = Json::string(shape)
     record.push(
       (
         "unsandboxed",
@@ -44,8 +37,8 @@ async fn permission_log(event : Json, home~ : String) -> Unit {
       ),
     )
   }
+  record.push(("classification", Json::object(classification)))
   let dir = home + "/.local/state/claude"
-  // Commands can carry secrets, so only the user may read the log.
   @fs.mkdir(dir, permission=0o700, recursive=true, allow_exist=true) catch {
     _ => return
   }
@@ -81,27 +74,6 @@ fn truthy(value : Json) -> Bool {
     Object(map) => !map.is_empty()
     True => true
   }
-}
-
-///|
-fn text(value : Json) -> String {
-  match value {
-    String(text) => text
-    other => other.stringify()
-  }
-}
-
-///|
-/// The first `limit` code points, as Python slices a string.
-fn prefix(text : String, limit : Int32) -> String {
-  let builder = StringBuilder()
-  let mut count = 0
-  for char in text {
-    guard count < limit else { break }
-    builder.write_char(char)
-    count += 1
-  }
-  builder.to_string()
 }
 
 ///|

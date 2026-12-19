@@ -1,5 +1,8 @@
 # shellcheck shell=bash
-# shellcheck disable=SC2154 # The caller supplies the installation paths and revision.
+# shellcheck disable=SC2154 # The caller supplies the installation paths.
+crew_repo=${HARNEXUS_CREW_REPO:-https://github.com/riii111/taskctl.git}
+crew_rev=${HARNEXUS_CREW_REV:-f435b3f9290b1f5bb24ae6f4bde705283ae5740a}
+
 # Older CLI revisions use Bun; current revisions use MoonBit or Nix.
 bun_bin=$(command -v bun || echo "$HOME/.bun/bin/bun")
 

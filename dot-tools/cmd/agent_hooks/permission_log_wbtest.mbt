@@ -39,7 +39,7 @@ async test "permission-log appends a private record of a Bash prompt" {
     "permission_mode": "auto",
     "tool_name": "Bash",
     "tool_input": {
-      "command": "あ".repeat(600),
+      "command": "KEY='FAKE ENV' /bin/New-tool_2.1 --FAKE FAKE",
       "dangerouslyDisableSandbox": true,
     },
   }
@@ -47,7 +47,7 @@ async test "permission-log appends a private record of a Bash prompt" {
   permission_log(
     {
       "hook_event_name": "PermissionDenied",
-      "reason": "x".repeat(400),
+      "reason": "rejected [FAKE]",
       "tool_name": "Read",
     },
     home~,
@@ -62,21 +62,27 @@ async test "permission-log appends a private record of a Bash prompt" {
       "cwd": "/repo",
       "mode": "auto",
       "tool": "Bash",
-      "command": String(command),
+      "classification": {
+        "head": "New-tool_2.1",
+        "shape": "variable assignment",
+        ..
+      },
       "unsandboxed": True,
       "time": String(time),
       ..
     } else {
     fail("unexpected record: \{lines[0]}")
   }
-  assert_eq(command.iter().count(), 500)
+  assert_false(lines[0].contains("FAKE"))
+  assert_false(lines[0].contains("\"command\""))
   assert_eq(time.length(), 24)
   guard @json.parse(lines[1].to_owned())
-    is { "reason": String(reason), "session": Null, .. } &&
+    is { "classification": { "cause": "rule", .. }, "session": Null, .. } &&
     !lines[1].contains("command") else {
     fail("unexpected record: \{lines[1]}")
   }
-  assert_eq(reason.length(), 300)
+  assert_false(lines[1].contains("FAKE"))
+  assert_false(lines[1].contains("\"reason\""))
   let (_, listing, _) = @process.collect_output("ls", ["-l", path])
   assert_true(listing.text().has_prefix("-rw-------"))
 }
@@ -88,4 +94,57 @@ async test "permission-log ignores input it cannot use" {
   permission_log(Json::string("not an event"), home~)
   permission_log({ "tool_name": "Bash" }, home="")
   assert_false(@fs.exists(home + "/.local"))
+}
+
+///|
+test "only literal executables and known subcommands survive" {
+  assert_eq(
+    classify_command("/bin/env -i -u FAKE KEY=x git -C /tmp status"),
+    ("git status", "single command"),
+  )
+  assert_eq(
+    classify_command("npm private-task && git status"),
+    ("npm", "compound"),
+  )
+  assert_eq(classify_command("echo '$(secret);'"), ("echo", "single command"))
+  assert_eq(
+    classify_command("echo \"$(secret)\""),
+    ("echo", "command substitution"),
+  )
+  assert_eq(
+    classify_command("for x in a; do echo $x; done"),
+    ("unknown", "loop"),
+  )
+  for
+    command in [
+      "'KEY=x' FAKE",
+      "KEY\\=x FAKE",
+      "env -S FAKE",
+      "env -u $KEY FAKE",
+      "env --unknown FAKE",
+      "--token FAKE",
+      "$BIN/FAKE",
+      "`echo FAKE`",
+      "KEY=${x:- FAKE } git",
+      "KEY=x; FAKE",
+      "KEY=x\nFAKE",
+      "KEY=x",
+      "a".repeat(33),
+      "git 'unterminated",
+      "é",
+      "",
+    ] {
+    assert_eq(classify_command(command).0, "unknown", msg=command)
+  }
+}
+
+///|
+test "denial categories discard the rule and details" {
+  assert_eq(
+    denial_cause("Classifier unavailable [FAKE]"),
+    "classifier unavailable",
+  )
+  assert_eq(denial_cause("Auto mode could not evaluate FAKE"), "no verdict")
+  assert_eq(denial_cause("FAKE"), "other")
+  assert_eq(denial_cause(Json::null()), "unknown")
 }

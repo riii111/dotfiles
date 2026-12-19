@@ -13,11 +13,12 @@ import {
   "moonbitlang/async",
   "moonbitlang/async/fs",
   "moonbitlang/async/stdio",
+  "riii111/dot-tools/shared/text",
+  "moonbitlang/async/process",
 }
 
 import {
   "moonbitlang/core/json",
-  "moonbitlang/async/process",
 } for "wbtest"
 
 supported_targets = "+native"

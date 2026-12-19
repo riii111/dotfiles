@@ -64,6 +64,10 @@ local function open_branch_diff_with_hunk()
 	end)
 end
 
+local function toggle_terminal()
+	require("utils.terminal").toggle()
+end
+
 local function setup_keymaps()
 	local mappings = {
 		n = {
@@ -175,42 +179,12 @@ local function setup_keymaps()
 			["<M-/>"] = { "gcc", desc = "Toggle comment (tmux)", remap = true },
 			["<D-k>c"] = { "gcc", desc = "Add line comment (chord)", remap = true },
 
-			["<C-S-@>"] = {
-				function()
-					require("utils.terminal").toggle()
-				end,
-				desc = "Toggle terminal",
-			},
-			["<C-\\>"] = {
-				function()
-					require("utils.terminal").toggle()
-				end,
-				desc = "Toggle terminal",
-			},
-			["<C-@>"] = {
-				function()
-					require("utils.terminal").toggle()
-				end,
-				desc = "Toggle terminal (tmux compatible)",
-			},
-			["<C-S-2>"] = {
-				function()
-					require("utils.terminal").toggle()
-				end,
-				desc = "Toggle terminal (tmux fallback)",
-			},
-			["<F12>"] = {
-				function()
-					require("utils.terminal").toggle()
-				end,
-				desc = "Toggle terminal (universal)",
-			},
-			["<Leader>tt"] = {
-				function()
-					require("utils.terminal").toggle()
-				end,
-				desc = "Toggle terminal (leader)",
-			},
+			["<C-S-@>"] = { toggle_terminal, desc = "Toggle terminal" },
+			["<C-\\>"] = { toggle_terminal, desc = "Toggle terminal" },
+			["<C-@>"] = { toggle_terminal, desc = "Toggle terminal (tmux compatible)" },
+			["<C-S-2>"] = { toggle_terminal, desc = "Toggle terminal (tmux fallback)" },
+			["<F12>"] = { toggle_terminal, desc = "Toggle terminal (universal)" },
+			["<Leader>tt"] = { toggle_terminal, desc = "Toggle terminal (leader)" },
 			["<Leader>lg"] = {
 				function()
 					require("utils.terminal").toggle({ key = "lazygit", command = { "lazygit" }, fullscreen = true })
@@ -370,35 +344,15 @@ local function setup_keymaps()
 			["<C-Tab>"] = { "<Esc>:bnext<CR>a", desc = "Next buffer" },
 			["<C-S-Tab>"] = { "<Esc>:bprevious<CR>a", desc = "Previous buffer" },
 			["<C-d>"] = { "<Del>", desc = "Forward delete character" },
-			["<C-\\>"] = {
-				function()
-					require("utils.terminal").toggle()
-				end,
-				desc = "Toggle terminal",
-			},
+			["<C-\\>"] = { toggle_terminal, desc = "Toggle terminal" },
 
 			-- Indentation
 			["<S-Tab>"] = { "<C-d>", desc = "Unindent line" },
 		},
 		t = {
-			["<C-S-@>"] = {
-				function()
-					require("utils.terminal").toggle()
-				end,
-				desc = "Toggle terminal from terminal",
-			},
-			["<C-S-2>"] = {
-				function()
-					require("utils.terminal").toggle()
-				end,
-				desc = "Toggle terminal from terminal (tmux)",
-			},
-			["<F12>"] = {
-				function()
-					require("utils.terminal").toggle()
-				end,
-				desc = "Toggle terminal from terminal (fallback)",
-			},
+			["<C-S-@>"] = { toggle_terminal, desc = "Toggle terminal from terminal" },
+			["<C-S-2>"] = { toggle_terminal, desc = "Toggle terminal from terminal (tmux)" },
+			["<F12>"] = { toggle_terminal, desc = "Toggle terminal from terminal (fallback)" },
 		},
 		v = {
 			["<D-F>"] = {
