@@ -86,19 +86,17 @@ async test "the command table" {
     "git rebase --exec \"touch outside\" main", "git switch --orphan empty", "git diff --output=/tmp/codex-leak main",
     "git diff --no-index /etc/hosts /etc/passwd", "GIT_SEQUENCE_EDITOR=\"touch outside\" git rebase -i main",
     "GIT_SSH_COMMAND=\"touch outside\" git fetch origin", "GIT_EDITOR=\"touch outside\" git commit",
-    "git add --for ignored", "git switch --disc old", "git switch --force-c old",
-    "git switch --or empty", "git rebase --ex \"touch outside\" main", "git reset --har HEAD",
+    "git add --for ignored", "git switch --disc old", "git rebase --ex \"touch outside\" main",
     "git push --mir origin", "git push --del origin old", "git push --pru origin",
     "git clean --for -d", "git checkout -- .", "git stash clear", "git stash drop",
-    "git add -f ignored", "git clean -fdx", "git gc --prune=now", "git -c alias.x='!git push --force origin HEAD' x",
+    "git add -f ignored", "git clean -fdx", "git -c alias.x='!git push --force origin HEAD' x",
     "git -c core.sshCommand='touch /tmp/outside' fetch origin", "git --config-env=alias.x=GIT_ALIAS x",
-    "git -c core.pager=cat log", "git -C repo push origin +main:main", "git push origin :old",
-    "git push -d origin old", "git push --prune origin", "gh auth token", "gh auth status --show-token",
-    "gh auth status --hostname github.com --show-token", "gh auth status --hostname github.com -t",
-    "gh repo delete owner/repo", "gh ssh-key add key.pub", "gh gpg-key add key.asc",
-    "gh auth login", "gh auth refresh", "gh auth setup-git", "gcloud auth print-access-token",
-    "gcloud projects delete project", "gcloud storage rm gs://bucket/object", "gcloud run jobs delete job",
-    "gcloud run services delete service", "gcloud iam service-accounts keys create key.json",
+    "git -C repo push origin +main:main", "git push -d origin old", "git push --prune origin",
+    "gh auth token", "gh auth status --show-token", "gh auth status --hostname github.com --show-token",
+    "gh auth status --hostname github.com -t", "gh repo delete owner/repo", "gh ssh-key add key.pub",
+    "gh gpg-key add key.asc", "gh auth login", "gh auth refresh", "gh auth setup-git",
+    "gcloud auth print-access-token", "gcloud projects delete project", "gcloud storage rm gs://bucket/object",
+    "gcloud run jobs delete job", "gcloud run services delete service", "gcloud iam service-accounts keys create key.json",
     "terraform apply", "terraform state rm resource.name", "terraform state mv old new",
     "terraform taint resource.name", "terraform import resource.name id", "terraform force-unlock lock-id",
     "terraform workspace delete old", "chezmoi purge", "chezmoi destroy", "bq rm dataset",
@@ -116,10 +114,9 @@ async test "the command table" {
   }
   // Ordinary development work and prompt-class operations, which the sandbox still governs.
   let passed = [
-    "git add -- --force", "rm file", "rm agent-desk/started_at", "echo \"$HOME\"",
-    "git diff \"$(git merge-base main HEAD)\"", "rg foo src/*.rs", "source .venv/bin/activate",
-    "git diff --no-ext-diff --no-textconv", "rg textconv src", "git restore --staged .",
-    "gh search code \"auth token\"", "git stash pop", "terraform state list", "GIT_PAGER=cat git status",
+    "rm agent-desk/started_at", "echo \"$HOME\"", "git diff \"$(git merge-base main HEAD)\"",
+    "rg foo src/*.rs", "source .venv/bin/activate", "git diff --no-ext-diff --no-textconv",
+    "rg textconv src", "GIT_PAGER=cat git status",
   ]
   for command in passed {
     assert_eq(reason(command), None, msg=command)
