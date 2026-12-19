@@ -52,7 +52,7 @@ def commands(config):
                     (
                         group.get("matcher"),
                         hook.get("if"),
-                        hook["command"].partition(" || ")[0].rsplit("/", 1)[-1],
+                        hook["command"].rsplit("/", 1)[-1],
                     )
                 )
     return table
@@ -95,7 +95,14 @@ class AgentHooksRegistrationTest(unittest.TestCase):
                 ],
             },
             ("personal", "dot_codex/hooks.json.tmpl"): {
-                "PostToolUse": [("^Bash$", None, "agent-hooks watch-created-pr")],
+                "PostToolUse": [
+                    (
+                        "^Bash$",
+                        None,
+                        "agent-hooks watch-created-pr || echo "
+                        """'{"systemMessage":"PR監視フックを起動できません。agent-hooks を更新してください。"}'""",
+                    )
+                ],
                 "PreToolUse": [(combined, None, "agent-hooks pre-tool-use --codex")],
                 "PermissionRequest": [
                     ("^Bash$", None, "agent-hooks permission-request")
