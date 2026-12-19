@@ -20,7 +20,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "~/.codex/hooks/watch-created-pr.py",
+            "command": "~/.nix-profile/bin/agent-hooks watch-created-pr || echo '{\"systemMessage\":\"PR監視フックを起動できません。agent-hooks を更新してください。\"}'",
             "timeout": 15
           }
         ]
