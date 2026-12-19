@@ -583,97 +583,61 @@ local function get_lualine_theme()
 	}
 end
 
+local function setup_lualine()
+	require("lualine").setup({
+		options = {
+			theme = get_lualine_theme(),
+			globalstatus = true,
+			component_separators = { left = "", right = "" },
+			section_separators = { left = "", right = "" },
+			always_divide_middle = true,
+		},
+		sections = {
+			lualine_a = {
+				mode(),
+			},
+			lualine_b = {
+				git(),
+			},
+			lualine_c = {
+				file_icon(),
+				file_name(),
+				diff(),
+				lazy_status(),
+				section_separator_right(),
+			},
+			lualine_x = {
+				section_separator_left(),
+			},
+			lualine_y = {
+				diagnostic_ok(),
+				diagnostics(),
+				space(),
+				treesitter(),
+				typos_lsp(),
+				harper_ls(),
+				null_ls(),
+				lsp_servers(),
+			},
+			lualine_z = {
+				location(),
+				current_time(),
+			},
+		},
+	})
+end
+
 return {
 	"nvim-lualine/lualine.nvim",
 	config = function()
-		require("lualine").setup({
-			options = {
-				theme = get_lualine_theme(),
-				globalstatus = true,
-				component_separators = { left = "", right = "" },
-				section_separators = { left = "", right = "" },
-				always_divide_middle = true,
-			},
-			sections = {
-				lualine_a = {
-					mode(),
-				},
-				lualine_b = {
-					git(),
-				},
-				lualine_c = {
-					file_icon(),
-					file_name(),
-					diff(),
-					lazy_status(),
-					section_separator_right(),
-				},
-				lualine_x = {
-					section_separator_left(),
-				},
-				lualine_y = {
-					diagnostic_ok(),
-					diagnostics(),
-					space(),
-					treesitter(),
-					typos_lsp(),
-					harper_ls(),
-					null_ls(),
-					lsp_servers(),
-				},
-				lualine_z = {
-					location(),
-					current_time(),
-				},
-			},
-		})
+		setup_lualine()
 
 		-- Refresh lualine when colorscheme changes
 		vim.api.nvim_create_autocmd("ColorScheme", {
 			callback = function()
 				_cache.colors = nil
 				_file_icon_color_cache = nil
-				require("lualine").setup({
-					options = {
-						theme = get_lualine_theme(),
-						globalstatus = true,
-						component_separators = { left = "", right = "" },
-						section_separators = { left = "", right = "" },
-						always_divide_middle = true,
-					},
-					sections = {
-						lualine_a = {
-							mode(),
-						},
-						lualine_b = {
-							git(),
-						},
-						lualine_c = {
-							file_icon(),
-							file_name(),
-							diff(),
-							lazy_status(),
-							section_separator_right(),
-						},
-						lualine_x = {
-							section_separator_left(),
-						},
-						lualine_y = {
-							diagnostic_ok(),
-							diagnostics(),
-							space(),
-							treesitter(),
-							typos_lsp(),
-							harper_ls(),
-							null_ls(),
-							lsp_servers(),
-						},
-						lualine_z = {
-							location(),
-							current_time(),
-						},
-					},
-				})
+				setup_lualine()
 			end,
 			group = vim.api.nvim_create_augroup("LualineThemeRefresh", { clear = true }),
 		})
