@@ -1,17 +1,15 @@
 #!/usr/bin/env python3
 import json
-import os
 import re
-import shlex
-import subprocess
 import sys
-from pathlib import Path
 
 
 def created_pr(event):
     command = event.get("tool_input", {}).get("command", "")
     if not re.match(r"^\s*gh\s+pr\s+create(?:\s|$)", command):
         return None
+    import shlex
+
     try:
         words = shlex.shlex(command, posix=True, punctuation_chars=";&|")
         words.whitespace_split = True
@@ -43,6 +41,10 @@ def main():
     url = created_pr(event)
     if not url:
         return
+    import os
+    import subprocess
+    from pathlib import Path
+
     env = os.environ.copy()
     if not env.get("CODEX_THREAD_ID") and event.get("session_id"):
         env["CODEX_THREAD_ID"] = event["session_id"]
