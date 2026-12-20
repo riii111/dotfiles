@@ -138,8 +138,8 @@ async fn check_segments(
 
     let (prefix, args) = take_repo(args)
     if args is ["api", .. api_args] {
-      if api_merge_owner(api_args) is Some(owner) &&
-        !merge_free_owners.contains(owner) {
+      if api_merge_owner(api_args, codex=merge is Deny) is Some(owner) &&
+        (merge is Deny || !merge_free_owners.contains(owner)) {
         return Some((merge, merge_reason))
       }
       continue
@@ -154,6 +154,9 @@ async fn check_segments(
       continue
     }
     merging.val = merging.val || subcommand == "merge"
+    if subcommand == "merge" && merge is Deny {
+      return Some((Deny, merge_reason))
+    }
     let (query, dangerous) = query_args([..prefix, ..parent_repo, ..options])
     guard subcommand == "merge" || dangerous else { continue }
 
@@ -274,7 +277,7 @@ fn query_args(args : Array[String]) -> (Array[String], Bool) raise Uncertain {
 
 ///|
 /// The owner of a merge through `gh api`: `Some("")` when its owner is unknown, `None` when it is no merge.
-fn api_merge_owner(args : ArrayView[String]) -> String? {
+fn api_merge_owner(args : ArrayView[String], codex~ : Bool) -> String? {
   // A GET on the merge endpoint only asks whether the pull request is merged.
   let mut put = false
   for index, arg in args {
@@ -298,7 +301,12 @@ fn api_merge_owner(args : ArrayView[String]) -> String? {
       @text.has_word(value, "enablePullRequestAutoMerge") {
       return Some("")
     }
-    if put && merge_endpoint_owner(value) is Some(found) {
+    let path = if codex {
+      value.split_once("?").map(pair => pair.0.to_owned()).unwrap_or(value)
+    } else {
+      value
+    }
+    if put && merge_endpoint_owner(path, placeholders=codex) is Some(found) {
       owner = Some(found)
     }
   }
@@ -306,8 +314,8 @@ fn api_merge_owner(args : ArrayView[String]) -> String? {
 }
 
 ///|
-/// Mirrors `(?:^|/)repos/(?P<owner>[\w.-]+)/[\w.-]+/pulls/\d+/merge$`.
-fn merge_endpoint_owner(value : String) -> String? {
+/// Finds the owner in a REST merge endpoint, including gh's placeholders when requested.
+fn merge_endpoint_owner(value : String, placeholders~ : Bool) -> String? {
   let value = value
     .strip_suffix("\n")
     .map(view => view.to_owned())
@@ -326,8 +334,8 @@ fn merge_endpoint_owner(value : String) -> String? {
       .map(part => part.to_owned())
       .collect()
     guard parts is [owner, repo, "pulls", number, "merge"] else { continue }
-    if is_name(owner) &&
-      is_name(repo) &&
+    if (is_name(owner) || (placeholders && owner == "{owner}")) &&
+      (is_name(repo) || (placeholders && repo == "{repo}")) &&
       number != "" &&
       number.iter().all(@text.is_decimal) {
       return Some(owner)
@@ -388,7 +396,8 @@ pub fn mcp_check(
 ) -> (Decision, String)? {
   guard @github_tool.operation(name) is Some(operation) else { return None }
   if mcp_merges.contains(operation) {
-    if input is { "owner": String(owner), .. } &&
+    if merge is Ask &&
+      input is { "owner": String(owner), .. } &&
       merge_free_owners.contains(owner) {
       return None
     }

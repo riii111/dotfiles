@@ -214,13 +214,34 @@ async test "a merge through gh api asks outside personal repositories" {
 
 ///|
 async test "Codex denies the merges that Claude Code asks about" {
+  let commands = [
+    "gh pr merge 42", "gh pr merge 42 --auto --admin", "gh api -X PUT repos/riii111/app/pulls/1/merge",
+    "gh api -X PUT 'repos/{owner}/{repo}/pulls/1/merge'", "gh api -X PUT 'repos/riii111/app/pulls/1/merge?foo=bar'",
+    "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'",
+    "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {}) { clientMutationId } }'",
+  ]
+  for command in commands {
+    let requests = []
+    let verdict = @pr_state.check(
+      command,
+      "/tmp",
+      merge=Deny,
+      fake_gh(Some(url("riii111")), requests),
+    )
+    assert_true(verdict is Some((Deny, _)))
+    assert_true(requests.is_empty())
+  }
+  assert_eq(
+    decide("gh api -X PUT 'repos/{owner}/{repo}/pulls/1/merge'", None),
+    None,
+  )
   let verdict = @pr_state.check(
-    "gh pr merge 42",
+    "gh api 'repos/{owner}/{repo}/pulls/1/merge?foo=bar'",
     "/tmp",
     merge=Deny,
-    fake_gh(Some(url("sansaninc")), []),
+    fake_gh(None, []),
   )
-  assert_true(verdict is Some((Deny, _)))
+  assert_true(verdict is None)
 }
 
 ///|

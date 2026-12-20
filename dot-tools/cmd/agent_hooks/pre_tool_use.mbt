@@ -62,8 +62,8 @@ async fn pre_tool_use_output(
   if bash && codex {
     slow.push(() => codex_policy_denial(event))
   }
-  // Codex ran the PR checks on Bash only, and cannot ask, so its merges are denied.
-  if bash || (!codex && name.has_prefix("mcp__github__")) {
+  // The GitHub app uses per-tool approval; the separate GitHub MCP server cannot route Codex approval to the user.
+  if bash || name.has_prefix("mcp__github__") {
     slow.push(() => pr_format_decision(event, @pr_format.read_config))
     let merge_options = if codex { ["--deny-merge"] } else { options }
     slow.push(() => pr_state_decision(event, merge_options, lookup))

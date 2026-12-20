@@ -100,7 +100,7 @@ prefix_rule(pattern=["git", "worktree", "remove"], decision="allow", justificati
 
 prefix_rule(pattern=["gh", "pr", "create"], decision="allow", justification="Create a task pull request")
 prefix_rule(pattern=["gh", "pr", "ready"], decision="allow", justification="Mark a reviewed pull request ready")
-prefix_rule(pattern=["gh", "pr", "merge"], decision="allow", justification="Normally merge an approved pull request")
+prefix_rule(pattern=["gh", "pr", "merge"], decision="forbidden", justification="Use the GitHub app with per-operation user approval")
 prefix_rule(pattern=["gh", "run", "rerun"], decision="allow", justification="Rerun failed CI jobs")
 
 # -----------------------------------------------------------------------------

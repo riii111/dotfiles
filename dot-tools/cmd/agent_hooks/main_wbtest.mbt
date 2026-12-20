@@ -244,6 +244,21 @@ async test "pre-tool-use runs each check on the tools its hook matched" {
 }
 
 ///|
+async test "Codex denies the GitHub MCP merge but leaves the app to its approval setting" {
+  let mcp : Json = {
+    "tool_name": "mcp__github__merge_pull_request",
+    "tool_input": { "owner": "riii111", "pullNumber": 3 },
+  }
+  assert_eq(combined(mcp, ["--codex"]).map(pair => pair.0), Some("deny"))
+  assert_eq(combined(mcp, []), None)
+  let app : Json = {
+    "tool_name": "mcp__codex_apps__github_merge_pull_request",
+    "tool_input": { "repository_full_name": "riii111/dotfiles", "pr_number": 3 },
+  }
+  assert_eq(combined(app, ["--codex"]), None)
+}
+
+///|
 async test "pre-tool-use skips the slow checks once a cheap one denies" {
   let looked_up = Ref(false)
   let lookup : async (@pr_state.Lookup) -> String = _ => {
