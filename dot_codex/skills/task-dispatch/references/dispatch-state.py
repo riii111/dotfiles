@@ -203,6 +203,35 @@ def run(item, request):
         return reconcile(item, facts, now)
     if op == "approval":
         return approvals(item)
+    if op == "handoff":
+        requested = required(
+            facts, "request", {"explicit", "automatic", "cancelled", "unknown"}
+        )
+        current = required(
+            facts, "current", {"blocked", "active", "resolved", "unknown"}
+        )
+        included = facts.get("included_today")
+        if type(included) is not bool:
+            raise Unavailable("today's report membership is unavailable")
+        if (
+            included
+            or requested in {"automatic", "cancelled"}
+            or current in {"active", "resolved"}
+        ):
+            return {"include": False}
+        actor = facts.get("actor")
+        action = facts.get("action")
+        if any(
+            not isinstance(value, str) or not value.strip() or "\n" in value
+            for value in (actor, action)
+        ):
+            raise Unavailable("handoff actor and action are unavailable")
+        return {
+            "include": True,
+            "uncertain": requested == "unknown" or current == "unknown",
+            "actor": actor,
+            "action": action,
+        }
     if op == "preview_continue":
         return continue_decision(item, facts)
     if op == "continue":
