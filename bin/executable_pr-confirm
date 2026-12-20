@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+
+import argparse
+import fcntl
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+
+SHA = re.compile(r"[0-9a-f]{40}\Z")
+REPO = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*\Z")
+
+
+def git(*args):
+    return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout
+
+
+def current(repo, number):
+    result = subprocess.run(
+        ["gh-loupe", "pr", "overview", str(number), "--repo", repo],
+        check=True, capture_output=True, text=True,
+    )
+    data = json.loads(result.stdout)
+    if data.get("schemaVersion") != 1:
+        raise ValueError("unrecognized gh-loupe response")
+    pull = data["data"]["pullRequest"]
+    sha = pull["headRefOid"]
+    if pull["number"] != number or pull["state"] != "OPEN" or not SHA.fullmatch(sha):
+        raise ValueError("PR is not open or its head could not be verified")
+    return sha
+
+
+def state_file(repo, number):
+    root = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    return root / "pr-confirm" / repo.lower() / f"{number}.json"
+
+
+def read_state(path):
+    if not path.exists():
+        return None
+    data = json.loads(path.read_text())
+    if data.get("version") != 1 or not isinstance(data.get("sha"), str) or not SHA.fullmatch(data["sha"]):
+        raise ValueError("confirmation record is invalid")
+    return data["sha"]
+
+
+def save(path, sha):
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as stream:
+            tmp = stream.name
+            json.dump({"version": 1, "sha": sha}, stream)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(tmp, path)
+    finally:
+        if tmp and os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def compare(previous, head):
+    if previous is None:
+        print("status: first confirmation")
+        print(f"head: {head}")
+        print("revalidation: review the complete PR diff and its applicable checks")
+        return
+    print(f"confirmed: {previous}\nhead: {head}")
+    if previous == head:
+        print("status: unchanged\nrevalidation: no changes since confirmation")
+        return
+    try:
+        git("cat-file", "-e", f"{previous}^{{commit}}")
+        git("cat-file", "-e", f"{head}^{{commit}}")
+    except subprocess.CalledProcessError:
+        print("status: unknown (commit missing locally)")
+        print("revalidation: fetch both commits and run this command again")
+        return
+    ancestor = subprocess.run(
+        ["git", "merge-base", "--is-ancestor", previous, head], capture_output=True,
+    )
+    if ancestor.returncode > 1:
+        raise ValueError("could not determine commit ancestry")
+    if ancestor.returncode == 1:
+        print("status: history rewritten")
+        print("revalidation: review the complete PR diff and applicable checks; compare the two snapshots below")
+    else:
+        print("status: additional changes")
+        print("revalidation: review the changes below and rerun checks affected by them")
+    print(git("diff", "--no-ext-diff", "--no-color", previous, head, "--"), end="")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Record a personally confirmed PR head or inspect changes since it.")
+    parser.add_argument("action", choices=("show", "confirm"))
+    parser.add_argument("repo", help="OWNER/REPO")
+    parser.add_argument("pr", type=int)
+    parser.add_argument("--sha", help="full SHA personally confirmed (required for confirm)")
+    args = parser.parse_args()
+    if not REPO.fullmatch(args.repo) or args.pr < 1:
+        parser.error("repo must be OWNER/REPO and PR must be positive")
+    if args.action == "confirm" and (not args.sha or not SHA.fullmatch(args.sha)):
+        parser.error("confirm requires the personally confirmed full lowercase SHA")
+    if args.action == "show" and args.sha:
+        parser.error("show does not accept --sha")
+    try:
+        path = state_file(args.repo, args.pr)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path.with_suffix(".lock"), "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            previous = read_state(path)
+            head = current(args.repo, args.pr)
+            if args.action == "show":
+                compare(previous, head)
+            else:
+                if args.sha != head:
+                    raise ValueError(f"head changed: confirmed {args.sha}, current {head}")
+                save(path, args.sha)
+                print(f"recorded: {args.sha}")
+                print("explanation comment deletion: not performed (safe pending-only deletion unavailable); remaining items: unknown")
+    except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError) as error:
+        print(f"failed: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
