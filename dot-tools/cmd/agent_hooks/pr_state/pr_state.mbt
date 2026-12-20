@@ -138,10 +138,22 @@ async fn check_segments(
       }
       words = rest
     }
-    guard words is [gh, .. args] && base_name(gh) == "gh" else { continue }
+    guard words is [gh, .. args] else { continue }
+    if base_name(gh) == "gh-stack" && args is ["merge", .. options] {
+      if !options.contains("--help") && !options.contains("-h") {
+        return Some((merge, merge_reason))
+      }
+      continue
+    }
+    guard base_name(gh) == "gh" else { continue }
 
     let (prefix, args) = take_repo(args)
-    if args is ["stack", "merge", .. options] {
+    let stack_args = match args {
+      ["extension" | "ext", "exec", "stack", .. rest] => rest
+      ["stack", .. rest] => rest
+      _ => [][:]
+    }
+    if stack_args is ["merge", .. options] {
       if !options.contains("--help") && !options.contains("-h") {
         return Some((merge, merge_reason))
       }
@@ -292,7 +304,7 @@ fn api_merge_owner(args : ArrayView[String], codex~ : Bool) -> String? {
   let mut put = false
   for index, arg in args {
     let upper = arg.to_upper()
-    if upper == "-XPUT" || upper == "--METHOD=PUT" {
+    if upper == "-XPUT" || upper == "-X=PUT" || upper == "--METHOD=PUT" {
       put = true
     }
     if (arg == "-X" || arg == "--method") &&
@@ -322,6 +334,7 @@ fn api_merge_owner(args : ArrayView[String], codex~ : Bool) -> String? {
     if codex &&
       endpoint == Some(index) &&
       put &&
+      !definitely_unrelated_endpoint(path) &&
       (
         path.contains_any(chars="$`") ||
         (path.contains("%") && (path.contains("/") || path.contains("repos")))
@@ -333,6 +346,25 @@ fn api_merge_owner(args : ArrayView[String], codex~ : Bool) -> String? {
     }
   }
   owner
+}
+
+///|
+fn definitely_unrelated_endpoint(path : String) -> Bool {
+  guard path.find("repos/") is Some(index) else { return false }
+  let parts = path
+    .view(start_offset=index + 6)
+    .to_owned()
+    .split("/")
+    .map(part => part.to_owned())
+    .collect()
+  guard parts is [owner, repo, resource, ..] else { return false }
+  owner != "" &&
+  repo != "" &&
+  resource != "" &&
+  resource != "pulls" &&
+  !owner.contains_any(chars="$`%") &&
+  !repo.contains_any(chars="$`%") &&
+  !resource.contains_any(chars="$`%")
 }
 
 ///|

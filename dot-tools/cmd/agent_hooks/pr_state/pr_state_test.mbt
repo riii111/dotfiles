@@ -224,8 +224,9 @@ async test "Codex denies the merges that Claude Code asks about" {
     "gh api -X PUT repos/riii111/app/pulls/1/merge-async", "gh api --method=PUT 'repos/{owner}/{repo}/pulls/1/merge-async?foo=bar'",
     "gh api -Xput 'https://api.github.com/repos/acme/app/pulls/42/merge-async'",
     "gh api -X PUT 'repos/riii111/app/pulls/1/merge%2dasync'", "gh api -X PUT \"$endpoint\"",
-    "gh api -X PUT 'repos/riii111/app/pulls/1/merge-async/'", "gh stack merge", "gh stack merge 42",
-    "gh -R acme/app stack merge",
+    "gh api -X=PUT repos/acme/app/pulls/1/merge-async", "gh extension exec stack merge 42",
+    "gh ext exec stack merge 42", "gh-stack merge 42", "gh api -X PUT 'repos/riii111/app/pulls/1/merge-async/'",
+    "gh stack merge", "gh stack merge 42", "gh -R acme/app stack merge",
   ]
   for command in commands {
     let requests = []
@@ -252,7 +253,9 @@ async test "Codex denies the merges that Claude Code asks about" {
   for
     command in [
       "gh api -X PUT repos/acme/app/issues/1 -f title=\"$title\"", "gh api -X PUT -H 'X-Value: 50%' repos/acme/app/issues/1",
-      "gh api -X PUT repos/acme/app/issues/1 -f title='50% done'",
+      "gh api -X PUT repos/acme/app/issues/1 -f title='50% done'", "gh api -X PUT repos/acme/app/contents/my%20file.txt",
+      "gh api -X PUT \"repos/acme/app/contents/$file\"", "gh api -X=GET repos/acme/app/pulls/1/merge-async/uuid",
+      "gh extension exec stack merge --help", "gh-stack view",
     ] {
     let verdict = @pr_state.check(
       command,
