@@ -45,6 +45,7 @@ worktreeに`*`だけの`.gitignore`を置いた`.reviewctl/`を作り、[依頼J
    依頼したreviewerの最終回答の送信元とbase/headを、`reviewerThreadId`・`base`・`head`と照合する。
    照合できない結果や途中経過は採用しない。
    同じレビューの返信と最終回答が両方届いても、指摘への対応は一度だけ行う。
+   照合した各回の判定は[レビュー計測](references/metrics.md)に記録する。
    修正後は同じJSONのPR URL・参照文書を必要に応じて更新し、手順1から繰り返す。
    LGTM後の指摘への修正では繰り返さない。
    判定保留なら不足を解消する。
@@ -123,6 +124,7 @@ base branchが進んだことだけを理由にLGTMを保留しないでくだ�
 Bashのtimeoutは最大10分で、`HARNEXUS_REVIEW_TIMEOUT_MS`（既定30分）に届かないため、バックグラウンドで実行して終了を待つ。
 出力の`status`が`completed`なら、`verdict`・`answer`・`base`・`head`をそのまま結果として扱う。
 `verdict`が`null`なら`answer`を読み、判定の行がなければ判定保留として扱う。
+照合した各回の判定は[レビュー計測](references/metrics.md)に記録する。
 `state --request`・wait_threads・read_threadは使わない。
 修正後は同じ依頼JSONで再実行し、同じreviewerに再レビューさせる。
 taskId・workerAI・checkoutは変えず、PRを作った後はprUrlを更新する。
@@ -149,4 +151,5 @@ checkoutの絶対パス、タスクの根拠資料、固定base/head SHA、判�
 修正をcommitしたら、保存した同じreviewer IDへ継続依頼（`followup_task`）を送り、新しいheadをレビューさせる。
 必要な追加質問も同じreviewerへ送る。
 各回のreviewer ID・判定・base/headはworkerチャットに残す。
+照合した各回の判定は[レビュー計測](references/metrics.md)にも記録する。
 サブエージェントの起動や同じreviewerへの継続ができない場合は、その時点のSHAと理由を報告する。
