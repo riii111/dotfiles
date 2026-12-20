@@ -84,9 +84,41 @@ class DiscoveryLedgerTest(unittest.TestCase):
             self.run_cli("propose", "--week", "2026-W51", "d").returncode, 0
         )
         self.assertEqual(self.ledger.read_bytes(), before)
+        for spelling in ("2026-W 1", "2026-W５１", "2026-W+1"):
+            with self.subTest(spelling=spelling):
+                self.assertNotEqual(
+                    self.run_cli("propose", "--week", spelling, "d").returncode, 0
+                )
+                self.assertEqual(self.ledger.read_bytes(), before)
         self.assertEqual(
             self.run_cli("propose", "--week", "2026-W52", "d").returncode, 0
         )
+        ledger = json.loads(self.ledger.read_text())
+        ledger["weeks"]["2026-W 1"] = ["d"]
+        self.ledger.write_text(json.dumps(ledger))
+        self.assertNotEqual(self.run_cli("show").returncode, 0)
+
+    def test_selection_policy_and_cost_are_retained_across_updates(self):
+        self.put("a", occurrences=("one", "two"))
+        self.assertEqual(
+            self.run_cli("propose", "--week", "2026-W51", "a").returncode, 0
+        )
+        candidate = json.loads(self.run_cli("show").stdout)["candidates"]["a"]
+        candidate["selection"] = {
+            "decision": "selected",
+            "reason": "test",
+            "seconds": 30,
+        }
+        self.assertEqual(self.run_cli("put", data=candidate).returncode, 0)
+        candidate = json.loads(self.run_cli("show").stdout)["candidates"]["a"]
+        candidate["policy"] = {"decision": "accepted", "reason": "test", "seconds": 60}
+        candidate["tokens"] = 1000
+        candidate["cost"] = 0.5
+        self.assertEqual(self.run_cli("put", data=candidate).returncode, 0)
+        saved = json.loads(self.run_cli("show").stdout)["candidates"]["a"]
+        self.assertEqual(saved["selection"]["seconds"], 30)
+        self.assertEqual(saved["policy"]["seconds"], 60)
+        self.assertEqual((saved["tokens"], saved["cost"]), (1000, 0.5))
 
 
 if __name__ == "__main__":

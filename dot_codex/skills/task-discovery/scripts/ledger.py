@@ -5,6 +5,7 @@ import argparse
 import datetime
 import json
 import os
+import re
 import tempfile
 from pathlib import Path
 
@@ -41,9 +42,9 @@ def validate(candidate):
 
 def week_key(value):
     try:
-        year, week = value.split("-W")
-        if len(year) != 4 or len(week) != 2:
+        if re.fullmatch(r"[0-9]{4}-W[0-9]{2}", value) is None:
             raise ValueError
+        year, week = value.split("-W")
         datetime.date.fromisocalendar(int(year), int(week), 1)
     except ValueError as exc:
         raise argparse.ArgumentTypeError(

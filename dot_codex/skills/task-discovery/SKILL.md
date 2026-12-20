@@ -27,7 +27,10 @@ description: 許可された作業ログから技術課題の仮説を週次で�
 各候補の `occurrence` は転載や再試行を同じ値にし、独立性と重複照合は人が根拠を読んで判断する。
 スクリプトはその判断を代行しない。
 同じ台帳を同時に更新しない。
-提案後の選択・保留・却下と理由、判断時間、調査の費用・トークン数を候補に記録し、不明はnullにする。
+選択時と方針決定時の判断・理由・時間は別々に記録する。
+調査の費用・トークン数も候補に記録し、不明はnullにする。
+採用あたりの費用は、対象期間の調査費用の合計を採用された仮説数で割る。
+費用が欠測、または採用が0件なら不明とする。
 
 `put` は同じIDの候補全体を置き換える。
 `show` で既存の内容を読み、追記した全体を渡す。
@@ -35,7 +38,7 @@ description: 許可された作業ログから技術課題の仮説を週次で�
 
 ```sh
 python3 ~/.codex/skills/task-discovery/scripts/ledger.py --ledger ~/agent-desk/discovery/ledger.json put <<'JSON'
-{"id":"example","hypothesis":"推定原因","falsification":"反証となる観測","origin":"logs","check":"clear","evidence":[{"occurrence":"事例1","source":"元の環境で参照できる場所"},{"occurrence":"事例2","source":"元の環境で参照できる場所"}],"decision":null,"decision_seconds":null,"tokens":null,"cost":null}
+{"id":"example","hypothesis":"推定原因","falsification":"反証となる観測","origin":"logs","check":"clear","evidence":[{"occurrence":"事例1","source":"元の環境で参照できる場所"},{"occurrence":"事例2","source":"元の環境で参照できる場所"}],"selection":null,"policy":null,"tokens":null,"cost":null}
 JSON
 python3 ~/.codex/skills/task-discovery/scripts/ledger.py --ledger ~/agent-desk/discovery/ledger.json propose --week 2026-W51 example
 ```
@@ -43,6 +46,8 @@ python3 ~/.codex/skills/task-discovery/scripts/ledger.py --ledger ~/agent-desk/d
 `check` は照合できたときだけ `clear` にし、未確認は `unknown`、重複・解決・却下はそれぞれ `duplicate`・`resolved`・`rejected` とする。
 `propose` は週内の提案履歴と合わせて上限を検査する。
 0件も同じコマンドでIDを省いて記録できる。
+本人の返事が届いたら、`selection` に `{"decision":"selected","reason":"理由","seconds":30}` のように記録する。
+方針を決めたら、この選択を残したまま、`policy` に `{"decision":"accepted","reason":"理由","seconds":60}` のように記録する。
 
 ## Dotsで実行するとき
 
@@ -53,13 +58,14 @@ Dotsの選別結果を元の環境で台帳と照合し、本人の選択と理�
 
 ## 選択後の調査
 
-本人が選んだ1〜2仮説だけ、母集団・抽出方法・当たりの判定基準を先に定め、各約10件を調べる。
+本人が選んだ1〜2仮説だけ、母集団・抽出方法・当たりの判定基準と必要な当たりの割合を先に本人と合意し、各約10件を調べる。
 当たり・反例・判定不能の内訳を示し、少数から全体を断定しない。
 支持が弱ければ中止か個別選別を提案する。
 支持された場合も、全件調査は件数上限を含め別途承認を得る。
 
 事実と推定、現状維持を含む選択肢、影響を示し、本人の採用・保留・却下と理由、判断時間、費用を台帳に残す。
 起票には別途承認が必要。
-個別承認を省く場合も、抜き取りで事前合意した当たりの割合、変更範囲・対象外・機械で確認できる完了条件、同種の変更で1件1リポジトリ・1 PR、件数上限と停止条件を本人が承認したときに限る。
+個別承認を省く場合も、抜き取り結果が事前合意した当たりの割合に達し、変更範囲・対象外・機械で確認できる完了条件、同種の変更で1件1リポジトリ・1 PR、件数上限と停止条件を本人が承認したときに限る。
+条件外は個別判断に戻す。
 最初の数件で補強依頼があれば残りを止める。
 起票の承認を実装や公開の承認に流用しない。
