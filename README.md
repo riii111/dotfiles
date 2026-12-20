@@ -40,6 +40,13 @@ Dotfiles get `chezmoi apply` only, so a Nix update still needs `sync-nix-profile
 It clones a missing checkout with `ghq`, and changes nothing while a checkout is on a branch other than `main`.
 harnexus and harnexus-crew are set up once per commit; `--force` sets them up again, for example after an installed command was removed.
 
+## Confirm a PR
+
+From a checkout containing the PR commits, use `~/bin/pr-confirm show OWNER/REPO 123` to see changes since your last confirmation.
+After personally reviewing a specific version, record its full SHA with `~/bin/pr-confirm confirm OWNER/REPO 123 --sha SHA`.
+Records are local to this machine under `XDG_STATE_HOME` (default `~/.local/state`).
+The command leaves explanation comments in place because pending-only deletion cannot be guaranteed.
+
 ## Test
 
 From the repository root on Apple Silicon macOS or x86-64 Linux, run the repository tests and agent-hook integration tests with the same tools as CI.
