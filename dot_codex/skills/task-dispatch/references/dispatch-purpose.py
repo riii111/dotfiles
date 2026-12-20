@@ -2,6 +2,7 @@
 
 import json
 import sys
+from itertools import groupby
 
 
 def select(data):
@@ -11,26 +12,34 @@ def select(data):
         raise ValueError("invalid candidates or limit")
     keys = set()
     purposes = set()
+    last_rank = 0
     for candidate in candidates:
         key = candidate["key"]
         purpose = candidate["purpose"]
+        rank = candidate["rank"]
         if not isinstance(key, str) or not key or key in keys:
             raise ValueError("invalid or duplicate key")
         if not isinstance(purpose, str) or not purpose:
             raise ValueError("invalid purpose")
+        if type(rank) is not int or rank < last_rank:
+            raise ValueError("invalid priority order")
         keys.add(key)
         purposes.add(purpose)
+        last_rank = rank
 
     selection = data.get("selection")
     if selection is None:
         selected = []
-        for candidate in candidates:
-            if (
-                len(selected) == limit
-                or candidate["purpose"] != candidates[0]["purpose"]
+        for _, entries in groupby(candidates, key=lambda c: c["rank"]):
+            group = list(entries)
+            selected.extend(
+                c for c in group if c["purpose"] == candidates[0]["purpose"]
+            )
+            if len(selected) >= limit or any(
+                c["purpose"] != candidates[0]["purpose"] for c in group
             ):
                 break
-            selected.append(candidate)
+        selected = selected[:limit]
     else:
         groups = selection.get("purposes", [])
         items = selection.get("keys", [])

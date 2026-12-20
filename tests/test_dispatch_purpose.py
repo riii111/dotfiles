@@ -12,11 +12,11 @@ SCRIPT = (
 class PurposeSelection(unittest.TestCase):
     def setUp(self):
         self.candidates = [
-            {"key": "auth-1", "purpose": "auth"},
-            {"key": "auth-2", "purpose": "auth"},
-            {"key": "payment-1", "purpose": "payment"},
-            {"key": "auth-3", "purpose": "auth"},
-            {"key": "payment-2", "purpose": "payment"},
+            {"key": "auth-1", "purpose": "auth", "rank": 0},
+            {"key": "auth-2", "purpose": "auth", "rank": 0},
+            {"key": "payment-1", "purpose": "payment", "rank": 1},
+            {"key": "auth-3", "purpose": "auth", "rank": 2},
+            {"key": "payment-2", "purpose": "payment", "rank": 2},
         ]
 
     def invoke(self, selection=None, limit=5):
@@ -50,6 +50,18 @@ class PurposeSelection(unittest.TestCase):
             json.loads(self.invoke(both).stdout)["selected"],
             [c["key"] for c in self.candidates],
         )
+
+    def test_same_rank_can_group_past_another_purpose(self):
+        for candidate in self.candidates:
+            candidate["rank"] = 0
+        self.assertEqual(
+            json.loads(self.invoke().stdout)["selected"],
+            ["auth-1", "auth-2", "auth-3"],
+        )
+
+    def test_priority_order_must_be_valid(self):
+        self.candidates[1]["rank"] = 2
+        self.assertNotEqual(self.invoke().returncode, 0)
 
     def test_invalid_selection_never_returns_selected(self):
         cases = [

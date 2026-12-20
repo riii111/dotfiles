@@ -84,14 +84,17 @@ AIはビジネス上の優先順位を決めない。
 新規起動は[新規起動する件数](launch.md#新規起動する件数)の枠まで載せる。
 起動の確認を通った候補を優先順に並べ、次の検証を使って推奨対象を決める。
 `purpose`はその予定内で一意な目的の識別子とし、共通の目的を確認できない項目には個別の識別子を付ける。
-推奨対象は優先順の先頭から同じ目的が続く範囲とし、枠または別の目的に達したら止める。
+優先度・期限・依存関係が同じ候補は同順位とし、同順位内では先頭と同じ目的を先に選ぶ。
+枠または別の目的を含む順位に達したら、それより低い順位は選ばない。
 後続の同じ目的の仕事より優先される別目的の仕事があれば、その対象と優先度や期限を選択肢に明示する。
+同順位内の優先順は作成日の新しい順とする。
+`rank`はこれらの順位を小さい順の整数で表し、作成日だけが違う候補には同じ値を使う。
 
 ```sh
 python3 ~/.codex/skills/task-dispatch/references/dispatch-purpose.py < <入力JSON>
 ```
 
-入力例：`{"candidates":[{"key":"gh:org/pay#1","purpose":"auth"},{"key":"gh:org/pay#2","purpose":"auth"},{"key":"gh:org/pay#3","purpose":"payment"}],"limit":2}`。
+入力例：`{"candidates":[{"key":"gh:org/pay#1","purpose":"auth","rank":0},{"key":"gh:org/pay#2","purpose":"auth","rank":0},{"key":"gh:org/pay#3","purpose":"payment","rank":1}],"limit":2}`。
 結果の`selected`だけに`planned`を記録する。
 別の目的は選択肢として示せるが、`planned`は記録しない。
 検証に失敗した場合は新規起動の予定を記録せず、理由を予定に書く。
