@@ -19,11 +19,12 @@
 ## 自律PRの再確認
 
 harnexusの未完了案件では、`autonomy-start`の30分ごとの再確認に、担当のPRを含める。
-委任記録とworkerの実スレッド・checkoutから担当リポジトリと作業branchを確認し、そのbranchをheadとするPRをGitHubで探す。
-URLがworkerから未報告でも調べ、担当やbranchを特定できなければ未確認として残す。
+一覧の対象とPRの網羅性を確認する。
+未報告・未登録のPRは一覧だけでは分からないため、網羅性を確かめられなければ委任記録とworkerの実スレッド・checkoutから担当リポジトリと作業branchを確認し、そのbranchをheadとするPRをGitHubで探す。
+担当やbranchを特定できなければ未確認として残す。
 候補が複数ある場合は担当と対象版を照合し、特定できないまま差し戻さない。
 heartbeatの作成時にこの確認を指示し、既存のheartbeatを再利用する場合も指示に含まれるか確かめ、必要なら`automation_update`で更新する。
-監視リンクの有無にかかわらず、PRのURL、head、必須CI、未処理の指摘をGitHubで確認する。
+一覧で判断できないPRのURL、head、必須CI、未処理の指摘は、監視リンクの有無にかかわらずGitHubで確認する。
 PRのheadとCI・レビューの対象版を照合し、成功だけで目的達成と判定しない。
 
 失敗や指摘をworkerへ返す前に、実際の担当、元の世代が現在も有効なこと、対象headを確認する。
