@@ -198,6 +198,7 @@ async test "a merge through gh api asks outside personal repositories" {
     "gh api -X PUT repos/sansaninc/app/pulls/1/merge", "gh api --method=PUT /repos/sansaninc/app/pulls/1/merge -f merge_method=squash",
     "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'",
     "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {}) { clientMutationId } }'",
+    "gh api graphql -f query='mutation { enqueuePullRequest(input: {}) { clientMutationId } }'",
   ]
   for command in asking {
     assert_eq(decide(command, None, requests~), Some("ask"))
@@ -219,6 +220,12 @@ async test "Codex denies the merges that Claude Code asks about" {
     "gh api -X PUT 'repos/{owner}/{repo}/pulls/1/merge'", "gh api -X PUT 'repos/riii111/app/pulls/1/merge?foo=bar'",
     "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'",
     "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {}) { clientMutationId } }'",
+    "gh api graphql -f query='mutation { enqueuePullRequest(input: {}) { clientMutationId } }'",
+    "gh api -X PUT repos/riii111/app/pulls/1/merge-async", "gh api --method=PUT 'repos/{owner}/{repo}/pulls/1/merge-async?foo=bar'",
+    "gh api -Xput 'https://api.github.com/repos/acme/app/pulls/42/merge-async'",
+    "gh api -X PUT 'repos/riii111/app/pulls/1/merge%2dasync'", "gh api -X PUT \"$endpoint\"",
+    "gh api -X PUT 'repos/riii111/app/pulls/1/merge-async/'", "gh stack merge", "gh stack merge 42",
+    "gh -R acme/app stack merge",
   ]
   for command in commands {
     let requests = []
@@ -237,6 +244,33 @@ async test "Codex denies the merges that Claude Code asks about" {
   )
   let verdict = @pr_state.check(
     "gh api 'repos/{owner}/{repo}/pulls/1/merge?foo=bar'",
+    "/tmp",
+    merge=Deny,
+    fake_gh(None, []),
+  )
+  assert_true(verdict is None)
+  for
+    command in [
+      "gh api -X PUT repos/acme/app/issues/1 -f title=\"$title\"", "gh api -X PUT -H 'X-Value: 50%' repos/acme/app/issues/1",
+      "gh api -X PUT repos/acme/app/issues/1 -f title='50% done'",
+    ] {
+    let verdict = @pr_state.check(
+      command,
+      "/tmp",
+      merge=Deny,
+      fake_gh(None, []),
+    )
+    assert_true(verdict is None)
+  }
+  let verdict = @pr_state.check(
+    "gh api repos/riii111/app/pulls/1/merge-async/1234",
+    "/tmp",
+    merge=Deny,
+    fake_gh(None, []),
+  )
+  assert_true(verdict is None)
+  let verdict = @pr_state.check(
+    "gh stack merge --help",
     "/tmp",
     merge=Deny,
     fake_gh(None, []),

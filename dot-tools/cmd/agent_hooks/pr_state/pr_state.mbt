@@ -24,7 +24,7 @@ pub(all) struct Lookup {
 let merge_free_owners : Array[String] = ["riii111"]
 
 ///|
-pub let merge_reason : String = "マージはownerの確認が必要です。ownerに頼まれたマージだけを実行してください。"
+pub let merge_reason : String = "マージは本人の確認が必要です。積み上げPRは対象全件を示して本人に確認し、GitHub上での操作を依頼してください。"
 
 ///|
 let draft_reason : String = "Open済みPRのDraft化・base変更は禁止。承認を保つため操作を止めました。"
@@ -70,11 +70,15 @@ pub async fn check(
 }
 
 ///|
-/// Mirrors the Python prefilter `\bgh\b.*\b(?:pr\b.*\b(?:ready|edit|merge)|api)\b`.
+/// Limits parsing to GitHub commands that can change pull request state.
 fn mentions_mutation(command : String) -> Bool {
   guard @text.word_at(command, "gh") is Some(gh) else { return false }
   let after = gh + 2
   if @text.has_word(command, "api", from=after) {
+    return true
+  }
+  if @text.word_at(command, "stack", from=after) is Some(stack) &&
+    @text.has_word(command, "merge", from=stack + 5) {
     return true
   }
   guard @text.word_at(command, "pr", from=after) is Some(pr) else {
@@ -137,6 +141,12 @@ async fn check_segments(
     guard words is [gh, .. args] && base_name(gh) == "gh" else { continue }
 
     let (prefix, args) = take_repo(args)
+    if args is ["stack", "merge", .. options] {
+      if !options.contains("--help") && !options.contains("-h") {
+        return Some((merge, merge_reason))
+      }
+      continue
+    }
     if args is ["api", .. api_args] {
       if api_merge_owner(api_args, codex=merge is Deny) is Some(owner) &&
         (merge is Deny || !merge_free_owners.contains(owner)) {
@@ -292,19 +302,31 @@ fn api_merge_owner(args : ArrayView[String], codex~ : Bool) -> String? {
     }
   }
   let mut owner = None
-  for arg in args {
+  let endpoint = api_endpoint_index(args)
+  for index, arg in args {
     let value = match arg.split_once("=") {
       Some((_, value)) if arg.has_prefix("-") => value.to_owned()
       _ => arg
     }
     if @text.has_word(value, "mergePullRequest") ||
-      @text.has_word(value, "enablePullRequestAutoMerge") {
+      @text.has_word(value, "enablePullRequestAutoMerge") ||
+      @text.has_word(value, "enqueuePullRequest") {
       return Some("")
     }
     let path = if codex {
       value.split_once("?").map(pair => pair.0.to_owned()).unwrap_or(value)
     } else {
       value
+    }
+    // An encoded or dynamically expanded endpoint cannot be compared reliably before the shell runs.
+    if codex &&
+      endpoint == Some(index) &&
+      put &&
+      (
+        path.contains_any(chars="$`") ||
+        (path.contains("%") && (path.contains("/") || path.contains("repos")))
+      ) {
+      return Some("")
     }
     if put && merge_endpoint_owner(path, placeholders=codex) is Some(found) {
       owner = Some(found)
@@ -314,12 +336,33 @@ fn api_merge_owner(args : ArrayView[String], codex~ : Bool) -> String? {
 }
 
 ///|
+fn api_endpoint_index(args : ArrayView[String]) -> Int32? {
+  let mut index = 0
+  while index < args.length() {
+    let arg = args[index]
+    if [
+        "-X", "--method", "-H", "--header", "-f", "--raw-field", "-F", "--field",
+        "--input", "--hostname", "--jq", "-q", "--template", "-t", "--cache",
+      ].contains(arg) {
+      index += 2
+    } else if arg.has_prefix("-") {
+      index += 1
+    } else {
+      return Some(index)
+    }
+  }
+  None
+}
+
+///|
 /// Finds the owner in a REST merge endpoint, including gh's placeholders when requested.
 fn merge_endpoint_owner(value : String, placeholders~ : Bool) -> String? {
   let value = value
     .strip_suffix("\n")
     .map(view => view.to_owned())
     .unwrap_or(value)
+    .trim_end(chars="/")
+    .to_owned()
   let mut from = 0
   while value.view(start_offset=from).find("repos/") is Some(offset) {
     let start = from + offset
@@ -333,7 +376,10 @@ fn merge_endpoint_owner(value : String, placeholders~ : Bool) -> String? {
       .split("/")
       .map(part => part.to_owned())
       .collect()
-    guard parts is [owner, repo, "pulls", number, "merge"] else { continue }
+    guard parts is [owner, repo, "pulls", number, endpoint] &&
+      (endpoint == "merge" || endpoint == "merge-async") else {
+      continue
+    }
     if (is_name(owner) || (placeholders && owner == "{owner}")) &&
       (is_name(repo) || (placeholders && repo == "{repo}")) &&
       number != "" &&
