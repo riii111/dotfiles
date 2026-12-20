@@ -1,0 +1,7 @@
+interface:
+  display_name: "Task Issue"
+  short_description: "作業の構成を決め、用途に合うIssueを書く"
+  default_prompt: "$task-issue を使って、この作業のIssueを検討してください。"
+
+policy:
+  allow_implicit_invocation: true
