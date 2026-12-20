@@ -44,14 +44,15 @@ harnexus内のClaudeは、自分が起動したworkerを追う。
 追うには`mcp__codex_link__wait_threads`・`read_thread`・`send_message_to_thread`を使う。
 T3 Codeでは`t3_thread_wait`・`t3_thread_read`・`t3_thread_send`を使う。
 wait_threadsは新しい報告の待受に使い、一覧で不足する進捗は最新snapshotとcursorで追う。
-履歴が必要な場合だけread_threadで最新1turn・出力なしから読む。
-不足する履歴や出力だけ追加取得する。
+独立レビューの指摘・修正・再依頼はworkerとreviewerに任せ、[最終判定の確認](references/merge-evidence.md#独立レビューの最終判定)で対象版を照合する。
+記録の不足・矛盾、失敗の調査、本人が詳細を求めた場合に限り、必要な原文を参照する。
+read_threadでは該当する最新1turn・出力なしから読み、不足分だけ追加取得する。
 追加指示は最新の最終回答・明示エラー・履歴の進行に基づき、不足に限定する。
 workerから相談が届いたら、委任範囲と根拠を確かめ、範囲内なら推奨方針を同じworkerへ返す。
 ユーザーに留保された判断は、選択肢と推奨を添えてユーザーに確認する。
 統括役は完了報告の成果と許可された到達点を照合し、満たす場合に`harnexus-crew monitor accept TASK_ID --worker THREAD_ID --manifest FILE --state FILE`で明示的に受理する。
 報告やPRの終了だけでは受理しない。
-受理後は一覧で対象の`overall: finished`と未受理の事後対応を確認する。
+受理後は候補行が消えるため、`--all`で`tasks[TASK_ID]`が`finished`であることと、未受理の事後対応を確認する。
 再開時も一覧の`completion / confirmation_needed / orchestrator`（理由`turn_completed`）やPR終了による`report_unconfirmed`を候補として照合する。
 どちらも報告を受けた証拠ではないため、同じ担当の報告と到達点を確かめてから判断する。
 旧版や未設定などで受理操作を利用できない場合は判断をタスク管理元に記録し、監視への受理記録は未反映として残す。
