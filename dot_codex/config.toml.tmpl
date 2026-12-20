@@ -33,6 +33,15 @@ service_tier = "default"
 web_search = "cached"
 hide_agent_reasoning = true
 
+# Reference only: verify per-call user approval in an isolated app before applying.
+[apps.connector_76869538009648d5b282a4bb21c3d157.tools."github.merge_pull_request"]
+approval_mode = "prompt"
+approvals_reviewer = "user"
+
+[apps.connector_76869538009648d5b282a4bb21c3d157.tools."github.enable_auto_merge"]
+approval_mode = "prompt"
+approvals_reviewer = "user"
+
 [sandbox_workspace_write]
 network_access = false
 

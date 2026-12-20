@@ -139,7 +139,7 @@ async fn check_segments(
     let (prefix, args) = take_repo(args)
     if args is ["api", .. api_args] {
       if api_merge_owner(api_args) is Some(owner) &&
-        !merge_free_owners.contains(owner) {
+        (merge is Deny || !merge_free_owners.contains(owner)) {
         return Some((merge, merge_reason))
       }
       continue
@@ -154,6 +154,9 @@ async fn check_segments(
       continue
     }
     merging.val = merging.val || subcommand == "merge"
+    if subcommand == "merge" && merge is Deny {
+      return Some((Deny, merge_reason))
+    }
     let (query, dangerous) = query_args([..prefix, ..parent_repo, ..options])
     guard subcommand == "merge" || dangerous else { continue }
 
@@ -388,7 +391,8 @@ pub fn mcp_check(
 ) -> (Decision, String)? {
   guard @github_tool.operation(name) is Some(operation) else { return None }
   if mcp_merges.contains(operation) {
-    if input is { "owner": String(owner), .. } &&
+    if merge is Ask &&
+      input is { "owner": String(owner), .. } &&
       merge_free_owners.contains(owner) {
       return None
     }
