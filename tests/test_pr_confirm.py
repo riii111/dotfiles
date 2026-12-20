@@ -81,6 +81,9 @@ class PrConfirmTest(unittest.TestCase):
         self.assertNotEqual(
             self.run_cli("confirm", "owner/repo", "12", "--sha", "0" * 40).returncode, 0
         )
+        self.assertIn(
+            "first confirmation", self.run_cli("show", "owner/repo", "12").stdout
+        )
         confirmed = self.run_cli("confirm", "owner/repo", "12", "--sha", first)
         self.assertEqual(confirmed.returncode, 0, confirmed.stderr)
         self.assertIn("deletion: not performed", confirmed.stdout)
@@ -121,6 +124,29 @@ class PrConfirmTest(unittest.TestCase):
         result = self.run_cli("confirm", "owner/repo", "12", "--sha", "a" * 40)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(path.read_text(), "{}")
+
+    def test_shallow_history_is_unknown_until_fetched(self):
+        first = self.commit("first\n")
+        second = self.commit("second\n")
+        shallow = self.root / "shallow"
+        subprocess.run(
+            ["git", "clone", "-q", "--depth=1", self.repo.as_uri(), str(shallow)],
+            check=True,
+        )
+        self.repo = shallow
+        self.git("fetch", "-q", "--depth=1", "origin", first)
+        self.head(first)
+        self.assertEqual(
+            self.run_cli("confirm", "owner/repo", "12", "--sha", first).returncode, 0
+        )
+        self.head(second)
+        self.assertIn(
+            "shallow history", self.run_cli("show", "owner/repo", "12").stdout
+        )
+        self.git("fetch", "-q", "--unshallow", "origin")
+        self.assertIn(
+            "additional changes", self.run_cli("show", "owner/repo", "12").stdout
+        )
 
 
 if __name__ == "__main__":

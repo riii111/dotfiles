@@ -85,6 +85,10 @@ def compare(previous, head):
     )
     if ancestor.returncode > 1:
         raise ValueError("could not determine commit ancestry")
+    if ancestor.returncode == 1 and git("rev-parse", "--is-shallow-repository").strip() == "true":
+        print("status: unknown (shallow history)")
+        print("revalidation: fetch complete history and run this command again")
+        return
     if ancestor.returncode == 1:
         print("status: history rewritten")
         print("revalidation: review the complete PR diff and applicable checks; compare the two snapshots below")
