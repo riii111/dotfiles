@@ -70,6 +70,7 @@ push前にbaseのCODEOWNERSと実差分、PR作成時の自動処理、タイト
 対象リポジトリに create-pr スキルがあれば、作成手順に従う。
 タイトルと本文は「資料作成」の PR 規約を優先し、テンプレートは規約に沿う範囲で使う。
 Draft PRを初めて作成したら、実行環境に応じた方法でPR監視を始める。
+作成後とheadの更新後は、[レビュー計測](../task-review-cycle/references/metrics.md)にPR headを記録する。
 Cloud workerは末尾の各Cloud節の手順を使う。
 ローカルworkerは`harnexus-crew name --pr <PRのURL>`をサンドボックス外で一度実行する。
 launchから起動したworkerなら、スレッド名の末尾にPR番号も付く。
@@ -88,6 +89,7 @@ LGTM後の指摘への修正だけで進んだheadは、[PRへの指摘対応](#
 完了報告のGit・PR・CI状態は直近の確認結果に基づき、未追跡・失敗などを未確認のまま断言しない。
 委任範囲内の暫定判断と未確認事項があれば、完了報告に書く。
 Ready化・mergeは別途依頼された場合だけ行い、その直前に現在のbaseとのmerge可否と意味的な競合を確認する。
+mergeを担当する場合は、その直前にもPR headを記録する。
 
 ## 積んだPR
 
