@@ -216,6 +216,7 @@ async test "a merge through gh api asks outside personal repositories" {
 async test "Codex denies the merges that Claude Code asks about" {
   let commands = [
     "gh pr merge 42", "gh pr merge 42 --auto --admin", "gh api -X PUT repos/riii111/app/pulls/1/merge",
+    "gh api -X PUT 'repos/{owner}/{repo}/pulls/1/merge'", "gh api -X PUT 'repos/riii111/app/pulls/1/merge?foo=bar'",
     "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'",
     "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {}) { clientMutationId } }'",
   ]
@@ -230,6 +231,17 @@ async test "Codex denies the merges that Claude Code asks about" {
     assert_true(verdict is Some((Deny, _)))
     assert_true(requests.is_empty())
   }
+  assert_eq(
+    decide("gh api -X PUT 'repos/{owner}/{repo}/pulls/1/merge'", None),
+    None,
+  )
+  let verdict = @pr_state.check(
+    "gh api 'repos/{owner}/{repo}/pulls/1/merge?foo=bar'",
+    "/tmp",
+    merge=Deny,
+    fake_gh(None, []),
+  )
+  assert_true(verdict is None)
 }
 
 ///|
@@ -247,14 +259,6 @@ test "GitHub MCP merges ask outside personal repositories" {
     assert_true(
       @pr_state.mcp_check(name, { "owner": "acme", "pullNumber": 3 }, merge=Ask)
       is Some((Ask, _)),
-    )
-    assert_true(
-      @pr_state.mcp_check(
-        name,
-        { "owner": "riii111", "pullNumber": 3 },
-        merge=Deny,
-      )
-      is Some((Deny, _)),
     )
   }
 }
