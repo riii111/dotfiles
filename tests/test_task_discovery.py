@@ -96,7 +96,9 @@ class DiscoveryLedgerTest(unittest.TestCase):
         ledger = json.loads(self.ledger.read_text())
         ledger["weeks"]["2026-W 1"] = ["d"]
         self.ledger.write_text(json.dumps(ledger))
-        self.assertNotEqual(self.run_cli("show").returncode, 0)
+        result = self.run_cli("show")
+        self.assertEqual(result.returncode, 2)
+        self.assertNotIn("Traceback", result.stderr)
 
     def test_selection_policy_and_cost_are_retained_across_updates(self):
         self.put("a", occurrences=("one", "two"))

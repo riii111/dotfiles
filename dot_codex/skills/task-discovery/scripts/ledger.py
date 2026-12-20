@@ -139,7 +139,7 @@ def main():
             )
         else:
             print(json.dumps(data, ensure_ascii=False, indent=2))
-    except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError, TypeError, argparse.ArgumentTypeError) as exc:
         parser.exit(2, f"ledger: {exc}\n")
 
 
