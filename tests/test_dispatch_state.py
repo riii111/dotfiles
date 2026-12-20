@@ -223,10 +223,12 @@ class DispatchState(unittest.TestCase):
         result = json.loads(self.invoke("handoff", facts).stdout)["result"]
         self.assertTrue(result["include"])
         self.assertTrue(result["uncertain"])
-        del facts["action"]
-        self.assertNotEqual(self.invoke("handoff", facts).returncode, 0)
-        del facts["included_today"]
-        self.assertNotEqual(self.invoke("handoff", facts).returncode, 0)
+        for missing in ("action", "included_today"):
+            with self.subTest(missing=missing):
+                incomplete = {
+                    key: value for key, value in facts.items() if key != missing
+                }
+                self.assertNotEqual(self.invoke("handoff", incomplete).returncode, 0)
 
     def test_multiple_reasons_after_kind_change_cannot_be_resent(self):
         self.item["kind"] = "research"
