@@ -179,6 +179,55 @@ class DispatchState(unittest.TestCase):
         self.assertEqual(self.invoke("exclude", {"delegated": True}).returncode, 0)
         self.assertEqual(self.read(), first)
 
+    def test_handoff_carries_prior_blocker_and_excludes_recovery(self):
+        facts = {
+            "request": "explicit",
+            "current": "blocked",
+            "included_today": False,
+            "actor": "本人",
+            "action": "Appで送信結果を確認する",
+        }
+        before = self.path.read_bytes()
+        result = json.loads(self.invoke("handoff", facts).stdout)["result"]
+        self.assertEqual(
+            result,
+            {
+                "include": True,
+                "uncertain": False,
+                "actor": "本人",
+                "action": "Appで送信結果を確認する",
+            },
+        )
+        self.assertEqual(self.path.read_bytes(), before)
+        for update in (
+            {"current": "resolved"},
+            {"current": "active"},
+            {"request": "cancelled"},
+            {"request": "automatic"},
+            {"included_today": True},
+        ):
+            with self.subTest(update=update):
+                result = json.loads(self.invoke("handoff", {**facts, **update}).stdout)[
+                    "result"
+                ]
+                self.assertEqual(result, {"include": False})
+
+    def test_handoff_preserves_unknown_and_requires_next_action(self):
+        facts = {
+            "request": "explicit",
+            "current": "unknown",
+            "included_today": False,
+            "actor": "本人",
+            "action": "workerの状態を確認する",
+        }
+        result = json.loads(self.invoke("handoff", facts).stdout)["result"]
+        self.assertTrue(result["include"])
+        self.assertTrue(result["uncertain"])
+        del facts["action"]
+        self.assertNotEqual(self.invoke("handoff", facts).returncode, 0)
+        del facts["included_today"]
+        self.assertNotEqual(self.invoke("handoff", facts).returncode, 0)
+
     def test_multiple_reasons_after_kind_change_cannot_be_resent(self):
         self.item["kind"] = "research"
         self.save()
