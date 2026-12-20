@@ -50,6 +50,7 @@ fn sha(value : String) -> Bool {
 ///|
 fn validate_review(value : Json) -> Unit raise Invalid {
   ignore(required(value, "repo"))
+  ignore(required(value, "manager"))
   ignore(required(value, "task"))
   ignore(required(value, "reviewer"))
   ignore(required(value, "source"))
@@ -122,6 +123,7 @@ async fn run(args : Array[String]) -> Int32 {
 ///|
 async fn report(input : Json, contents : String, cwd : String?) -> Json {
   let repo = required(input, "repo")
+  let manager = required(input, "manager")
   let task = required(input, "task")
   let pr = required(input, "pr")
   let head = required(input, "head")
@@ -153,6 +155,7 @@ async fn report(input : Json, contents : String, cwd : String?) -> Json {
     }
     validate_review(entry)
     if entry.field("repo").text() == Some(repo) &&
+      entry.field("manager").text() == Some(manager) &&
       entry.field("task").text() == Some(task) {
       match entry.field("at") {
         Number(time, ..) if time <= at => reviews.push(entry)
@@ -185,18 +188,31 @@ async fn report(input : Json, contents : String, cwd : String?) -> Json {
     .iter()
     .zip(reviews.iter().drop(1))
     .any(pair => pair.0.field("at") == pair.1.field("at"))
-  let initial : Json = if history == "partial" || ambiguous {
+  let observed_first : Json = if ambiguous {
     { "status": "incomplete_history" }
   } else {
     comparison(first, head, cwd)
   }
-  let final_result : Json = if history == "partial" || ambiguous {
+  let observed_last : Json = if ambiguous {
     { "status": "incomplete_history" }
+  } else if first == last {
+    observed_first
   } else {
     comparison(last, head, cwd)
   }
+  let initial : Json = if history == "partial" {
+    { "status": "incomplete_history" }
+  } else {
+    observed_first
+  }
+  let final_result : Json = if history == "partial" {
+    { "status": "incomplete_history" }
+  } else {
+    observed_last
+  }
   {
     "repo": Json::string(repo),
+    "manager": Json::string(manager),
     "task": Json::string(task),
     "pr": Json::string(pr),
     "head": Json::string(head),
@@ -206,6 +222,8 @@ async fn report(input : Json, contents : String, cwd : String?) -> Json {
     "reviews": Json::array(reviews),
     "afterFirstPass": initial,
     "afterLastPass": final_result,
+    "afterFirstObservedPass": observed_first,
+    "afterLastObservedPass": observed_last,
   }
 }
 

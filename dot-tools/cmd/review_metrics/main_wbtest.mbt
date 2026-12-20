@@ -21,6 +21,7 @@ async fn git(cwd : String, args : Array[String]) -> String {
 fn review(head : String, at : Double, verdict : String) -> Json {
   {
     "repo": "owner/repo",
+    "manager": "plan-a",
     "task": "1",
     "reviewer": "reviewer",
     "source": "test",
@@ -35,6 +36,7 @@ fn review(head : String, at : Double, verdict : String) -> Json {
 fn capture(head : String, history : String) -> Json {
   {
     "repo": "owner/repo",
+    "manager": "plan-a",
     "task": "1",
     "pr": "https://github.com/owner/repo/pull/1",
     "head": Json::string(head),
@@ -73,6 +75,28 @@ async test "captures both review intervals and keeps missing history distinct" {
     partial.field("afterFirstPass").field("status").text(),
     Some("incomplete_history"),
   )
+  assert_eq(
+    partial.field("afterLastObservedPass").field("commits"),
+    Json::array([Json::string(third)]),
+  )
+  let other = review(third, 3.0, "changes")
+  if other is Object(fields) {
+    fields["manager"] = Json::string("plan-b")
+  }
+  let other_capture = capture(third, "complete")
+  if other_capture is Object(fields) {
+    fields["manager"] = Json::string("plan-b")
+  }
+  let separate = report(
+    other_capture,
+    records + "\n" + other.stringify(),
+    Some(root),
+  )
+  assert_eq(
+    separate.field("afterFirstPass").field("status").text(),
+    Some("missing_review"),
+  )
+  assert_eq(separate.field("reviews"), Json::array([other]))
   let missing = report(capture(third, "complete"), "", Some(root))
   assert_eq(
     missing.field("afterLastPass").field("status").text(),
