@@ -32,15 +32,29 @@ harnexusの自律スレッドでは、登録の世代も渡す。
 Codex Cloudに割り当てるtaskは登録手順へ進む。
 中間報告で停止しない。
 
-開始済みか完了済みかはタスク管理元、既存のCodex Task、GitHubのPRを見て判断する。
+監視設定済みのローカル案件の状況把握には`harnexus-crew monitor list --manifest FILE --state FILE`を優先する。
+一覧で判断できない情報だけを個別に取得する。
+全体を把握するときは`--all`を付けて絞り込まず、`coverage`と`gaps`、対象タスクとPRの網羅性を確認する。
+担当者で絞った一覧だけで全体を判断しない。
+取得できない範囲やPR一覧の未確定は未確認として残し、不足を照合する。
+`prs_unconfirmed`はPR情報の不足を示し、workerの進捗の観測は続く。
+再開時は定期実行の設定から両ファイルを探し、現在の親と世代に一致することを確認する。
+旧版、未設定、ファイルの不一致、取得不能やCloudなどで一覧を利用できない場合は、タスク管理元、起動記録、実スレッドとGitHubのPRによる従来の照会手順に従う。
 harnexus内のClaudeは、自分が起動したworkerを追う。
 追うには`mcp__codex_link__wait_threads`・`read_thread`・`send_message_to_thread`を使う。
 T3 Codeでは`t3_thread_wait`・`t3_thread_read`・`t3_thread_send`を使う。
-進捗はwait_threadsの最新snapshotとcursorで追い、履歴が必要な場合だけread_threadで最新1turn・出力なしから読む。
+wait_threadsは新しい報告の待受に使い、一覧で不足する進捗は最新snapshotとcursorで追う。
+履歴が必要な場合だけread_threadで最新1turn・出力なしから読む。
 不足する履歴や出力だけ追加取得する。
 追加指示は最新の最終回答・明示エラー・履歴の進行に基づき、不足に限定する。
 workerから相談が届いたら、委任範囲と根拠を確かめ、範囲内なら推奨方針を同じworkerへ返す。
 ユーザーに留保された判断は、選択肢と推奨を添えてユーザーに確認する。
+統括役は完了報告の成果と許可された到達点を照合し、満たす場合に`harnexus-crew monitor accept TASK_ID --worker THREAD_ID --manifest FILE --state FILE`で明示的に受理する。
+報告やPRの終了だけでは受理しない。
+受理後は一覧で対象の`overall: finished`と未受理の事後対応を確認する。
+再開時も一覧の`completion / confirmation_needed / orchestrator`（理由`turn_completed`）やPR終了による`report_unconfirmed`を候補として照合する。
+どちらも報告を受けた証拠ではないため、同じ担当の報告と到達点を確かめてから判断する。
+旧版や未設定などで受理操作を利用できない場合は判断をタスク管理元に記録し、監視への受理記録は未反映として残す。
 idleやtimeoutだけで停止と判断せず、worker/reviewerの結果受取方式を変更しない。
 harnexus-crewの結果不明・モデル不一致では再送せず、起動担当が確認した状態と、ユーザーがAppで確かめる点を伝える。
 その結果に依存する作業だけを保留し、許可済みの独立した作業は続ける。
