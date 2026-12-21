@@ -56,7 +56,7 @@ python3 ~/.codex/skills/task-dispatch/references/dispatch-state.py ~/agent-desk/
 
 - `project_id` は確認5の結果、`display_name` は子Issueの題名か手動依頼の要約。
 - `umbrella` は設定の親Issue（`owner/repo#番号`）、なければ空文字。
-- 承認した積み先か引き継ぐPRがあれば、実装先のhead branchを `starting_branch` に渡す。
+- 確認した積み先か引き継ぐPRがあれば、実装先のhead branchを `starting_branch` に渡す。
   `gh pr view <番号> --repo <owner>/<repo> --json headRefName` で取得する。
   引き継ぎは `handoff: true` も加える。
 

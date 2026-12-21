@@ -31,6 +31,8 @@
 leave_at: "17:30"
 plan_task: ""     # 予定作成のタスクID
 plan_thread: ""   # 予定のスレッドID
+picker_url: ""    # 今回表示した選択画面。予定を作り直すときは空に戻す
+picker_confirmed: [] # 確定したキー。予定を作り直すときは空に戻す
 launch_thread: "" # 早朝のスレッドID
 no_reply: false
 amount: ""        # 量の指定

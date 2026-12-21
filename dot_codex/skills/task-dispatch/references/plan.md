@@ -62,7 +62,7 @@ openかつ担当者0人と確認できた子孫を「未割当の追加候補」
 既存workerへの[続行](continue.md)は早朝に扱い、OKも `planned` も不要。
 
 新規起動は `ready` から[積み先](../../task-session-launch/references/stacking.md)を決め、[起動の確認](launch.md#起動の確認)を通ったものに限る。
-同じ積み先を重ねず、積み方も予定で承認を受ける。
+同じ積み先を重ねず、積み方はAIが決めて台帳に残す。
 積めない未完の依存先は `next_action` に残して候補から外す。
 
 未割当の追加候補も着手・起動条件を確認し、本人が明示的に選ぶまで推奨の検証入力から外す。
@@ -87,4 +87,4 @@ python3 ~/.codex/skills/task-dispatch/references/dispatch-purpose.py < <入力JS
 推奨は `selected` だけに `planned` を記録し、積む場合はnoteに `積み先=<PR番号>` を足す。
 残りは選択肢とし、同じ目的の後続より優先される別目的の仕事は対象と優先度や期限を明示する。
 検証失敗なら新規起動の予定を記録せず理由を書く。
-[予定と返し方](digest.md#明日の予定)を書き、[スレッドを記録](schedule.md#スレッドの扱い)して返事を待つ。
+[予定と返し方](digest.md#明日の予定)を書き、[スレッドを記録](schedule.md#スレッドの扱い)して[選択画面](picker.md)を開く。

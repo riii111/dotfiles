@@ -70,6 +70,7 @@ harnexus autonomy list | python3 ~/.codex/skills/task-orchestration/references/d
 ### 返事への対応
 
 [報告](references/schedule.md#報告のスレッドへの返事)・[退勤予定](references/schedule.md#退勤予定のスレッドへの返事)・[予定](references/launch.md#承認)のスレッドでのみ受ける。
+予定への「選んだ」は[選択画面の確定](references/picker.md#確定)に従う。
 起動・続行は翌早朝に任せる。
 
 ## 記録と終了
@@ -78,7 +79,8 @@ harnexus autonomy list | python3 ~/.codex/skills/task-orchestration/references/d
 後始末以外の項目外の問題は `runs/<日付>-plan.md` の `## そのほか` に記し、遂行に影響する分だけ朝に伝える。
 早朝と返事では予定の本文を書き換えない。
 
-報告・退勤予定・予定は書いた本文だけを返し、予定にはOKの返し方を添える。
+報告・退勤予定は書いた本文だけを返す。
+予定は[画面の有無に応じた案内](references/digest.md#スレッドでのやりとり)を返す。
 早朝は起動・送信件数、返事には対応を短く返す。
 
 途中で止まっても記録を済ませ、取得したlockを消す。
