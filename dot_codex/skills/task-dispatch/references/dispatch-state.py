@@ -147,7 +147,119 @@ def approvals(item):
     return {"unused_plan": planned, "approved": approved}
 
 
-def continue_decision(item, facts):
+RESEARCH = Path(__file__).resolve().parents[2] / "task-worker/references/research.md"
+KIND_MARKER = re.compile(r"(?:^|\s)種類=(\S+)")
+REPO = r"[\w.-]+/[\w.-]+"
+
+
+def task_id(key):
+    if re.fullmatch(rf"gh:{REPO}#[1-9]\d*", key):
+        return key[3:]
+    if re.fullmatch(r"manual:[a-z0-9-]+", key):
+        return key.replace(":", "/")
+    raise ValueError("invalid item key")
+
+
+def launch_request(item, facts, memo):
+    task = task_id(item["key"])
+    refs = []
+    if "#" in task:
+        refs.append("https://github.com/" + task.replace("#", "/issues/"))
+    if facts["umbrella"] != "":
+        parent = task_id("gh:" + facts["umbrella"])
+        if parent != task:
+            refs.append("https://github.com/" + parent.replace("#", "/issues/"))
+
+    target = item.get("completion_target", "draft_pr")
+    kind = item.get("kind", "implementation")
+    if kind not in {"implementation", "research"} or target not in {
+        "draft_pr",
+        "implementation",
+    }:
+        raise ValueError("invalid kind or completion target")
+    data = {
+        "taskId": task,
+        "projectId": facts["project_id"],
+        "displayName": facts["display_name"],
+        "completionTarget": "implementation" if kind == "research" else target,
+    }
+    note = next(
+        r.get("note", "") for r in reversed(history(item)) if r["result"] == "planned"
+    )
+    stack = re.findall(r"(?:^|\s)積み先=(\S*)", note)
+    handoff = facts.get("handoff") is True
+    if handoff:
+        if (
+            stack
+            or "引き継ぎ" not in note
+            or not re.fullmatch(
+                rf"https://github.com/{REPO}/pull/[1-9]\d*", item.get("pr", "")
+            )
+        ):
+            raise ValueError("invalid handoff")
+        refs.append(item["pr"])
+    elif stack:
+        repo = item.get("implementation_repo") or task.rpartition("#")[0]
+        number = stack[0].removeprefix("#")
+        if (
+            len(stack) != 1
+            or not re.fullmatch(REPO, repo)
+            or not re.fullmatch("[1-9][0-9]*", number)
+        ):
+            raise ValueError("ambiguous stacking target")
+        refs.append(f"https://github.com/{repo}/pull/{number}")
+    if stack or handoff:
+        data["startingBranch"] = facts["starting_branch"]
+    elif "starting_branch" in facts:
+        raise ValueError("unexpected starting branch")
+    if memo.is_file():
+        refs.append(str(memo))
+    if not refs:
+        raise ValueError("missing task reference")
+    if kind == "research":
+        refs.append(str(RESEARCH))
+    if any(
+        not isinstance(v, str) or not v.strip() or "\n" in v or "\r" in v
+        for v in data.values()
+    ):
+        raise ValueError("invalid launch field")
+    return {**data, "documentRefs": refs}
+
+
+def previous_kind(item, path):
+    failed = False
+    batch = None
+    for row in reversed(history(item)):
+        if row["result"] == "launched":
+            break
+        if row["result"] != "continue_sent":
+            failed = row["result"] == "failed"
+            batch = None
+            continue
+        # 同時刻に記録した複数の理由は1通なので、失敗は先頭の種類変更にも効く。
+        if batch is not None and batch != row["date"]:
+            failed = False
+        batch = row["date"]
+        marker = KIND_MARKER.search(row.get("note", ""))
+        if marker and not failed:
+            return marker.group(1)
+    request = json.loads(path.read_text())
+    refs = request["documentRefs"]
+    if (
+        request["taskId"] != task_id(item["key"])
+        or not isinstance(refs, list)
+        or not refs
+        or not all(isinstance(ref, str) and ref for ref in refs)
+    ):
+        raise Unavailable("cannot identify launch request")
+    return (
+        "research"
+        if any(ref.endswith("/task-worker/references/research.md") for ref in refs)
+        else "implementation"
+    )
+
+
+def continue_decision(item, facts, last_kind):
     reason = required(facts, "reason", {"resume", "stopped"})
     ref = facts.get("ref")
     if not isinstance(ref, str) or any(c.isspace() for c in ref):
@@ -159,17 +271,17 @@ def continue_decision(item, facts):
     if type(limit) is not int or limit < 0:
         raise ValueError("invalid max_continues")
     kind = item.get("kind", "implementation")
-    last_kind = required(facts, "last_kind", {"implementation", "research"})
-    if kind not in {"implementation", "research"}:
+    if kind not in {"implementation", "research"} or last_kind not in {
+        "implementation",
+        "research",
+    }:
         raise ValueError("invalid kind")
     rows = history(item)
     launch = max(
         (i for i, r in enumerate(rows) if r["result"] == "launched"), default=-1
     )
     sent = [(i, r) for i, r in enumerate(rows) if r["result"] == "continue_sent"]
-    markers = [
-        (i, re.search(r"(?:^|\s)種類=(\S+)", r.get("note", ""))) for i, r in sent
-    ]
+    markers = [(i, KIND_MARKER.search(r.get("note", ""))) for i, r in sent]
     markers = [(i, match.group(1)) for i, match in markers if match]
     boundary, recorded_kind = markers[-1] if markers else (-1, None)
     # A failed delivery may leave last_kind unchanged even though the send was recorded.
@@ -194,7 +306,7 @@ def continue_decision(item, facts):
     return "send"
 
 
-def run(item, request):
+def run(item, request, last_kind):
     now = request["now"]
     timestamp(now)
     op = request["operation"]
@@ -233,9 +345,9 @@ def run(item, request):
             "action": action,
         }
     if op == "preview_continue":
-        return continue_decision(item, facts)
+        return continue_decision(item, facts, last_kind)
     if op == "continue":
-        result = continue_decision(item, facts)
+        result = continue_decision(item, facts, last_kind)
         if result in {"no_progress", "confirm_delivery", "limit"}:
             detail = facts.get("detail")
             if not isinstance(detail, str) or not detail.strip() or "\n" in detail:
@@ -249,9 +361,7 @@ def run(item, request):
         reasons = facts.get("reasons")
         if not isinstance(reasons, list) or not reasons:
             raise ValueError("continuation reasons required")
-        if len({entry.get("last_kind") for entry in reasons}) != 1:
-            raise ValueError("inconsistent last kind")
-        decisions = [continue_decision(item, entry) for entry in reasons]
+        decisions = [continue_decision(item, entry, last_kind) for entry in reasons]
         if any(decision != "send" for decision in decisions):
             return decisions
         pairs = [(entry["reason"], entry["ref"]) for entry in reasons]
@@ -259,7 +369,7 @@ def run(item, request):
             raise ValueError("duplicate continuation reason")
         for index, entry in enumerate(reasons):
             note = f"{entry['reason']} ref={entry['ref']}"
-            if index == 0 and entry["last_kind"] != item.get("kind", "implementation"):
+            if index == 0 and last_kind != item.get("kind", "implementation"):
                 note += f" 種類={item.get('kind', 'implementation')}"
             attempt(item, now, "continue_sent", note)
         return decisions
@@ -327,11 +437,20 @@ def main():
     if not isinstance(item, dict) or not isinstance(item.get("status"), str):
         raise ValueError("invalid item")
     previous = copy.deepcopy(item)
-    result = run(item, request)
+    root = args.item.absolute().parent.parent
+    path = root / "requests" / (args.item.stem + ".json")
+    response = {}
+    op = request["operation"]
+    facts = request.get("facts", {})
+    if op in {"preview_continue", "continue", "prepare_continue"}:
+        reasons = facts["reasons"] if op == "prepare_continue" else [facts]
+        if any(r.get("turn") == "finished" for r in reasons):
+            response["last_kind"] = previous_kind(item, path)
+    result = run(item, request, response.get("last_kind"))
     if item == previous:
         if request["operation"] == "reconcile" and result == "changed":
             result = "unchanged"
-        print(json.dumps({"result": result}, ensure_ascii=False))
+        print(json.dumps({"result": result, **response}, ensure_ascii=False))
         return
     output = subprocess.run(
         ["yq", "-p=json", "-o=yaml", "."],
@@ -353,23 +472,44 @@ def main():
         != item
     ):
         raise ValueError("item conversion changed values")
-    fd, name = tempfile.mkstemp(dir=args.item.parent, prefix=".dispatch-")
+    if op == "prepare_launch":
+        memo = root / "decisions" / (args.item.stem + ".md")
+        legacy = memo.with_name(args.item.name + ".md")
+        if legacy.is_file():
+            if memo.is_file():
+                raise ValueError("ambiguous decision memo")
+            memo = legacy
+        data = launch_request(item, facts, memo)
+        path.parent.mkdir(exist_ok=True)
+        atomic_write(path, json.dumps(data, ensure_ascii=False).encode(), 0o600)
+        response["request"] = str(path)
+    atomic_write(args.item, output, args.item.stat().st_mode & 0o777)
+    print(json.dumps({"result": result, **response}, ensure_ascii=False))
+
+
+def atomic_write(path, output, mode):
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=".dispatch-")
     try:
         with os.fdopen(fd, "wb") as stream:
             stream.write(output)
             stream.flush()
             os.fsync(stream.fileno())
-        os.chmod(name, args.item.stat().st_mode & 0o777)
-        os.replace(name, args.item)
+        os.chmod(name, mode)
+        os.replace(name, path)
     finally:
         if os.path.exists(name):
             os.unlink(name)
-    print(json.dumps({"result": result}, ensure_ascii=False))
 
 
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as exc:
+    except (
+        ValueError,
+        TypeError,
+        KeyError,
+        OSError,
+        subprocess.CalledProcessError,
+    ) as exc:
         print(f"dispatch-state: {exc}", file=sys.stderr)
         sys.exit(1)

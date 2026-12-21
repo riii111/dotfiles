@@ -61,7 +61,8 @@ OKと取り消しはそのスレッドの予定・追加分に示した新規起
 
 ### 決めたことのメモ
 
-`~/agent-desk/decisions/<itemのファイル名>.md` に問い・決定・理由、調査範囲・成果の書き先や実装移行の指示を残す。
+`items/<file>.yaml` の問い・決定・理由、調査範囲・成果の書き先や実装移行の指示は `decisions/<file>.md` に残す。
+既存の `<file>.yaml.md` があればそこへ追記する。
 未回答・無関係な依頼は除く。
 変更は過去の判断を残し日付付きで追記する。
 
@@ -121,15 +122,8 @@ Calendarで退勤予定を確認した日や退勤時刻の返事があった日
 [起動の確認](#起動の確認)を通らなければ確認番号を添えて予定を閉じる。
 
 1. [自律委任の一覧](../SKILL.md#自律委任中の仕事を除く)を取り直し、委任中を飛ばす。
-   台帳と同名の `requests/<file>.json` を[起動依頼JSON](../../task-session-launch/references/request.md)に従って作る。
-   - taskIdはkeyから `gh:` を除くか `manual:` を `manual/` に変える。
-   - documentRefsは子Issue、umbrella Issue、積み先か引き継ぐPRのURL、[決定メモ](#決めたことのメモ)の絶対パスの順で該当分を渡す。
-     調査では最後に[調査の進め方](../../task-worker/references/research.md)の絶対パスを加える。
-   - completionTargetは[到達点](item.md#completion_target)、projectIdは確認5の結果、displayNameは子Issueの題名か手動依頼の要約とする。
-   - startingBranchは承認時の積み先か実装先で引き継ぐPRがある場合だけ、そのhead branchを渡す。
-     `gh pr view <番号> --repo <owner>/<repo> --json headRefName` で取得する。
-2. [起動前の確認・記録](state-tool.md#起動)を通す。
-3. [task-session-launch](../../task-session-launch/SKILL.md)の手順3・4で起動する。
+2. [台帳処理](state-tool.md#起動)で起動依頼を生成し、起動要求を記録する。
+3. 出力の `request` を使い、[task-session-launch](../../task-session-launch/SKILL.md)の手順3・4で起動する。
    `planned` のnoteの指定だけを `--model`・`--thinking` に渡す。
    同じIDでも依頼変更で拒否される場合がある。
    既存workerなら対象PR・作業branch・進捗を照合し、一致して停止中なら[続行](continue.md)、不一致なら送らず `needs_decision` とする。

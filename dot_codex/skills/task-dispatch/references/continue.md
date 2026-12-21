@@ -25,10 +25,7 @@
 引き継ぎはPRのURLと残作業も含める。
 回答の文面は写さず、workerがGitHubから読む。
 
-最後の `launched` 以降で直後に送信の `failed` がない最新の `種類=` を `last_kind` に使う。
-なければ `requests/<file>.json` の `documentRefs` に[調査の進め方](../../task-worker/references/research.md)があれば調査、なければ実装。
-
-- 今の `kind` と違えば新しい到達点と、調査なら調査手順の絶対パス、実装なら調査限定の解除を明記する。
+- 台帳処理が返す `last_kind` と今の `kind` が違えば新しい到達点と、調査なら[調査手順](../../task-worker/references/research.md)の絶対パス、実装なら調査限定の解除を明記する。
 - 実装は毎回[到達点](item.md#completion_target)と決定メモの通知条件を伝える。
   `implementation` なら実装・検証・commitまででPRを作らないと明示する。
 
