@@ -167,6 +167,70 @@ class DispatchState(unittest.TestCase):
         )
         self.assertEqual(self.path.read_bytes(), before)
 
+    def test_denied_launch_stays_on_hold_when_crew_has_no_record(self):
+        self.item.update(
+            status="ready",
+            worker_thread="",
+            attempts=[{"result": "planned"}, {"result": "approved"}],
+        )
+        self.save()
+        checks = {"autonomy_clear": True, "checks_passed": True}
+        self.assertEqual(self.invoke("prepare_launch", checks).returncode, 0)
+        denial = {"requested_at": NOW}
+        self.assertEqual(self.invoke("launch_denied", denial).returncode, 0)
+        item = self.read()
+        self.assertEqual(item["status"], "needs_decision")
+        self.assertTrue(item["next_action"])
+        self.assertFalse(item.get("question"))
+        self.assertEqual(
+            [row["result"] for row in item["attempts"][-3:]],
+            ["launch_requested", "failed", "status"],
+        )
+        facts = {
+            "issue": "none",
+            "discovered_pr": "",
+            "pr": "none",
+            "launch_state": "absent",
+        }
+        self.assertEqual(self.invoke("reconcile", facts).returncode, 0)
+        self.assertNotEqual(self.invoke("launch_denied", denial).returncode, 0)
+        self.assertEqual(self.read(), item)
+
+    def test_denied_auto_approval_leaves_a_question_for_the_next_plan(self):
+        self.item.update(
+            status="ready",
+            worker_thread="",
+            question="",
+            attempts=[
+                {"result": "approved"},
+                {"result": "approval_revoked"},
+                {"result": "planned"},
+                {"result": "approved", "note": "返事なし"},
+            ],
+        )
+        self.save()
+        checks = {"autonomy_clear": True, "checks_passed": True}
+        self.assertEqual(self.invoke("prepare_launch", checks).returncode, 0)
+        denial = self.invoke("launch_denied", {"requested_at": NOW})
+        self.assertEqual(denial.returncode, 0, denial.stderr)
+        self.assertTrue(self.read()["question"])
+        self.assertEqual(
+            json.loads(self.invoke("approval", {}).stdout)["result"],
+            {"unused_plan": False, "approved": False},
+        )
+
+    def test_old_denial_cannot_overwrite_a_new_launch_or_a_worker(self):
+        old = "2026-12-18T06:00:00+09:00"
+        self.item["attempts"] = [{"result": "launch_requested", "date": NOW}]
+        for thread, when in (("", old), ("active", NOW)):
+            with self.subTest(thread=thread, when=when):
+                self.item["worker_thread"] = thread
+                self.save()
+                before = self.path.read_bytes()
+                result = self.invoke("launch_denied", {"requested_at": when})
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(self.path.read_bytes(), before)
+
     def test_exclusion_closes_plan_and_approval_once(self):
         self.item["attempts"] = [{"result": "planned"}, {"result": "approved"}]
         self.save()

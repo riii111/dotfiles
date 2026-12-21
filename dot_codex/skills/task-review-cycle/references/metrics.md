@@ -1,37 +1,34 @@
 # レビューとPR headの記録
 
-`review-metrics`は、各回の判定とPR headの観測を`$XDG_STATE_HOME/review-metrics/`に保存する。
-`XDG_STATE_HOME`が未設定なら`~/.local/state/review-metrics/`を使う。
-記録は端末ごとに独立し、削除や別端末への移動では自動的に引き継がれない。
+`review-metrics` の標準入力にJSONを渡す。
+共通項目は次の通り。
 
-判定の送信者・base・headを照合した後、各回について次のJSONを標準入力に渡す。
-`task`はレビュー依頼と同じ管理元の識別子、`reviewer`は照合済みのレビュー担当、`source`は判定の根拠へ戻るための識別子とする。
-`manager`はレビュー依頼の`documentRefs`先頭にあるタスク管理元のパスかURLとし、同じタスクでは常に同じ表記を使う。
-`verdict`は`lgtm`、`changes`、`pending`のいずれか。
-時刻は実行時に記録される。
-過去の記録を復元するときは、根拠がある場合に限り`at`にUnix時刻のミリ秒を指定する。
+- `repo`（`owner/repo`）、`manager`（documentRefs先頭のパスかURL）、`task`（管理元でのID）はPR作成前から同じ表記で固定する。
+- `head` は対象の完全なSHA、`source` は判定やheadの確認元。
+- 時刻は自動記録に任せる。
+  根拠のある過去の観測を復元するときだけ `at` にUnix時刻のミリ秒を指定する。
 
-```sh
-review-metrics record <<'JSON'
-{"repo":"owner/repo","manager":"https://github.com/owner/repo/issues/308","task":"308","reviewer":"reviewer-thread-id","source":"review-result-reference","base":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","head":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","verdict":"lgtm"}
-JSON
-```
+各回の送信元と対象版を照合したら `review-metrics record` に共通項目と次を渡す。
 
-PR作成後、head更新後、マージ直前に`gh-loupe pr overview`でPRのheadを取得し、次のJSONでその観測を保存する。
-`source`はheadの取得元を示す。
-`history`は対象タスクの判定を初回から漏れなく記録できた場合だけ`complete`、それ以外は`partial`にする。
-PR作成前のレビューも同じ`repo`・`manager`・`task`で対応付く。
+- `reviewer` は照合した担当、`base` は完全な基点SHA
+- `verdict` は `lgtm`・`changes`・`pending` のいずれか
 
-```sh
-review-metrics capture <<'JSON'
-{"repo":"owner/repo","manager":"https://github.com/owner/repo/issues/308","task":"308","pr":"https://github.com/owner/repo/pull/1","head":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","source":"gh-loupe pr overview","history":"complete"}
-JSON
-```
+PR作成後・head更新後・マージ直前は `gh-loupe pr overview` でheadを読み、`review-metrics capture` に共通項目と次を渡す。
+レビュー時のheadと違ってもPRで観測したheadを記録する。
 
-出力の`afterFirstPass`は初回LGTMから観測headまで、`afterLastPass`は最後のLGTMから観測headまでの到達可能なコミットを示す。
-`afterFirstObservedPass`と`afterLastObservedPass`は記録にある最初と最後のLGTMを基点にするため、履歴が部分的でも比較できる。
-`known`で空の`commits`は変更なし。
-`missing_review`は通過記録なし、`incomplete_history`は履歴不足または同時刻の判定、`not_ancestor_or_missing`はrebaseなどで祖先関係を確認できない状態を示す。
-比較には対象リポジトリのGitオブジェクトが必要で、欠測を変更なしとは扱わない。
-記録は観測時点のheadであり、後からの更新や実際のマージ時点との一致は別途確認する。
-コマンドがない環境では利用可能になるまで記録を欠測として扱い、判定とheadの根拠を完了報告に残す。
+- `pr` はGitHubのPR URL
+- `history` は初回から全判定を記録できた場合だけ `complete`、ほかは `partial`
+
+## 読み方
+
+`afterFirstPass`・`afterLastPass` は初回・最終LGTMから観測headまでの到達可能なcommitを示す。
+履歴が部分的でも `afterFirstObservedPass`・`afterLastObservedPass` で記録内の合格から比較できる。
+
+- `known` で `commits` が空なら変更なし。
+- `missing_review` は通過記録なし、`incomplete_history` は履歴不足か同時刻の判定。
+- `not_ancestor_or_missing` は祖先関係を確認できない。
+  比較には対象のGitオブジェクトが必要。
+
+観測後の更新やマージ時点のheadは別途確かめる。
+記録は端末ごとに独立し、欠測を変更なしとしない。
+コマンドがなければ欠測とし、判定とheadの根拠を完了報告に残す。
