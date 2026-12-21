@@ -65,7 +65,7 @@ workerが`implementation`の到達点まで進んでPRなしで停止した場�
 | review_ready   | PRがある。自動では進めない     |
 | done           | Issueのclose、またはPRのmerge  |
 
-`status`を変えるのは、この節の遷移表・[起動](launch.md)・[続行の送信](continue.md)・[報告のスレッドへの返事](schedule.md#報告のスレッドへの返事)だけとする。
+`status`を変えるのは、[照合](state-tool.md#照合)・予定作成時の[着手判定](plan.md#着手できるか判断する)・[起動](launch.md)・[続行の送信](continue.md)・[報告のスレッドへの返事](schedule.md#報告のスレッドへの返事)だけとする。
 人の判断を求めて止まったworkerには、人がAppでworkerに直接答えるか、IssueかPRへのコメントか予定のスレッドで答える。
 `worker_thread`を空にするのは、ユーザーがスレッドでworkerがないと伝えた場合だけとする。
 
@@ -77,41 +77,10 @@ PRのないIssueに着手するほうが成果になるため、候補の優先�
 朝の報告の完了判定では、[朝の報告](digest.md#朝の報告)に従ってworkerの最終回答とPR・CIを確認する。
 予定での扱いは[明日の予定を作成する](plan.md#明日の予定を作成する)に従う。
 
-### 遷移表
+### 状態の照合
 
-`done`以外の項目を照合し、表を上から当てはめて最初に当たった行に従う。
-表を当てはめる前に、`pr`が空の`running`・`needs_decision`は、Issueに紐づくPR（Developmentのリンク、本文で閉じるIssueに指定したPR）を探し、実装先が異なる場合はそのリポジトリも確認し、該当するPRのURLを`pr`に書く。
-途中引き継ぎで完了済みとして履歴に移したPRは、再登録せず、残作業の完了判定にも使わない。
-
-| 現在                    | 条件                                                                                                        | 移る先                                                                            | 記録                     |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------ |
-| すべて                  | Issueがclose、またはPRがmergeされた                                                                         | done                                                                              | `status`                 |
-| running・review_ready   | PRがmergeされずにcloseされた                                                                                | needs_decision                                                                    | `status`                 |
-| running・needs_decision | `pr`がopen                                                                                                  | review_ready                                                                      | `status`（noteにPR番号） |
-| running                 | `worker_thread`が空                                                                                         | 下記「起動結果の確認」                                                            | 下記                     |
-| running                 | `kind`が`research`で、worker_threadの最新turnが調査結果のファイルのパスを報告して終わり、そのファイルがある | needs_decision（`next_action`にファイルのパスと、実装へ進むかを決めることを書く） | `status`                 |
-| running                 | worker_threadの最新turnが、大きな設計判断を求める最終回答で止まっている                                     | needs_decision（問いを`question`に書く）                                          | `status`                 |
-| running                 | `completion_target: implementation`で、worker_threadの最新turnが実装・検証・commitの完了を報告している      | needs_decision（PRを作らず、`next_action`にDraft PR作成の判断を待つことを書く）   | `status`                 |
-| running                 | worker_threadの最新turnがメンションやレビュー依頼を避けるためDraft PRを保留したと報告している               | needs_decision（`next_action`に通知条件と、Draft PR作成の判断を待つことを書く）   | `status`                 |
-| running                 | worker_threadの最新turnが、それ以外の最終回答で止まっている                                                 | [続行の送信](continue.md)の理由`stopped`として早朝の実行と朝の実行で決める        | なし                     |
-| running                 | 上のどれでもない（turnが進行中、CIが実行中など）                                                            | running                                                                           | なし                     |
-| review_ready            | 上のどれでもない                                                                                            | review_ready                                                                      | なし                     |
-| needs_decision          | `worker_thread`の最新turnが、最後に`needs_decision`へ移した後に始まっている（人がAppで答えて再開した）      | running                                                                           | `status`                 |
-| discovered              | [着手できるか判断する](plan.md#着手できるか判断する)                                                        | ready・needs_decision                                                             | `status`                 |
-| needs_decision          | [着手できるか判断する](plan.md#着手できるか判断する)の再判定条件を満たした                                  | ready・needs_decision                                                             | `status`                 |
-
-`running`のturnは、`worker_thread`の最新1turnを出力なしで`read_thread`して確かめる。
-idleだけで停止と判断しない。
-`ready`から先の遷移（起動、確認を通らない場合、起動の失敗）は照合ではなく[起動](launch.md)の手順で決め、この表は使わない。
-判定の2行（`discovered`と判定による`needs_decision`）は予定作成の実行だけで使い、ほかの実行では状態を変えない。
-
-### 起動結果の確認
-
-`running`で`worker_thread`が空なら、起動結果を記録する前に止まった項目として`harnexus-crew state --request requests/<file>.json`を見る。
-`workerThreadId`があれば書いて`launched`を追記する。
-`pending`があれば`needs_decision`にし、Appで確認する内容を`next_action`に書く。
-どちらもなければ`ready`に戻す。
-状態を変えたら`status`を記録する。
+`done` 以外は[照合](state-tool.md#照合)に観測結果を渡し、状態と履歴の更新を任せる。
+`discovered`・`needs_decision` の着手判定は予定作成時だけ、`ready` からの起動可否は[起動](launch.md)で決める。
 
 ## attempts
 
@@ -128,7 +97,5 @@ Issueやコメントの文章は写さない。
 | `approval_revoked` | OKを取り消した                              | 理由（返事で取り消し）                                                                                                                                                                                                |
 | `launch_requested` | 起動の直前。`ready`→`running`の記録を兼ねる | なし                                                                                                                                                                                                                  |
 | `launched`         | 起動を確認した                              | threadId                                                                                                                                                                                                              |
-| `continue_sent`    | workerへ続行を送った                        | 「<理由> ref=<ref>」                                                                                                                                                                                                  |
+| `continue_sent`    | 続行の送信直前                              | 「<理由> ref=<ref>」                                                                                                                                                                                                  |
 | `failed`           | 起動・照合・送信が失敗した                  | 理由                                                                                                                                                                                                                  |
-
-`planned`の後に`launch_requested`・`plan_cancelled`・`failed`のどれもなければ、まだ使われていない。

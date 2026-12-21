@@ -23,20 +23,22 @@ python3 ~/.codex/skills/task-dispatch/references/dispatch-state.py ~/agent-desk/
 - `issue`：`open`、`closed`、Issueのない手動項目は`none`。
 - `pr`：`open`、`closed`、`merged`、PRがない場合は`none`。
 - `discovered_pr`：PRが空の`running`・`needs_decision`だけ必須。
-  Issue側と実装先を調べ、履歴に移したPRを除いたURL。
-  見つからなければ空文字。
-- `launch_state`：workerが空の`running`だけ必須。
-  `launched`、`pending`、`absent`。
-  `launched`には`worker_thread`も渡す。
-- `turn`：workerのある`running`だけ必須。
-  進行中は`active`、確認済みの調査結果は`research`、人への問いは`question`、実装までの完了は`implementation`、通知条件で保留は`notification`、その他の最終回答は`stopped`。
-- `detail`：`research`・`question`・`implementation`・`notification`では、遷移表に従って書く1行の問いまたは次の行動。
-- `resumed`：PRがないかclose済みの`needs_decision`にworkerがある場合、再開済みなら`yes`、そうでなければ`no`。
+  Developmentのリンクと本文のclose対象から、Issue側と実装先の両方を探してURLを渡す。
+  履歴に移した完了済みのPRは再登録せず、残作業の完了判定にも使わない。
+  該当なしは空文字。
+- `launch_state`：workerが空の`running`だけ `harnexus-crew state --request requests/<file>.json` で確認する。
+  `workerThreadId` があれば `launched` と `worker_thread`、`pending` なら `pending`、両方なければ `absent`。
+- `turn`：workerがいる`running`は `read_thread` で出力なしの最新1ターンを読み、idleだけで停止と判断しない。
+  進行中は `active`、次の4種は `detail` も1行で渡し、ほかの最終回答は `stopped`。
+  - `research`：調査の成果ファイルの実在を確認し、パスと実装へ進むかの判断を書く。
+  - `question`：本人に必要な設計判断の問いを書く。
+  - `implementation`：実装・検証・commitまでの依頼が完了したら、Draft PRの作成判断待ちと書く。
+  - `notification`：メンション・レビュー依頼を避けて保留した通知条件とDraft PRの作成判断待ちを書く。
+- `resumed`：PRなし・close済みの`needs_decision`にworkerがいれば、最後の判断待ち以降にターンが始まったかを `yes` / `no` で渡す。
 
 優先する条件が確定すれば、それより後の観測は不要。
 `result`は変更があれば`changed`、なければ`unchanged`、`stopped`なら続行候補にする。
-着手可否の判定はこれまでどおりAIが行い、予定作成時の判定結果を記録する。
-workerの回答の解釈、調査ファイルの存在確認、PRの探索と過去の引き継ぎの照合もAIが行う。
+予定作成時は[着手判定](plan.md#着手できるか判断する)の結果も記録する。
 
 ## 予定と自律委任
 
@@ -64,13 +66,12 @@ workerの回答の解釈、調査ファイルの存在確認、PRの探索と過
 
 起動の確認を通し、起動依頼を作り、自律委任の一覧を直前に取り直した後、`operation: prepare_launch`を使う。
 `facts`には`checks_passed: true`、`autonomy_clear: true`、引き継ぎなら`handoff: true`を渡す。
-未使用の予定・有効なOK・状態・workerの有無を再確認し、`launch_requested`を記録する。
-終了状態0かつ`result`が`prepared`のときだけ起動し、結果を従来の手順で記録する。
-同じ予定を再処理すると終了状態1となり、起動しない。
+終了コード0かつ`result`が`prepared`のときだけ[起動](launch.md#起動の手順)に進む。
 
 ## 続行
 
-理由ごとに、`reason`（`resume`または`stopped`）、`ref`（ないときは空文字）、`turn`（`active`または`finished`）、`max_continues`、`last_kind`（`research`または`implementation`）を渡す。
+理由ごとに`reason`（`resume`か`stopped`）、`ref`（なければ空文字）、`max_continues`を渡す。
+`turn`は`active`か`finished`、`last_kind`は`research`か`implementation`を指定する。
 停止済みのturnには終了時刻`turn_ended_at`も渡す。
 最後に伝えた種類は[既存workerへの続行](continue.md)の規則で確認する。
 
@@ -78,9 +79,4 @@ workerの回答の解釈、調査ファイルの存在確認、PRの探索と過
   予定作成に使う。
 - `operation: continue`は判定を返し、`no_progress`・`confirm_delivery`・`limit`では`detail`に渡した次の行動と`needs_decision`を記録する。
 - `operation: prepare_continue`は`facts`に`eligible: true`、直前の確認による`autonomy_clear: true`、送る理由の配列`reasons`を渡す。
-  全理由が`send`ならまとめて送信前に記録する。
-  1つでも異なれば記録しない。
-
-結果`wait`は持ち越し、`send`は送信可能、残りの3種類は送らず確認待ちにする。
-`prepare_continue`は重複時も終了状態0で判定の配列を返すため、全要素が`send`のときだけ送信する。
-送信対象かどうかの判断、自律委任一覧の再取得、送信と結果不明時の記録は従来の手順に従う。
+  終了コード0でも全要素が`send`でなければ記録されないため送信しない。

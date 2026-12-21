@@ -9,28 +9,16 @@
 | stopped | `running`で、worker_threadの最新turnが人の判断を求めない最終回答で止まっている（CIの失敗での停止など）                                            | なし                                                                          |
 | resume  | `needs_decision`から再判定で`ready`になり、`worker_thread`に値がある（[起動の確認](launch.md#起動の確認)の1）                                     | 再判定のきっかけにしたコメントのID、Issueの更新時刻、またはメモに追記した時刻 |
 
-送信履歴は`attempts`の`continue_sent`だけを使う。
-種類が変わる前の送信は、下の表の2〜4行目で数えない。
-変わる前の送信とは、最後にworkerへ伝えた種類（下の続行の書き方で決める）が今の`kind`と違う間のすべての送信と、noteに`種類=`がある最新の`continue_sent`より前の送信をいう。
-早朝の照合では、前の実行で`ready`に戻した既存workerの未送信の`resume`も同じrefで拾う。
-以下の表の判定と送信前の記録には[台帳の定型処理](state-tool.md#続行)を使う。
-次の表を上から当てはめ、最初に当たった行に従う。
-早朝の実行は表の扱いに従う。
-朝の実行は、理由`stopped`だけを表の扱いで送る。
-予定作成では送信せず、「送る」に当たるものを見込みとして載せる。
+早朝は前回の照合で`ready`に戻った未送信の`resume`も同じrefで拾う。
+朝の報告では`stopped`だけを対象とし、予定作成では`preview_continue`の`send`だけを見込みに載せ、送信しない。
 
-| 行  | 状況                                                                                 | 扱い                                                                                                        |
-| --- | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| 1   | workerの最新turnが進行中                                                             | 送らず、次の続行を送る実行に持ち越す                                                                        |
-| 2   | 同じ理由・同じrefの`continue_sent`があり、その送信より後にworkerのturnが終わっている | 送らない。送っても進まなかったものとして`needs_decision`にし、止まった位置と送った内容を`next_action`に書く |
-| 3   | 同じ理由・同じrefの`continue_sent`があり、その送信より後のturnがない                 | 送らない。届いていない可能性があるため`needs_decision`にし、Appで確かめる内容を`next_action`に書く          |
-| 4   | 同じ理由の`continue_sent`が、最後の`launched`の後に`limits.max_continues`件ある      | 送らずに`needs_decision`にし、繰り返し止まった位置を`next_action`に書く                                     |
-| 5   | 上のどれでもない                                                                     | 送る                                                                                                        |
+履歴・上限の判定と送信前の記録は[台帳の定型処理](state-tool.md#続行)に任せる。
+`wait`は持ち越す。
+`no_progress`は止まった位置と送った内容、`confirm_delivery`はAppでの確認事項、`limit`は繰り返し止まった位置を`detail`に渡して判断待ちにする。
 
-送信直前に[自律委任中の仕事を除く](../SKILL.md#自律委任中の仕事を除く)の一覧を取り直し、委任された項目は飛ばす。
-送るときは、先に定型処理で`continue_sent`を追記してファイルへ書く。
-その後、`codex_app__send_message_to_thread`の`threadId`に`worker_thread`を指定して送る。
-同じ項目に複数の理由があれば1通にまとめ、`continue_sent`は理由ごとに書く。
+送信直前に[自律委任の一覧](../SKILL.md#自律委任中の仕事を除く)を取り直し、委任中の項目は外す。
+同じ項目の全理由を`prepare_continue`で記録し、終了コード0かつ全要素が`send`のときだけ送る。
+`codex_app__send_message_to_thread`の`threadId`に`worker_thread`を指定し、1通にまとめる。
 送信が受理されたことを確かめられなければ（エラー・タイムアウトを含む）再送しない。
 `failed`を記録して`needs_decision`にし、Appで送信の有無を確かめる内容を`next_action`に書く。
 
@@ -38,10 +26,10 @@
 PRのない項目に`resume`を送ったら`running`にし、`status`を記録する。
 messageの先頭に`$task-worker`を置き、理由・refを自分の言葉で書く。
 [決めたことのメモ](launch.md#決めたことのメモ)があれば、その絶対パスも書く。
-最後にworkerへ伝えた種類が今の`kind`と違う項目には、今の種類の到達点も書き、`continue_sent`のnoteに`種類=<kind>`を足す。
-最後に伝えた種類は、最後の`launched`より後で最新の`種類=`（直後に送信の`failed`があるものは除く）、なければ`requests/<file>.json`の`documentRefs`に調査の進め方があれば調査、それ以外は実装とする。
+最後に伝えた種類が今の `kind` と違う場合は、今の種類の到達点も書く。
+最後に伝えた種類は、最後の`launched`以降で、直後に送信の`failed`がない最新の`種類=`を使う。
+なければ`requests/<file>.json`の`documentRefs`に調査の進め方があれば調査、それ以外は実装とする。
 調査になった項目には[調査の進め方](../../task-worker/references/research.md)の絶対パス、実装になった項目には調査限定を解除する旨を書く。
 実装の続行では毎回、台帳の`completion_target`（省略時は`draft_pr`）と決定メモの通知条件を伝える。
 `implementation`なら実装・検証・commitまでで止め、PRを作らないことを明示する。
-同じtaskIdでは`harnexus-crew`が既存workerを返し、到達点を起動し直せないため。
 回答の文面は転記せず、workerがGitHubから読む。
