@@ -56,6 +56,7 @@ footer b { font-size: 1rem }
 </footer>
 <script>
 const items = /*PLAN*/;
+const priorities = [...new Set(items.map(row => row.rank))];
 const groups = new Map();
 const active = [];
 const controls = [];
@@ -107,7 +108,8 @@ function show(parent, row) {
   } else {
     add(heading, 'b', row.key);
   }
-  add(heading, 'small', '優先順位 ' + row.rank);
+  const priority = priorities.indexOf(row.rank) + 1;
+  add(heading, 'small', 'P' + priority).title = '優先順位 ' + priority;
   const tags = add(card, 'div');
   add(tags, 'span', row.kind === 'research' ? '調査' : '実装');
   if (row.status === 'OK待ち') {
