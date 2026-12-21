@@ -43,7 +43,7 @@ footer b { font-size: 1rem }
 </style>
 <h1>明日の予定</h1>
 <header></header>
-<small>「すべて選択」はおすすめ以外も含みます。未割当は個別に選べます。<br>「全部OK」で始めるのはおすすめだけです。承認の取り消しはチャットで伝えてください。</small>
+<small>「すべて選択」はおすすめ以外も含みます。一部の候補は個別に選べます。<br>「全部OK」で始めるのはおすすめだけです。承認の取り消しはチャットで伝えてください。</small>
 <main></main>
 <aside></aside>
 <footer>
@@ -106,8 +106,8 @@ function show(parent, row) {
   add(tags, 'span', row.kind === 'research' ? '調査' : '実装');
   if (row.status === 'OK待ち') {
     add(tags, 'span', 'おすすめ').className = 'recommended';
-  } else if (row.status !== '追加候補') {
-    add(tags, 'span', row.status === '未割当・追加候補' ? '未割当' : row.status);
+  } else if (!['追加候補', '未割当・追加候補'].includes(row.status)) {
+    add(tags, 'span', row.status);
   }
   add(tags, 'span', '優先順位 ' + row.rank);
   if (['判断待ち', '承認済み', '続行見込み'].includes(row.status)) {
