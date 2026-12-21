@@ -13,12 +13,7 @@ from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = (
-    ROOT
-    / "dot_codex"
-    / "skills"
-    / "suggested-issue"
-    / "scripts"
-    / "executable_issue-url.py"
+    ROOT / "dot_codex" / "skills" / "task-issue" / "scripts" / "executable_issue-url.py"
 )
 
 TRICKY_BODY = """## 背景
