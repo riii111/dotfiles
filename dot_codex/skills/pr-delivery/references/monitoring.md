@@ -61,6 +61,8 @@ harnexus-crew monitor list-deliveries --manifest <manifest> --state <state>
 ```
 
 予約の結果から条件の`id`を控える。
+新規送信に進める予約は`recorded: true`の場合に限る。
+`recorded: false`は既存予約の再確認であり、送信せず記録と担当を照合する。
 現行headとの一致を見るときは、正規化した後続PRのURLをキー、GitHubの現行headを値とするJSONを用意する。
 そのファイルを`list-deliveries`の`--input`へ渡し、`matchesHead`を確認する。
 省略時の`null`は一致が未確認である。
@@ -84,5 +86,14 @@ harnexus-crew monitor record-delivery --manifest <manifest> --state <state> --in
 `delivery_unknown`、`not_sent`、`started`、`stopped`、`applied`、`accepted`を区別する。
 `reserved`への復帰、`started`、`applied`、`accepted`にはGitHubで確認した現行headを`observedHead`に渡す。
 確実に未送信と判明した場合は`not_sent`を記録し、再送前に`reserved`へ戻す。
-`applied`はリモート反映の証拠、`accepted`は統括役が完了条件と証拠を照合した判断に使う。
+`applied`には`sourceHead`で着手時の版を渡す。
+`head`と`observedHead`にはGitHubで確認した反映後の版、`evidence`には担当のpushと確認の根拠を渡す。
+
+```json
+{"id":"<予約ID>","eventId":"<操作ID>","action":"applied","sourceHead":"<着手時のhead SHA>","head":"<反映後のhead SHA>","observedHead":"<GitHubで確認したhead SHA>","evidence":"<担当のpushと確認の根拠>"}
+```
+
+実際に停止していない担当について、版を切り替えるために停止を記録しない。
+`applied`はリモート反映の証拠、`accepted`は直前の反映後の版について統括役が完了条件と証拠を照合した判断に使う。
+版が変われば旧版の承認・レビュー・CIを新版の根拠に使わない。
 予約を確保できない場合は後続起動を保留し、先行の反映確認など独立作業を続ける。
