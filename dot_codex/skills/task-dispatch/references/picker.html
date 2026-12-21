@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>明日の予定</title>
+<style>
+:root {
+  color-scheme: light dark;
+  font: 15px/1.6 system-ui;
+  --accent: light-dark(#752cca, #cba6f7);
+  --line: light-dark(#dce0e8, #45475a);
+  --panel: light-dark(#fff, #1e1e2e);
+  --subtle: light-dark(#5c5f77, #bac2de);
+  color: light-dark(#4c4f69, #cdd6f4);
+  background: light-dark(#eff1f5, #181825);
+  accent-color: var(--accent);
+}
+body { max-width: 42rem; margin: auto; padding: 1rem; overflow-wrap: anywhere }
+h1 { font-size: 1.5rem; margin: .4rem 0 .7rem }
+small, article div, #picked { color: var(--subtle) }
+a, b, output { color: var(--accent); font-weight: 600 }
+a { font-size: .88rem; text-decoration: none }
+a:hover { text-decoration: underline }
+details, footer { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: .9rem 1rem; margin: .8rem 0 }
+summary, label, input { cursor: pointer }
+summary { font-weight: 650 }
+summary::marker { color: var(--accent) }
+output { float: right; padding-left: .6rem; font-variant-numeric: tabular-nums }
+input { width: 1.1rem; height: 1.1rem; vertical-align: middle; margin: 0 .5rem 0 0 }
+label { display: block; padding: .4rem 0 }
+details > label { font-size: .9rem; margin: .35rem 0; color: var(--subtle) }
+article { border-top: 1px solid var(--line); padding: 1rem 0 }
+article:last-child { padding-bottom: 0 }
+article label { font-weight: 600 }
+article div { margin: .25rem 0; font-size: .9rem }
+article span { font-size: .82rem; border-radius: .4rem; padding: .14rem .45rem; margin-right: .4rem; background: light-dark(#eff1f5, #313244) }
+.issue { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .6rem; align-items: baseline }
+.issue a { justify-self: start }
+.issue small { font-size: .85rem; font-variant-numeric: tabular-nums }
+.implementation { background: light-dark(#e5ebff, #283654); color: light-dark(#244fb2, #89b4fa) }
+.research { background: light-dark(#ddf5e6, #233d37); color: light-dark(#17643f, #a6e3a1) }
+.recommended { background: none; padding: 0; color: var(--accent); font-weight: 600 }
+article:has(input:checked) label { color: var(--accent) }
+footer { position: sticky; bottom: .5rem; font-size: .9rem; border-color: var(--accent); box-shadow: 0 4px 20px #11111b18 }
+footer b { font-size: 1rem }
+#picked { max-height: 12vh; overflow: auto; font-size: .85rem }
+</style>
+<h1>明日の予定</h1>
+<header></header>
+<small>「すべて選択」はおすすめ以外も含みます。一部の候補は個別に選べます。<br>「全部OK」で始めるのはおすすめだけです。承認の取り消しはチャットで伝えてください。</small>
+<main></main>
+<aside></aside>
+<footer>
+<b id="count"></b>
+<div id="picked"></div>
+この画面を開いたまま、元のチャットに「選んだ」と送ると予定を確定します。
+</footer>
+<script>
+const items = /*PLAN*/;
+const priorities = [...new Set(items.map(row => row.rank))];
+const groups = new Map();
+const active = [];
+const controls = [];
+const approved = [];
+
+function add(parent, tag, text = '') {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  parent.append(node);
+  return node;
+}
+
+function checkbox(parent, text) {
+  const label = add(parent, 'label');
+  const box = add(label, 'input');
+  box.type = 'checkbox';
+  label.append(text);
+  return box;
+}
+
+function bulk(parent, rows) {
+  const targets = rows.filter(row => row.status === 'OK待ち' || row.status === '追加候補');
+  if (!targets.length) return;
+  const box = checkbox(parent, 'すべて選択');
+  box.onchange = () => {
+    for (const row of box.checked ? targets : rows) {
+      if (row.box) row.box.checked = box.checked;
+    }
+    update();
+  };
+  controls.push(() => {
+    const count = targets.filter(row => row.box.checked).length;
+    box.checked = count === targets.length;
+    box.indeterminate = !box.checked && rows.some(row => row.box?.checked);
+  });
+}
+
+function show(parent, row) {
+  row.box = null;
+  const card = add(parent, 'article');
+  const heading = add(card, 'div');
+  heading.className = 'issue';
+  if (row.key.startsWith('gh:')) {
+    const [repo, number] = row.key.slice(3).split('#');
+    const link = add(heading, 'a', repo + '#' + number + ' ↗');
+    link.href = 'https://github.com/' + repo + '/issues/' + number;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+  } else {
+    add(heading, 'b', row.key);
+  }
+  const priority = priorities.indexOf(row.rank) + 1;
+  add(heading, 'small', 'P' + priority).title = '優先順位 ' + priority;
+  const tags = add(card, 'div');
+  add(tags, 'span', row.kind === 'research' ? '調査' : '実装').className = row.kind;
+  if (row.status === 'OK待ち') {
+    add(tags, 'span', '⭐️おすすめ').className = 'recommended';
+  } else if (!['追加候補', '未割当・追加候補'].includes(row.status)) {
+    add(tags, 'span', row.status);
+  }
+  if (['判断待ち', '承認済み', '続行見込み'].includes(row.status)) {
+    add(card, 'strong', row.task);
+    if (row.status === '承認済み') approved.push(row.key);
+  } else {
+    row.box = checkbox(card, row.task);
+    row.box.value = row.key;
+    row.box.onchange = update;
+    active.push(row);
+  }
+  add(card, 'div', row.reason);
+  if (row.progress) add(card, 'small', row.progress);
+}
+
+function update() {
+  for (const sync of controls) sync();
+  const keys = active.filter(row => row.box.checked).map(row => row.key);
+  document.querySelector('#count').textContent = '今回の選択 ' + keys.length + '件　承認済み ' + approved.length + '件';
+  document.querySelector('#picked').textContent = keys.join('　');
+}
+
+const candidates = items.filter(row => row.status !== '続行見込み');
+bulk(document.querySelector('header'), candidates);
+for (const row of candidates) {
+  if (!groups.has(row.group)) groups.set(row.group, []);
+  groups.get(row.group).push(row);
+}
+for (const [name, rows] of groups) {
+  const panel = add(document.querySelector('main'), 'details');
+  const summary = add(panel, 'summary');
+  const count = add(summary, 'output');
+  summary.append(name);
+  bulk(panel, rows);
+  for (const row of rows) show(panel, row);
+  const choices = rows.filter(row => row.box);
+  controls.push(() => {
+    count.textContent = choices.length ? choices.filter(row => row.box.checked).length + ' / ' + choices.length : '選択対象なし';
+  });
+}
+const continuing = items.filter(row => row.status === '続行見込み');
+if (continuing.length) {
+  const aside = document.querySelector('aside');
+  add(aside, 'b', '続行見込み（承認不要）');
+  for (const row of continuing) show(aside, row);
+}
+update();
+</script>
+</html>
