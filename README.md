@@ -41,7 +41,9 @@ It clones a missing checkout with `ghq`, and changes nothing while a checkout is
 The tools are set up once per commit; `--force` sets them up again, for example after an installed command was removed.
 pr-wake needs Rust and an authenticated `gh` CLI; its installer builds and places the executable in `~/.local/bin`.
 For initial watch configuration and installation, follow the [pr-wake watch setup](https://github.com/riii111/pr-wake#watch).
-An already running watch detects the replaced executable before its next poll and restarts; check `pr-wake watch logs` for the replacement and subsequent start, as sync cannot verify the restart.
+An already running watch installed as a LaunchAgent detects the replaced executable before its next poll and restarts.
+On macOS, sync waits up to 45 seconds for the watch PID to change; if it cannot confirm a change, check `pr-wake watch logs` for the replacement and subsequent start.
+A PID change alone does not confirm which executable is running.
 Sync does not start a stopped watch or register repositories and observers.
 When an older dotctl first installs this update, run `sync-agent-tools` a second time to include pr-wake.
 

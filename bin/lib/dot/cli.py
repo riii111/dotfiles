@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import NamedTuple
 
@@ -53,10 +54,9 @@ class SyncTarget(NamedTuple):
     setup: tuple[tuple[str, ...], ...]
     moved_notice: str | None = None
     setup_follows_commit: bool = False
-    setup_notice: str | None = None
 
 
-# Each .envrc pins the toolchain its install needs, so installs run through direnv.
+# The harnexus checkouts pin their toolchains in .envrc, so installs run through direnv.
 # nix develop would leave the Bun the harnexus command runs on open to garbage collection.
 # The same checkout's install script runs next, so allowing its .envrc adds no trust.
 AGENT_TOOLS = (
@@ -96,10 +96,6 @@ AGENT_TOOLS = (
         repo="git@github.com:riii111/pr-wake.git",
         setup=(("scripts/install.sh",),),
         setup_follows_commit=True,
-        setup_notice=(
-            "pr-wake: watch restart was not verified; if watch was running, "
-            "check `pr-wake watch logs` after its next poll."
-        ),
     ),
 )
 
@@ -695,6 +691,52 @@ def set_up(target: SyncTarget) -> bool:
     return all(run_sync_step(target, step) for step in target.setup)
 
 
+def watch_pid() -> tuple[str, int | None]:
+    if sys.platform != "darwin":
+        return "unavailable", None
+    try:
+        result = subprocess.run(
+            ["launchctl", "list"], capture_output=True, text=True, timeout=2
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return "unavailable", None
+    if result.returncode != 0:
+        return "unavailable", None
+    lines = result.stdout.splitlines()
+    if not lines or lines[0].split() != ["PID", "Status", "Label"]:
+        return "unavailable", None
+    for line in lines[1:]:
+        fields = line.split()
+        if len(fields) == 3 and fields[2] == "io.github.riii111.pr-wake.watch":
+            if fields[0] == "-":
+                return "stopped", None
+            if fields[0].isdigit() and int(fields[0]) > 0:
+                return "running", int(fields[0])
+            return "unavailable", None
+    return "stopped", None
+
+
+def report_watch_restart(before: tuple[str, int | None], installed: bool) -> None:
+    state, pid = before
+    if state == "stopped":
+        return
+    if state == "running" and installed:
+        deadline = time.monotonic() + 45
+        while True:
+            current_state, current_pid = watch_pid()
+            if current_state == "running" and current_pid != pid:
+                print(f"pr-wake: watch PID changed from {pid} to {current_pid}.")
+                return
+            remaining = deadline - time.monotonic()
+            if current_state == "unavailable" or remaining <= 0:
+                break
+            time.sleep(min(1, remaining))
+    print(
+        "pr-wake: watch restart was not verified; if watch was running, "
+        "check `pr-wake watch logs` after its next poll."
+    )
+
+
 def pull_and_set_up(target: SyncTarget, force: bool) -> bool:
     if not run_sync_step(target, ("git", "pull", "--ff-only")):
         return False
@@ -715,11 +757,13 @@ def pull_and_set_up(target: SyncTarget, force: bool) -> bool:
         return True
     # A setup that fails halfway undoes an earlier success, so its record goes first.
     record.unlink(missing_ok=True)
-    if not set_up(target):
+    before = watch_pid() if target.name == "pr-wake" else None
+    installed = set_up(target)
+    if before is not None:
+        report_watch_restart(before, installed)
+    if not installed:
         return False
     record.write_text(finished)
-    if target.setup_notice:
-        print(target.setup_notice)
     return True
 
 
