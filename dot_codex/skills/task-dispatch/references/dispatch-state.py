@@ -288,6 +288,21 @@ def run(item, request):
         item["status"] = "running"
         attempt(item, now, "launch_requested")
         return "prepared"
+    if op == "launch_denied":
+        rows = history(item)
+        if (
+            item["status"] != "running"
+            or item.get("worker_thread")
+            or not rows
+            or rows[-1]["result"] != "launch_requested"
+            or rows[-1]["date"] != facts["requested_at"]
+        ):
+            raise ValueError("no matching launch request")
+        # Crewに起動記録がないと次の照合でreadyに戻るため、本人の確認を待つ。
+        attempt(item, now, "failed", "サンドボックス外の起動が未承認")
+        item["next_action"] = "Appで起動結果と承認状況を確認する"
+        status(item, "needs_decision", now, "起動未承認")
+        return "needs_decision"
     raise ValueError("unknown operation")
 
 
