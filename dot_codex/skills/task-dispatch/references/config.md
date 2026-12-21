@@ -28,7 +28,7 @@ calendar:
   leave_title: 退勤
 ```
 
-`query` はリポジトリ・担当者で絞って `gh search issues` にそのまま渡し、GitHubには目印を付けない。
+`query` は `gh search issues` にそのまま渡し、本人担当の検索結果から[未割当の子Issue](plan.md#候補を台帳に追加する)もたどる。
 `add` は `<owner>/<repo>#<番号>` で指定する。
 案件名と親Issueは[書き方](digest.md#書き方)、優先順は[予定作成](plan.md#明日の予定を作成する)に従う。
 `max_waiting_reviews` は[新規起動の枠](launch.md#新規起動する件数)、`max_continues` は[続行](continue.md)に使う。
