@@ -155,6 +155,22 @@ def reconciled(db, request_id, turn):
         return bool(changed)
 
 
+def answer_uncertain_turn(db, request_id, turn, text, decision=None):
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("empty answer")
+    with db:
+        changed = db.execute(
+            "UPDATE consultations SET state='unread', answer=?, decision=?, turn=? WHERE id=? AND (turn IS NULL OR turn=?) AND state='unknown'",
+            (text, decision, turn, request_id, turn),
+        ).rowcount
+        if changed:
+            db.execute(
+                "DELETE FROM drafts WHERE item=(SELECT item FROM consultations WHERE id=?) AND body=(SELECT body FROM consultations WHERE id=?) AND mode=(SELECT mode FROM consultations WHERE id=?)",
+                (request_id, request_id, request_id),
+            )
+        return bool(changed)
+
+
 def mark(db, request_id, state):
     transitions = {"read": "unread", "closed": "read"}
     if state not in transitions:

@@ -898,7 +898,7 @@
         else if (p.state === "CLOSED") parts.push("クローズ");
         else if (p.draft) parts.push("Draft PR");
         if (p.merge === "DIRTY") parts.push("競合");
-        if (p.ci) parts.push(p.ci);
+        if (p.ci) parts.push((p.ciStale ? "前回確認: " : "") + p.ci);
       } else parts.push("PRなし");
       if (w.status === "active" || w.status === "inProgress")
         parts.push(obs.workerError ? "前回確認: 担当が対応中" : "担当が対応中");
@@ -1011,7 +1011,7 @@
         }
         const names = {
           reserved: "送信結果を確認中",
-          unknown: "送達不明・自動再送しません",
+          unknown: "送達・回答の対応を確認中・自動再送しません",
           not_sent: "送信できませんでした",
           sent: "送信済み · 回答待ち",
           stopped: "応答を確認できません",

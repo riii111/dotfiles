@@ -130,6 +130,10 @@ class MorningDeliveryTest(unittest.TestCase):
             self.assertEqual(
                 delivery.observe_turn("worker", "t", expected)[0], "stopped"
             )
+            self.assertEqual(
+                delivery.observe_turn("worker", "t", expected, correlated=True),
+                ("answered", "answer"),
+            )
         turn["items"].insert(
             0, {"type": "userMessage", "content": [{"type": "text", "text": expected}]}
         )
@@ -207,6 +211,51 @@ class MorningDeliveryTest(unittest.TestCase):
         )
         with patch.object(delivery, "call", side_effect=[first_turn, wrong_turn]):
             self.assertIsNone(delivery.find_delivery("worker", "previous", expected))
+
+    def test_receipt_recovers_uncertain_delivery_without_user_message(self):
+        ident = "unique-request"
+        text = "answer\n朝報の依頼番号: " + ident
+        turns = [
+            {
+                "id": "new",
+                "status": "completed",
+                "items": [
+                    {"type": "agentMessage", "phase": "final_answer", "text": text}
+                ],
+            },
+            {"id": "before", "status": "completed", "items": []},
+            {
+                "id": "older",
+                "status": "completed",
+                "items": [
+                    {"type": "agentMessage", "phase": "final_answer", "text": text}
+                ],
+            },
+        ]
+        data = response(
+            {"thread": {"id": "worker"}, "turns": turns, "page": {"hasMore": False}}
+        )
+        with patch.object(delivery, "call", return_value=data):
+            self.assertEqual(
+                delivery.find_receipt("worker", "before", ident), ("new", text)
+            )
+            self.assertIsNone(delivery.find_receipt("worker", "missing", ident))
+        turns.insert(
+            1,
+            {
+                "id": "another",
+                "status": "completed",
+                "items": [
+                    {"type": "agentMessage", "phase": "final_answer", "text": text}
+                ],
+            },
+        )
+        with patch.object(
+            delivery,
+            "call",
+            return_value=response({"thread": {"id": "worker"}, "turns": turns}),
+        ):
+            self.assertIsNone(delivery.find_receipt("worker", "before", ident))
 
 
 if __name__ == "__main__":

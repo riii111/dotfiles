@@ -312,18 +312,21 @@ class App:
                     mode,
                     pr_url or None,
                     base,
+                    baseline,
                 ),
                 daemon=True,
             ).start()
         return {"id": ident, "reused": not created}
 
-    def _send(self, ident, item, worker, head, body, mode, pr, base):
+    def _send(self, ident, item, worker, head, body, mode, pr, base, baseline):
         context = item["key"]
         prompt = delivery.prompt(ident, context, head, body, mode, pr, base)
         try:
             outcome, turn = delivery.send(worker, prompt)
         except Exception:
             outcome, turn = "unknown", None
+        if outcome == "sent" and turn == baseline:
+            outcome = "unknown"
         with self.db() as db:
             store.delivery(db, ident, outcome, turn)
         if outcome in ("sent", "unknown"):
@@ -355,6 +358,42 @@ class App:
                         row["pr"],
                         row["base"],
                     )
+                    if row["turn"]:
+                        status, response = delivery.observe_turn(
+                            row["worker"], row["turn"], prompt, correlated=True
+                        )
+                        if (
+                            status == "answered"
+                            and response
+                            and delivery.has_receipt(response, ident)
+                        ):
+                            response = delivery.clean_receipt(response, ident)
+                            with self.db() as db:
+                                store.answer_uncertain_turn(
+                                    db,
+                                    ident,
+                                    row["turn"],
+                                    response,
+                                    delivery.decision(response),
+                                )
+                            return
+                        time.sleep(15)
+                        continue
+                    receipt = delivery.find_receipt(
+                        row["worker"], row["baseline"], ident
+                    )
+                    if receipt:
+                        receipt_turn, response = receipt
+                        response = delivery.clean_receipt(response, ident)
+                        with self.db() as db:
+                            store.answer_uncertain_turn(
+                                db,
+                                ident,
+                                receipt_turn,
+                                response,
+                                delivery.decision(response),
+                            )
+                        return
                     turn = delivery.find_delivery(
                         row["worker"], row["baseline"], prompt
                     )
@@ -374,11 +413,12 @@ class App:
                     row["base"],
                 )
                 status, answer = delivery.observe_turn(
-                    row["worker"], row["turn"], expected
+                    row["worker"], row["turn"], expected, correlated=True
                 )
                 if status in ("answered", "stopped") and answer:
                     with self.db() as db:
                         if status == "answered":
+                            answer = delivery.clean_receipt(answer, ident)
                             store.answer(
                                 db,
                                 ident,

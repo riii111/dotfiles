@@ -162,6 +162,69 @@ class MorningReportTest(unittest.TestCase):
                 )
             ledger.assert_not_called()
 
+    def test_same_turn_waits_for_explicit_receipt_before_attributing_answer(self):
+        ident = str(uuid.uuid4())
+        with self.app.db() as db:
+            store.save_draft(db, KEY, "question")
+            store.reserve(
+                db,
+                ident,
+                KEY,
+                "worker",
+                HEAD,
+                "question",
+                "質問",
+                "same-turn",
+                PR,
+                BASE,
+            )
+        with (
+            patch.object(report.delivery, "send", return_value=("sent", "same-turn")),
+            patch.object(self.app, "start_poll"),
+        ):
+            self.app._send(
+                ident,
+                {"key": KEY},
+                "worker",
+                HEAD,
+                "question",
+                "質問",
+                PR,
+                BASE,
+                "same-turn",
+            )
+        with self.app.db() as db:
+            row = db.execute(
+                "SELECT * FROM consultations WHERE id=?", (ident,)
+            ).fetchone()
+            self.assertEqual((row["state"], row["turn"]), ("unknown", "same-turn"))
+            self.assertEqual(
+                db.execute("SELECT body FROM drafts WHERE item=?", (KEY,)).fetchone()[
+                    0
+                ],
+                "question",
+            )
+        with (
+            patch.object(
+                report.delivery,
+                "observe_turn",
+                side_effect=[
+                    ("answered", "unrelated response"),
+                    ("answered", "answer\n朝報の依頼番号: " + ident),
+                ],
+            ),
+            patch.object(report.time, "sleep"),
+        ):
+            self.app._poll(ident)
+        with self.app.db() as db:
+            row = db.execute(
+                "SELECT * FROM consultations WHERE id=?", (ident,)
+            ).fetchone()
+            self.assertEqual((row["state"], row["answer"]), ("unread", "answer"))
+            self.assertIsNone(
+                db.execute("SELECT body FROM drafts WHERE item=?", (KEY,)).fetchone()
+            )
+
     def test_team_selection_is_fixed_and_unique_pending_can_be_read(self):
         ident = str(uuid.uuid4())
         with self.app.db() as db:
@@ -175,6 +238,26 @@ class MorningReportTest(unittest.TestCase):
                 "SELECT * FROM team_requests WHERE id=?", (ident,)
             ).fetchone()
         self.assertEqual(json.loads(row["targets"])[0]["key"], KEY)
+        command = [
+            sys.executable,
+            str(ROOT / "morning-report.py"),
+            "--desk",
+            str(self.desk),
+            "--report",
+            str(self.path),
+            "team-read",
+        ]
+        read = subprocess.run(
+            command,
+            env=dict(os.environ, CODEX_THREAD_ID="thread"),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(
+            (json.loads(read.stdout)["id"], json.loads(read.stdout)["body"]),
+            (ident, "question"),
+        )
         with self.assertRaises(ValueError):
             self.app.action(
                 "team",
@@ -237,7 +320,8 @@ class MorningReportTest(unittest.TestCase):
         def owner(_desk, key, _entry, _path):
             return {"thread": "worker" if key == KEY else "worker-b", "sendable": True}
 
-        def read_turn(worker, turn, _expected):
+        def read_turn(worker, turn, _expected, *, correlated=False):
+            self.assertTrue(correlated)
             if worker == "worker":
                 release_a.wait(3)
             return "answered", "answer " + worker
@@ -435,6 +519,17 @@ class MorningObservationTest(unittest.TestCase):
             result = observe.pr_snapshot(PR)
         self.assertEqual(result["ci"], "CIキャンセル・CI実行中・CI実行待ち")
 
+    def test_required_skipped_is_complete_not_pending(self):
+        rows = {"data": {"checks": [{"state": "SKIPPED", "bucket": "skipping"}]}}
+        with patch.object(
+            observe,
+            "command",
+            side_effect=[self.overview(), rows, rows, self.overview()],
+        ):
+            self.assertEqual(
+                observe.pr_snapshot(PR)["ci"], "必須CI完了（スキップあり）"
+            )
+
     def test_retries_if_head_changes(self):
         rows = {"data": {"checks": [{"state": "SUCCESS", "bucket": "pass"}]}}
         changed = self.overview("b" * 40)
@@ -529,13 +624,29 @@ class MorningObservationTest(unittest.TestCase):
             "base": BASE,
             "prUrl": PR,
         }
+        prompt = "review for worker " + BASE + " " + HEAD
         records = {
             "/review/one/state.json": {
                 "candidate": candidate,
                 "reviewer": "reviewer",
-                "requestedAt": 100000,
+                "sent": {
+                    "tool": "create_thread",
+                    "prompt": prompt,
+                    "answer": {
+                        "outcome": "done",
+                        "threadId": "reviewer",
+                        "result": {"content": []},
+                    },
+                },
             }
         }
+        turns = [
+            {
+                "id": "review-turn",
+                "status": "inProgress",
+                "items": [],
+            }
+        ]
         info = {
             "outcome": "done",
             "result": {
@@ -544,8 +655,9 @@ class MorningObservationTest(unittest.TestCase):
                         "type": "text",
                         "text": json.dumps(
                             {
-                                "thread": {"id": "reviewer"},
-                                "turns": [{"startedAt": 100, "status": "inProgress"}],
+                                "thread": {"id": "reviewer", "preview": prompt},
+                                "turns": turns,
+                                "page": {"order": "newest_first", "hasMore": False},
                             }
                         ),
                     }
@@ -569,6 +681,123 @@ class MorningObservationTest(unittest.TestCase):
                 )["stage"],
                 "レビュー未確認",
             )
+            turns[0]["status"] = "completed"
+            turns.insert(
+                0,
+                {
+                    "id": "unrelated",
+                    "status": "completed",
+                    "items": [
+                        {
+                            "type": "agentMessage",
+                            "phase": "final_answer",
+                            "text": "unrelated answer",
+                        }
+                    ],
+                },
+            )
+            changed = {
+                "thread": {"id": "reviewer", "preview": prompt},
+                "turns": turns,
+                "page": {"order": "newest_first", "hasMore": False},
+            }
+            info["result"]["content"][0]["text"] = json.dumps(changed)
+            self.assertEqual(
+                observe.review_evidence(
+                    records, KEY, "worker", {"url": PR, "head": HEAD}
+                )["stage"],
+                "レビュー状態未確認",
+            )
+            turns[1]["items"].append(
+                {
+                    "type": "agentMessage",
+                    "phase": "final_answer",
+                    "text": "review result " + BASE + " " + HEAD,
+                }
+            )
+            info["result"]["content"][0]["text"] = json.dumps(changed)
+            records["/review/one/state.json"]["requestedAt"] = 100000
+            records["/review/one/state.json"]["sent"]["tool"] = "send_message_to_thread"
+            records["/review/one/state.json"]["sent"]["answer"] = {
+                "outcome": "done",
+                "result": {
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": json.dumps(
+                                {"threadId": "reviewer", "turnId": "review-turn"}
+                            ),
+                        }
+                    ]
+                },
+            }
+            self.assertEqual(
+                observe.review_evidence(
+                    records, KEY, "worker", {"url": PR, "head": HEAD}
+                )["stage"],
+                "レビュー状態未確認",
+            )
+            turns[1]["items"].insert(
+                0,
+                {"type": "userMessage", "content": [{"type": "text", "text": prompt}]},
+            )
+            info["result"]["content"][0]["text"] = json.dumps(changed)
+            self.assertEqual(
+                observe.review_evidence(
+                    records, KEY, "worker", {"url": PR, "head": HEAD}
+                )["stage"],
+                "レビュー回答あり · 受理未確認",
+            )
+            turns[1]["items"].pop(0)
+            info["result"]["content"][0]["text"] = json.dumps(changed)
+            records["/review/one/state.json"]["sent"]["answer"]["result"]["content"][0][
+                "text"
+            ] = json.dumps({"threadId": "reviewer"})
+            self.assertEqual(
+                observe.review_evidence(
+                    records, KEY, "worker", {"url": PR, "head": HEAD}
+                )["stage"],
+                "レビュー依頼の受領未確認",
+            )
+
+    def test_ci_failure_retains_only_the_same_version(self):
+        old_pr = {
+            "url": PR,
+            "head": HEAD,
+            "base": BASE,
+            "ci": "CI実行中",
+            "ciChecked": "old-time",
+        }
+        current = {
+            "url": PR,
+            "head": HEAD,
+            "base": BASE,
+            "ci": "CI未取得",
+            "ciError": "failed",
+        }
+        entry = {"worker_thread": "", "pr": PR, "status": "running"}
+        with (
+            patch.object(observe, "ledger", return_value=(entry, Path("item.yaml"))),
+            patch.object(observe, "pr_snapshot", return_value=current.copy()),
+        ):
+            same = observe.observe(
+                Path("/tmp"), {"key": KEY}, previous={"pr": old_pr}, reviews={}
+            )
+        self.assertEqual(
+            (same["pr"]["ci"], same["pr"]["ciChecked"], same["pr"]["ciStale"]),
+            ("CI実行中", "old-time", True),
+        )
+        with (
+            patch.object(observe, "ledger", return_value=(entry, Path("item.yaml"))),
+            patch.object(
+                observe, "pr_snapshot", return_value={**current, "head": "b" * 40}
+            ),
+        ):
+            changed = observe.observe(
+                Path("/tmp"), {"key": KEY}, previous={"pr": old_pr}, reviews={}
+            )
+        self.assertEqual(changed["pr"]["ci"], "CI未取得")
+        self.assertNotIn("ciChecked", changed["pr"])
 
 
 if __name__ == "__main__":

@@ -83,6 +83,8 @@ def prompt(ident, item, head, body, mode, pr=None, base=None):
         + "方針が変わった場合や合意が他のPRに影響する場合は、対象PR・決定・影響を元の正規の統括役に報告し、会話全文は転送しないでください。"
         + "報告を届けられなかった場合は最終回答で明示してください。"
         + "\n\n本人が決める具体的な問いが残る場合は、最終回答に「朝報の確認事項: 」から始まる1行で示してください。"
+        + "\n最後に次の1行をそのまま添えてください。\n朝報の依頼番号: "
+        + ident
     )
 
 
@@ -91,6 +93,17 @@ def decision(text):
         r"^朝報の確認事項[:：][ \t]*(\S[^\r\n]{0,159})[ \t]*$", text, re.MULTILINE
     )
     return matches[0].strip() if len(matches) == 1 else None
+
+
+def has_receipt(text, ident):
+    lines = text.rstrip().splitlines()
+    return bool(lines and lines[-1].strip() == "朝報の依頼番号: " + ident)
+
+
+def clean_receipt(text, ident):
+    if not has_receipt(text, ident):
+        return text
+    return "\n".join(text.rstrip().splitlines()[:-1]).rstrip() or text
 
 
 def position(worker):
@@ -145,6 +158,51 @@ def older_items(worker, turn_id, cursor):
     return value
 
 
+def created_turn(worker, expected):
+    cursor = None
+    seen = set()
+    oldest = None
+    while len(seen) < 50:
+        args = {
+            "threadId": worker,
+            "turnLimit": 10,
+            "itemLimit": 1,
+            "includeOutputs": False,
+            "maxOutputCharsPerItem": 20000,
+        }
+        if cursor:
+            args["cursor"] = cursor
+        value = contents(call("read_thread", args))
+        if (
+            not thread_matches(value, worker)
+            or not isinstance(value["thread"].get("preview"), str)
+            or expected not in value["thread"]["preview"]
+        ):
+            return None
+        turns, page = value.get("turns"), value.get("page")
+        if (
+            not isinstance(turns, list)
+            or not isinstance(page, dict)
+            or page.get("order") != "newest_first"
+            or any(
+                not isinstance(turn, dict)
+                or not isinstance(turn.get("id"), str)
+                or not turn["id"]
+                for turn in turns
+            )
+        ):
+            return None
+        if turns:
+            oldest = turns[-1]["id"]
+        if not page.get("hasMore"):
+            return oldest
+        cursor = page.get("nextCursor")
+        if not isinstance(cursor, str) or not cursor or cursor in seen:
+            return None
+        seen.add(cursor)
+    return None
+
+
 def find_delivery(worker, baseline, expected):
     if not baseline:
         return None
@@ -152,7 +210,11 @@ def find_delivery(worker, baseline, expected):
     seen = set()
     matches = []
     found_boundary = baseline == "__empty__"
+    pages = 0
     while True:
+        pages += 1
+        if pages > 50:
+            return None
         args = {
             "threadId": worker,
             "turnLimit": 10,
@@ -202,6 +264,8 @@ def find_delivery(worker, baseline, expected):
                 if item_cursor in item_seen:
                     return None
                 item_seen.add(item_cursor)
+                if len(item_seen) > 50:
+                    return None
                 older = older_items(worker, ident, item_cursor)
                 if not older:
                     return None
@@ -220,7 +284,84 @@ def find_delivery(worker, baseline, expected):
     return matches[0] if found_boundary and len(matches) == 1 else None
 
 
-def observe_turn(worker, turn_id, expected):
+def find_receipt(worker, baseline, ident):
+    if not baseline:
+        return None
+    cursor = None
+    seen = set()
+    boundary = baseline == "__empty__"
+    matches = []
+    for _ in range(50):
+        args = {
+            "threadId": worker,
+            "turnLimit": 10,
+            "itemLimit": 100,
+            "includeOutputs": False,
+            "maxOutputCharsPerItem": 20000,
+        }
+        if cursor:
+            args["cursor"] = cursor
+        value = contents(call("read_thread", args))
+        if not thread_matches(value, worker) or not isinstance(
+            value.get("turns"), list
+        ):
+            return None
+        reached = False
+        for turn in value["turns"]:
+            if (
+                not isinstance(turn, dict)
+                or not isinstance(turn.get("id"), str)
+                or not turn["id"]
+            ):
+                return None
+            turn_id = turn["id"]
+            reached = turn_id == baseline
+            if turn.get("status") == "completed":
+                item_seen = set()
+                while True:
+                    items = turn.get("items", [])
+                    if not isinstance(items, list) or any(
+                        not isinstance(item, dict) for item in items
+                    ):
+                        return None
+                    for item in items:
+                        text = item.get("text")
+                        if (
+                            item.get("type") == "agentMessage"
+                            and item.get("phase") == "final_answer"
+                            and isinstance(text, str)
+                            and has_receipt(text, ident)
+                        ):
+                            matches.append((turn_id, text))
+                    next_item = turn.get("nextItemCursor")
+                    if not next_item:
+                        break
+                    if next_item in item_seen or len(item_seen) >= 50:
+                        return None
+                    item_seen.add(next_item)
+                    turn = older_items(worker, turn_id, next_item)
+                    if not turn:
+                        return None
+            if reached:
+                boundary = True
+                break
+        if reached:
+            break
+        page = value.get("page") or {}
+        if not isinstance(page, dict):
+            return None
+        if not page.get("hasMore"):
+            break
+        cursor = page.get("nextCursor")
+        if not isinstance(cursor, str) or not cursor or cursor in seen:
+            return None
+        seen.add(cursor)
+    else:
+        return None
+    return matches[0] if boundary and len(matches) == 1 else None
+
+
+def observe_turn(worker, turn_id, expected, *, correlated=False):
     cursor = None
     seen = set()
     while True:
@@ -253,7 +394,7 @@ def observe_turn(worker, turn_id, expected):
                 return "pending", None
             item_seen = set()
             answer_text = None
-            received = False
+            received = correlated
             while True:
                 items = turn.get("items", [])
                 if not isinstance(items, list) or any(

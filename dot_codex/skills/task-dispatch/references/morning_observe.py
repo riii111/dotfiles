@@ -201,56 +201,85 @@ def review_evidence(states, key, worker, pr):
         ):
             continue
         reviewer = record.get("reviewer")
-        requested = record.get("requestedAt")
         base = candidate.get("base")
         if (
             isinstance(reviewer, str)
             and reviewer
-            and isinstance(requested, (int, float))
             and isinstance(base, str)
             and SHA.fullmatch(base)
         ):
             pending = str(Path(path).with_name("pending.json")) in states
-            matches.append((requested, reviewer, pending, base))
+            matches.append((record, reviewer, pending, base))
     if not matches:
         return {"stage": "レビュー未確認"}
-    matches.sort(reverse=True)
-    if len(matches) > 1 and matches[0][0] == matches[1][0]:
+    if len(matches) != 1:
         return {"stage": "レビュー担当を特定できません"}
-    requested, reviewer, pending, base = matches[0]
+    record, reviewer, pending, base = matches[0]
     if pending:
         return {"stage": "レビュー依頼の送達を確認中"}
-    value = morning_delivery.contents(
-        morning_delivery.call(
-            "read_thread",
-            {
-                "threadId": reviewer,
-                "turnLimit": 1,
-                "itemLimit": 1,
-                "includeOutputs": False,
-            },
-        )
+    sent = record.get("sent")
+    if not isinstance(sent, dict):
+        return {"stage": "レビュー依頼の送達未確認"}
+    prompt = sent.get("prompt")
+    if (
+        not isinstance(prompt, str)
+        or not prompt
+        or len(prompt) > 19000
+        or any(value not in prompt for value in (worker, base, pr["head"]))
+    ):
+        return {"stage": "レビュー依頼の対象版未確認"}
+    answer = sent.get("answer")
+    if not isinstance(answer, dict) or answer.get("outcome") != "done":
+        return {"stage": "レビュー依頼の送達未確認"}
+    result = answer.get("result")
+    if not isinstance(result, dict) or result.get("isError"):
+        return {"stage": "レビュー依頼の送達未確認"}
+    acknowledged = answer.get("threadId") == reviewer
+    structured = result.get("structuredContent")
+    if not isinstance(structured, dict):
+        structured = {}
+    if structured.get("threadId") == reviewer:
+        acknowledged = True
+    parsed = morning_delivery.contents({"outcome": "done", "result": result})
+    if parsed and parsed.get("threadId") == reviewer:
+        acknowledged = True
+    if (
+        sent.get("tool") not in ("create_thread", "send_message_to_thread")
+        or not acknowledged
+    ):
+        return {"stage": "レビュー依頼の送達未確認"}
+    tool = sent.get("tool")
+    correlated_input = False
+    if tool == "create_thread":
+        turn = morning_delivery.created_turn(reviewer, prompt)
+        correlated_input = bool(turn)
+    else:
+        acknowledged_turn = (parsed or {}).get("turnId") or structured.get("turnId")
+        if not isinstance(acknowledged_turn, str) or not acknowledged_turn:
+            acknowledged_turn = None
+        received_turn = morning_delivery.find_delivery(reviewer, "__empty__", prompt)
+        if received_turn and acknowledged_turn and received_turn != acknowledged_turn:
+            return {"stage": "レビュー依頼の対応先が一致しません"}
+        correlated_input = bool(received_turn)
+        turn = received_turn or acknowledged_turn
+    if not turn:
+        return {"stage": "レビュー依頼の受領未確認"}
+    status, text = morning_delivery.observe_turn(
+        reviewer, turn, prompt, correlated=True
     )
-    if (
-        not value
-        or not isinstance(value.get("thread"), dict)
-        or value["thread"].get("id") != reviewer
-    ):
-        raise ValueError("レビュー担当を取得できません")
-    turns = value.get("turns")
-    if not isinstance(turns, list) or (turns and not isinstance(turns[0], dict)):
-        raise ValueError("レビューのターンを取得できません")
     stage = "レビュー状態未確認"
-    if (
-        turns
-        and isinstance(turns[0].get("startedAt"), (int, float))
-        and turns[0]["startedAt"] * 1000 + 999 >= requested
+    if status == "pending" and correlated_input:
+        stage = "独立レビュー中 · 次はレビュー担当"
+    elif status == "pending":
+        stage = "レビュー依頼送信済み · 工程未確認"
+    elif (
+        status == "answered"
+        and correlated_input
+        and text
+        and base in text
+        and pr["head"] in text
     ):
-        status = turns[0].get("status")
-        if status == "inProgress":
-            stage = "独立レビュー中 · 次はレビュー担当"
-        elif status == "completed":
-            stage = "レビュー回答あり · 受理未確認"
+        stage = "レビュー回答あり · 受理未確認"
     return {"stage": stage, "reviewer": reviewer, "base": base, "head": pr["head"]}
 
 
@@ -328,8 +357,12 @@ def pr_snapshot_once(pr):
     if not labels:
         if not isinstance(count, int) or count < 1 or len(required_rows) != count:
             labels.append("必須CI未確認")
-        elif any(row.get("bucket") != "pass" for row in required_rows):
+        elif any(
+            row.get("bucket") not in ("pass", "skipping") for row in required_rows
+        ):
             labels.append("必須CI未完了")
+        elif any(row.get("bucket") == "skipping" for row in required_rows):
+            labels.append("必須CI完了（スキップあり）")
         else:
             labels.append("必須CI通過")
     return {
@@ -402,6 +435,20 @@ def observe(desk, item, previous=None, reviews=None):
     if pr:
         try:
             result["pr"] = pr_snapshot(pr)
+            current = result["pr"]
+            old = previous.get("pr") or {}
+            if (
+                current.get("ciError")
+                and old.get("ciChecked")
+                and old.get("ci")
+                and all(
+                    current.get(field) == old.get(field)
+                    for field in ("url", "base", "head")
+                )
+            ):
+                current["ci"] = old["ci"]
+                current["ciChecked"] = old["ciChecked"]
+                current["ciStale"] = True
         except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
             old = previous.get("pr")
             result["pr"] = old if old and old.get("url") == pr else None
