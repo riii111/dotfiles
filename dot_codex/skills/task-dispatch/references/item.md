@@ -9,7 +9,6 @@ source: example-epic  # sources[].name。umbrellaはconfigから引く
 status: discovered
 kind: implementation
 implementation_repo: ""
-completion_target: implementation
 next_action: ""  # 次の操作か停止位置を自分の言葉で書く
 question: ""     # 問い・選択肢・推奨。回答で再判定したら空にする
 worker_thread: ""

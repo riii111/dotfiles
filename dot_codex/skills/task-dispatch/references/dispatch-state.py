@@ -301,6 +301,13 @@ def run(item, request):
         # Crewに起動記録がないと次の照合でreadyに戻るため、本人の確認を待つ。
         attempt(item, now, "failed", "サンドボックス外の起動が未承認")
         item["next_action"] = "Appで起動結果と承認状況を確認する"
+        # 返事なしの自動承認は朝の報告に載らないため、次の予定で聞く。
+        approval = next((r for r in reversed(rows) if r["result"] == "approved"), {})
+        if approval.get("note") == "返事なし":
+            item["question"] = (
+                "起動が未承認です。Appで未起動と承認状況を確認後、改めて起動を依頼しますか？"
+                " 未確認なら保留を推奨します。"
+            )
         status(item, "needs_decision", now, "起動未承認")
         return "needs_decision"
     raise ValueError("unknown operation")

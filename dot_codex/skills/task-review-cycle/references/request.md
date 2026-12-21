@@ -29,6 +29,3 @@
 - prUrlはPRのURL（未作成ならnullか省略）。
   reviewerがPR headと候補SHAを照合する。
 - 任意の `impact` は[マージの影響と条件](impact.md)、`displayName` は起動時の表示名やIssueの題名など仕事が分かる1行。
-
-旧 `.reviewctl/state.json` の確定済みreviewerは引き継がれる。
-作成待ちのまま拒否された場合はAppでreviewerの不在を確認してから旧stateを削除する。

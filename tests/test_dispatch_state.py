@@ -181,6 +181,7 @@ class DispatchState(unittest.TestCase):
         item = self.read()
         self.assertEqual(item["status"], "needs_decision")
         self.assertTrue(item["next_action"])
+        self.assertFalse(item.get("question"))
         self.assertEqual(
             [row["result"] for row in item["attempts"][-3:]],
             ["launch_requested", "failed", "status"],
@@ -194,6 +195,29 @@ class DispatchState(unittest.TestCase):
         self.assertEqual(self.invoke("reconcile", facts).returncode, 0)
         self.assertNotEqual(self.invoke("launch_denied", denial).returncode, 0)
         self.assertEqual(self.read(), item)
+
+    def test_denied_auto_approval_leaves_a_question_for_the_next_plan(self):
+        self.item.update(
+            status="ready",
+            worker_thread="",
+            question="",
+            attempts=[
+                {"result": "approved"},
+                {"result": "approval_revoked"},
+                {"result": "planned"},
+                {"result": "approved", "note": "返事なし"},
+            ],
+        )
+        self.save()
+        checks = {"autonomy_clear": True, "checks_passed": True}
+        self.assertEqual(self.invoke("prepare_launch", checks).returncode, 0)
+        denial = self.invoke("launch_denied", {"requested_at": NOW})
+        self.assertEqual(denial.returncode, 0, denial.stderr)
+        self.assertTrue(self.read()["question"])
+        self.assertEqual(
+            json.loads(self.invoke("approval", {}).stdout)["result"],
+            {"unused_plan": False, "approved": False},
+        )
 
     def test_old_denial_cannot_overwrite_a_new_launch_or_a_worker(self):
         old = "2026-12-18T06:00:00+09:00"
