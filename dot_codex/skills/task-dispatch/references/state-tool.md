@@ -1,86 +1,71 @@
 # 台帳の定型処理
 
-lockの取得後、1項目ずつ`dispatch-state.py`を使う。
-`yq`と`python3`が必要。
-入力JSONは観測した事実だけで作り、台帳ファイルは指定されたものだけ更新する。
-実行時刻は実行の都度、タイムゾーン付きの現在時刻を使う。
+同じlockを保ち、対象1件ずつ `{"operation":"操作名","now":"時刻","facts":{観測}}` を渡す。
+`now` は毎回、時差付きの現在時刻。
+取得不能を `none` や `false` で補わない。
 
 ```sh
 python3 ~/.codex/skills/task-dispatch/references/dispatch-state.py ~/agent-desk/items/<file>.yaml < <入力JSON>
 ```
 
-入力は`{"operation":"操作名","now":"時刻","facts":{観測}}`。
-結果はJSONの`result`に返る。
-失敗した項目は処理を続けず、理由をその回の記録に載せる。
-取得不能を`none`や`false`に置き換えない。
-プログラムは外部を照会せず送信もしない。
-台帳を書き換える操作は同じlockの下で行い、送信前の記録が成功した場合だけ送信する。
+外部の照会・送信は呼び出し側が行う。
+成功時はJSONの `result` に従い、失敗時はその項目を止めて理由を記録する。
 
 ## 照合
 
-`operation: reconcile`の`facts`に次を渡す。
+`reconcile` の `facts` は以下の通り。
+優先条件が確定したら後続の観測は不要。
 
-- `issue`：`open`、`closed`、Issueのない手動項目は`none`。
-- `pr`：`open`、`closed`、`merged`、PRがない場合は`none`。
-- `discovered_pr`：PRが空の`running`・`needs_decision`だけ必須。
-  Issue側と実装先を調べ、履歴に移したPRを除いたURL。
-  見つからなければ空文字。
-- `launch_state`：workerが空の`running`だけ必須。
-  `launched`、`pending`、`absent`。
-  `launched`には`worker_thread`も渡す。
-- `turn`：workerのある`running`だけ必須。
-  進行中は`active`、確認済みの調査結果は`research`、人への問いは`question`、実装までの完了は`implementation`、通知条件で保留は`notification`、その他の最終回答は`stopped`。
-- `detail`：`research`・`question`・`implementation`・`notification`では、遷移表に従って書く1行の問いまたは次の行動。
-- `resumed`：PRがないかclose済みの`needs_decision`にworkerがある場合、再開済みなら`yes`、そうでなければ`no`。
+- `issue` は `open`・`closed`、手動でIssueなしなら `none`。
+- PR欄が空の `running`・`needs_decision` は `discovered_pr` にURL、該当なしなら空文字を渡す。
+  Issue側と実装先のDevelopmentリンクと本文のclose対象を調べ、履歴に移した完了済みPRは除く。
+- `pr` は `open`・`closed`・`merged`・`none`。
+- 担当が空の `running` は `harnexus-crew state --request requests/<file>.json` で `launch_state` を確認する。
+  `workerThreadId` があれば `launched` と `worker_thread`、保留中は `pending`、両方なければ `absent`。
+- 担当のいる `running` は `read_thread` で最新1ターンを出力なしで読み、idleだけで停止と判断しない。
+  `turn` は進行中なら `active`、次の4種は `detail` も1行で渡し、ほかの最終回答は `stopped`。
+  - `research` は実在する成果ファイルのパスと実装へ進むかの判断
+  - `question` は本人に必要な設計判断の問い
+  - `implementation` は依頼どおり実装・検証・commitが済み、Draft PR作成の判断待ち
+  - `notification` はメンション・レビュー依頼を避けた通知条件とDraft PR作成の判断待ち
+- PRなし・close済みの `needs_decision` に担当がいれば、最後の判断待ち以降のターン開始を `resumed` に `yes` / `no` で渡す。
 
-優先する条件が確定すれば、それより後の観測は不要。
-`result`は変更があれば`changed`、なければ`unchanged`、`stopped`なら続行候補にする。
-着手可否の判定はこれまでどおりAIが行い、予定作成時の判定結果を記録する。
-workerの回答の解釈、調査ファイルの存在確認、PRの探索と過去の引き継ぎの照合もAIが行う。
+`result` が `stopped` なら続行候補とする。
+予定作成時は[着手判定](plan.md#着手できるか判断する)の結果も記録する。
 
 ## 予定と自律委任
 
-`operation: approval`は未使用の予定と有効なOKを`unused_plan`・`approved`で返す。
-`operation: exclude`に`delegated: true`を渡すと、未使用の予定と有効なOKを自律委任を理由に閉じる。
-委任一覧の取得・別名の照合・取得不能時の扱いは[自律委任中の仕事を除く](../SKILL.md#自律委任中の仕事を除く)に従う。
-返事の解釈と、個別の予定・OKの記録はAIが行う。
+`approval` で未使用の予定（`unused_plan`）と有効なOK（`approved`）を確認する。
+[委任中と確認した項目](../SKILL.md#自律委任中の仕事を除く)だけ `exclude` に `delegated: true` を渡して両方を閉じる。
+返事の解釈と個別の記録は呼び出し側が担う。
 
 ## 停止案件の引き継ぎ
 
-朝の報告で前日以前の停止案件を照合した後、`operation: handoff`を使う。
-`facts`には次の観測を渡す。
+`handoff` は台帳を変えず、`result.include` で掲載を判定する。
+`uncertain` なら不明点を明示する。
 
-- `request`：本人の明示依頼は`explicit`、自動承認だけなら`automatic`、取り消し済みなら`cancelled`、判断できなければ`unknown`。
-- `current`：停止中は`blocked`、再開して進行中は`active`、復旧・完了済みは`resolved`、確認できなければ`unknown`。
-- `included_today`：今回の起動・続行の報告に同じ項目があるかを真偽値で指定する。
-- 掲載候補には`actor`と`action`を1行の文字列で渡す。
-  状態が不明なら、その確認を担当する人と操作を渡す。
-
-`result.include`が真なら表に載せる。
-`uncertain`が真なら不明な点を明示する。
-この操作は台帳を変更せず、本人の依頼や現在の状態の観測は行わない。
+- `request` は明示依頼 `explicit`、自動承認のみ `automatic`、取り消し `cancelled`、不明 `unknown`。
+- `current` は停止 `blocked`、再開・進行中 `active`、復旧・完了 `resolved`、不明 `unknown`。
+- `included_today` は今回の起動・続行の報告に既出かを示す真偽値。
+- 掲載候補は次の担当 `actor` と操作 `action` を各1行で渡す。
+  不明なら状態を確認する人と操作を示す。
 
 ## 起動
 
-起動の確認を通し、起動依頼を作り、自律委任の一覧を直前に取り直した後、`operation: prepare_launch`を使う。
-`facts`には`checks_passed: true`、`autonomy_clear: true`、引き継ぎなら`handoff: true`を渡す。
-未使用の予定・有効なOK・状態・workerの有無を再確認し、`launch_requested`を記録する。
-終了状態0かつ`result`が`prepared`のときだけ起動し、結果を従来の手順で記録する。
-同じ予定を再処理すると終了状態1となり、起動しない。
+[確認・委任一覧の再取得・依頼作成](launch.md#起動の手順)を済ませ、`prepare_launch` に `checks_passed: true` と `autonomy_clear: true` を渡す。
+引き継ぎは `handoff: true` を加える。
+終了コード0かつ `result` が `prepared` のときだけ起動する。
+
+サンドボックス外での起動が拒否されたら、`launch_denied` の `facts.requested_at` に直前の `prepare_launch` の `now` を渡す。
+同じ起動に `failed` とAppでの確認事項を記録し、`needs_decision` にする。
+記録に失敗してもその回の起動・送信は再開しない。
 
 ## 続行
 
-理由ごとに、`reason`（`resume`または`stopped`）、`ref`（ないときは空文字）、`turn`（`active`または`finished`）、`max_continues`、`last_kind`（`research`または`implementation`）を渡す。
-停止済みのturnには終了時刻`turn_ended_at`も渡す。
-最後に伝えた種類は[既存workerへの続行](continue.md)の規則で確認する。
+[続行の理由](continue.md)ごとに `reason`、`ref`、`max_continues`、`last_kind`（`research` / `implementation`）を渡す。
+`turn` は `active` か `finished`、後者は終了時刻 `turn_ended_at` も渡す。
 
-- `operation: preview_continue`は判定だけを返す。
-  予定作成に使う。
-- `operation: continue`は判定を返し、`no_progress`・`confirm_delivery`・`limit`では`detail`に渡した次の行動と`needs_decision`を記録する。
-- `operation: prepare_continue`は`facts`に`eligible: true`、直前の確認による`autonomy_clear: true`、送る理由の配列`reasons`を渡す。
-  全理由が`send`ならまとめて送信前に記録する。
-  1つでも異なれば記録しない。
-
-結果`wait`は持ち越し、`send`は送信可能、残りの3種類は送らず確認待ちにする。
-`prepare_continue`は重複時も終了状態0で判定の配列を返すため、全要素が`send`のときだけ送信する。
-送信対象かどうかの判断、自律委任一覧の再取得、送信と結果不明時の記録は従来の手順に従う。
+- `preview_continue` は予定用の判定だけを返す。
+- `continue` は判定を返し、`no_progress`・`confirm_delivery`・`limit` では `detail` の内容と `needs_decision` を記録する。
+- `prepare_continue` には `eligible: true`、直前の照合による `autonomy_clear: true` と全理由の配列 `reasons` を渡す。
+  終了コード0でも全件 `send` 以外は記録されず、送信しない。
