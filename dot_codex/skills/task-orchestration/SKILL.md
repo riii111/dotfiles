@@ -27,6 +27,7 @@ workerとreviewerの起動はtask-session-launchとtask-review-cycleの設定に
 開始対象ごとに、[PRの積み方](../task-session-launch/references/stacking.md)の基準で積むかどうかを決める。
 積み先のPRがまだないtaskは、そのPRができるまで開始しない。
 管理元にない合意や必要な依存成果・担当境界は参照文書へ記録する。
+マージ判断に関わる変更は、依頼時にworkerへ調べる影響と先行条件を伝え、既存のレビュー資料と返却経路で証拠を受け取る。
 開始対象を選んだ同じturnで、タスクID・参照文書のパスとURL・許可された到達点を`$task-session-launch`へ渡す。
 harnexusの自律スレッドでは、登録の世代も渡す。
 Codex Cloudに割り当てるtaskは登録手順へ進む。
@@ -48,8 +49,7 @@ wait_threadsは新しい報告の待受に使い、一覧で不足する進捗�
 記録の不足・矛盾、失敗の調査、本人が詳細を求めた場合に限り、必要な原文を参照する。
 read_threadでは該当する最新1turn・出力なしから読み、不足分だけ追加取得する。
 追加指示は最新の最終回答・明示エラー・履歴の進行に基づき、不足に限定する。
-workerから相談が届いたら、委任範囲と根拠を確かめ、範囲内なら推奨方針を同じworkerへ返す。
-ユーザーに留保された判断は、選択肢と推奨を添えてユーザーに確認する。
+workerからの相談は、通常のチャット・専用の質問機能・再開後のいずれでも[相談の判断](references/consultation.md)に従う。
 統括役は完了報告の成果と許可された到達点を照合し、満たす場合に`harnexus-crew monitor accept TASK_ID --worker THREAD_ID --manifest FILE --state FILE`で明示的に受理する。
 報告やPRの終了だけでは受理しない。
 受理後は候補行が消えるため、`--all`で`tasks[TASK_ID]`が`finished`であることと、未受理の事後対応を確認する。
