@@ -10,9 +10,8 @@
 
 対象PRを担当workerの既存の監視に紐づける。
 本人がObserver inboxを有効にし、`harnexus observer register pr-wake`で登録済みであることを確かめる。
-元の委任と対象範囲がこの通知元を許可する場合だけ、統括スレッドで現在の世代に`observer:pr-wake`をbindする。
+元の委任と対象範囲がこの通知元を許可する場合だけ、統括スレッドで確認した元の世代に`observer:pr-wake`をbindする。
 準備や再起動の許可がない場合は通知を未設定として定期照合する。
-bindには現在の統括スレッドで確認した元の世代を渡す。
 
 ```sh
 printf '%s\n' '{"generation":"<元の世代>","sourceThreadId":"observer:pr-wake"}' | harnexus autonomy bind
@@ -57,22 +56,18 @@ harnexus-crew monitor reserve-delivery --manifest <manifest> --state <state> --i
 harnexus-crew monitor list-deliveries --manifest <manifest> --state <state>
 ```
 
-予約の結果から条件の`id`を控える。
-新規送信に進める予約は`recorded: true`の場合に限る。
-`recorded: false`は既存予約の再確認であり、送信せず記録と担当を照合する。
+予約結果の`id`を控える。
+新規送信に進めるのは`recorded: true`の場合だけで、`false`は既存予約の再確認である。
 現行headとの一致を見るときは、正規化した後続PRのURLをキー、GitHubの現行headを値とするJSONを用意する。
 そのファイルを`list-deliveries`の`--input`へ渡し、`matchesHead`を確認する。
 省略時の`null`は一致が未確認である。
-同じ通知や再開時も既存の予約と担当を照合し、依頼済みでないと確認できるまで送らない。
-予約した処理は送信直前に元の世代と対象headを再確認し、既存の自律委任の経路で担当へ依頼する。
-送達不明は履歴と実スレッドで照合し、未送信と確かめるまで再送しない。
-予約直後に停止した場合も送信済みの可能性を調べ、予約の存在だけで未送信と判断しない。
+重複通知・再開・予約直後の停止・送達不明では記録、履歴と実スレッドを照合し、未送信と確認するまで送らない。
+送信直前に元の世代と対象headを再確認し、既存の自律委任の経路で依頼する。
 着手、停止、リモート反映と受理の状態を確認し、head変更時は旧版の根拠を失効させる。
 計画から外した条件は再予約しない。
 履歴の照合は残し、依存先を再判定する。
-状態が変わるたびに別の`eventId`、予約の`id`、`action`、対象`head`、根拠の`evidence`をJSONに保存する。
-`previousEventId`には一覧で確認した、その条件の直前の記録の`eventId`を渡す。
-記録が競合した場合は一覧と根拠を取り直してから次の操作を判断する。
+状態ごとに別の`eventId`と以下のJSONを保存する。
+`previousEventId`は一覧で確認した条件の直前の記録を指定し、競合時は一覧と根拠を取り直す。
 再試行には同じIDと内容を使う。
 
 ```json
@@ -86,16 +81,12 @@ harnexus-crew monitor record-delivery --manifest <manifest> --state <state> --in
 `delivery_unknown`、`not_sent`、`started`、`stopped`、`applied`、`accepted`を区別する。
 `reserved`への復帰、`started`、`applied`、`accepted`にはGitHubで確認した現行headを`observedHead`に渡す。
 確実に未送信と判明した場合は`not_sent`を記録し、再送前に`reserved`へ戻す。
-統括の休止中に担当が着手時のAからBへpushした場合は、担当の着手履歴とGitHubの現行head Bを照合する。
-着手が確認できたら`started`に`head: A`、`observedHead: B`、`recovery: true`と着手の根拠を渡す。
-この復旧時は着手時の版と確認した現行版が異なる。
-続けて担当のpushとBへの反映を確認し、下記の`applied`を記録する。
-着手やpushの根拠が不足する場合は未確認のまま担当に照会する。
-通常のpushと復旧のどちらも`applied`には着手時の版、GitHubで確認した反映後の版、担当のpushと確認の根拠を渡す。
-
-```json
-{"id":"<予約ID>","eventId":"<操作ID>","previousEventId":"<直前の操作ID>","action":"applied","sourceHead":"<着手時のhead SHA>","head":"<反映後のhead SHA>","observedHead":"<GitHubで確認したhead SHA>","evidence":"<担当のpushと確認の根拠>"}
-```
+休止中に担当がAで着手してBへpushした場合、着手履歴とGitHubの現行head Bを照合する。
+確認できたら`started`に`head: A`、`observedHead: B`、追加の`recovery: true`と着手の根拠を渡す。
+続けてpushを確認し`applied`を記録する。
+根拠が不足する場合は未確認のまま担当に照会する。
+通常のpushと復旧のどちらも`applied`には追加の`sourceHead`に着手時の版、`head`と`observedHead`にGitHubで確認した反映後の版を渡す。
+`evidence`には担当のpushと確認の根拠を渡す。
 
 実際に停止していない担当について、版を切り替えるために停止を記録しない。
 `applied`はリモート反映の証拠、`accepted`は直前の反映後の版について統括役が完了条件と証拠を照合した判断に使う。
