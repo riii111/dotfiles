@@ -382,6 +382,28 @@ class SyncCheckoutsTest(unittest.TestCase):
         relinked = self.target("app", setup=(("link",),), follows_commit=True)
         self.assertEqual(self.setup_runs(relinked), (0, [["link"]]))
 
+    def test_pr_wake_install_and_restart_notice_follow_successful_setup(self):
+        self.init(self.root / "pr-wake")
+        configured = next(
+            target for target in cli.AGENT_TOOLS if target.name == "pr-wake"
+        )
+        app = configured._replace(path=self.root / "pr-wake")
+        self.assertEqual(app.repo, "git@github.com:riii111/pr-wake.git")
+        code, printed = self.sync([app], failing=["scripts/install.sh"])
+        self.assertEqual(code, 1)
+        self.assertNotIn("watch restart was not verified", printed)
+        code, printed = self.sync([app])
+        self.assertEqual(code, 0)
+        self.assertEqual(self.calls[-1], ["scripts/install.sh"])
+        self.assertIn("watch restart was not verified", printed)
+        code, printed = self.sync([app])
+        self.assertEqual(code, 0)
+        self.assertNotIn("watch restart was not verified", printed)
+        code, printed = self.sync([app], force=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.calls[-1], ["scripts/install.sh"])
+        self.assertIn("watch restart was not verified", printed)
+
 
 if __name__ == "__main__":
     unittest.main()

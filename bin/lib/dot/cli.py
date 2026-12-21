@@ -53,6 +53,7 @@ class SyncTarget(NamedTuple):
     setup: tuple[tuple[str, ...], ...]
     moved_notice: str | None = None
     setup_follows_commit: bool = False
+    setup_notice: str | None = None
 
 
 # Each .envrc pins the toolchain its install needs, so installs run through direnv.
@@ -88,6 +89,17 @@ AGENT_TOOLS = (
             ),
         ),
         setup_follows_commit=True,
+    ),
+    SyncTarget(
+        name="pr-wake",
+        path=Path.home() / "ghq" / "github.com" / "riii111" / "pr-wake",
+        repo="git@github.com:riii111/pr-wake.git",
+        setup=(("scripts/install.sh",),),
+        setup_follows_commit=True,
+        setup_notice=(
+            "pr-wake: watch restart was not verified; if watch was running, "
+            "check `pr-wake watch logs` after its next poll."
+        ),
     ),
 )
 
@@ -706,6 +718,8 @@ def pull_and_set_up(target: SyncTarget, force: bool) -> bool:
     if not set_up(target):
         return False
     record.write_text(finished)
+    if target.setup_notice:
+        print(target.setup_notice)
     return True
 
 
@@ -825,12 +839,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     sync_agent_tools_parser = subparsers.add_parser(
         "sync-agent-tools",
-        help="pull and install dotfiles, harnexus and harnexus-crew",
+        help="pull and install dotfiles and agent tools",
     )
     sync_agent_tools_parser.add_argument(
         "--force",
         action="store_true",
-        help="set up harnexus and harnexus-crew even when their commit is already set up",
+        help="set up agent tools even when their commit is already set up",
     )
     sync_agent_tools_parser.set_defaults(func=command_sync_agent_tools)
 

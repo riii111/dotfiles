@@ -30,7 +30,7 @@ exec zsh
 Nix and Neovim plugin updates arrive as Draft PRs.
 Mark one ready for review to run CI, merge it, then apply.
 
-To pull dotfiles, [harnexus](https://github.com/riii111/harnexus) and [harnexus-crew](https://github.com/riii111/harnexus-crew) and set them up in one run:
+To pull dotfiles, [harnexus](https://github.com/riii111/harnexus), [harnexus-crew](https://github.com/riii111/harnexus-crew) and [pr-wake](https://github.com/riii111/pr-wake) and set them up in one run:
 
 ```bash
 ~/bin/dotctl sync-agent-tools
@@ -38,7 +38,12 @@ To pull dotfiles, [harnexus](https://github.com/riii111/harnexus) and [harnexus-
 
 Dotfiles get `chezmoi apply` only, so a Nix update still needs `sync-nix-profile`.
 It clones a missing checkout with `ghq`, and changes nothing while a checkout is on a branch other than `main`.
-harnexus and harnexus-crew are set up once per commit; `--force` sets them up again, for example after an installed command was removed.
+The tools are set up once per commit; `--force` sets them up again, for example after an installed command was removed.
+pr-wake needs Rust and an authenticated `gh` CLI; its installer builds and places the executable in `~/.local/bin`.
+For initial watch configuration and installation, follow the [pr-wake watch setup](https://github.com/riii111/pr-wake#watch).
+An already running watch detects the replaced executable before its next poll and restarts; check `pr-wake watch logs` for the replacement and subsequent start, as sync cannot verify the restart.
+Sync does not start a stopped watch or register repositories and observers.
+When an older dotctl first installs this update, run `sync-agent-tools` a second time to include pr-wake.
 
 ## Confirm a PR
 
