@@ -34,6 +34,9 @@ article:last-child { padding-bottom: 0 }
 article label { font-weight: 600 }
 article div { margin: .25rem 0; font-size: .9rem }
 article span { font-size: .82rem; border-radius: .4rem; padding: .14rem .45rem; margin-right: .4rem; background: light-dark(#eff1f5, #313244) }
+.issue { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .6rem; align-items: baseline }
+.issue a { justify-self: start }
+.issue small { font-size: .85rem; font-variant-numeric: tabular-nums }
 article span:first-child { background: light-dark(#e5ebff, #283654); color: light-dark(#244fb2, #89b4fa) }
 .recommended { background: light-dark(#efe5ff, #413458); color: var(--accent) }
 article:has(input:checked) label { color: var(--accent) }
@@ -93,15 +96,18 @@ function bulk(parent, rows) {
 function show(parent, row) {
   row.box = null;
   const card = add(parent, 'article');
+  const heading = add(card, 'div');
+  heading.className = 'issue';
   if (row.key.startsWith('gh:')) {
     const [repo, number] = row.key.slice(3).split('#');
-    const link = add(card, 'a', repo + '#' + number + ' ↗');
+    const link = add(heading, 'a', repo + '#' + number + ' ↗');
     link.href = 'https://github.com/' + repo + '/issues/' + number;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
   } else {
-    add(card, 'b', row.key);
+    add(heading, 'b', row.key);
   }
+  add(heading, 'small', '優先順位 ' + row.rank);
   const tags = add(card, 'div');
   add(tags, 'span', row.kind === 'research' ? '調査' : '実装');
   if (row.status === 'OK待ち') {
@@ -109,7 +115,6 @@ function show(parent, row) {
   } else if (!['追加候補', '未割当・追加候補'].includes(row.status)) {
     add(tags, 'span', row.status);
   }
-  add(tags, 'span', '優先順位 ' + row.rank);
   if (['判断待ち', '承認済み', '続行見込み'].includes(row.status)) {
     add(card, 'strong', row.task);
     if (row.status === '承認済み') approved.push(row.key);
