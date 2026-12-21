@@ -14,6 +14,7 @@
 - `verdict` は `lgtm`・`changes`・`pending` のいずれか
 
 PR作成後・head更新後・マージ直前は `gh-loupe pr overview` でheadを読み、`review-metrics capture` に共通項目と次を渡す。
+レビュー時のheadと違ってもPRで観測したheadを記録する。
 
 - `pr` はGitHubのPR URL
 - `history` は初回から全判定を記録できた場合だけ `complete`、ほかは `partial`

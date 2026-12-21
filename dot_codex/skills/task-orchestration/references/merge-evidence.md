@@ -17,9 +17,9 @@ Approve通知・担当の報告・再開時に照会し、判断時と実行直�
 管理元・タスク・worker・reviewerが一致し、依頼時のbaseと現行headの根拠（`source`・`at`）が揃った `verdict: lgtm` だけを合格とする。
 `returnConfirmed` は送達確認に限り、`changes`・`pending` で前の合格を引き継がない。
 
-`not_recorded`、`gaps` の `scope: independent_review`、欠落・矛盾・一覧取得不能なら未確認とする。
+一覧を使えない場合や、`not_recorded`、`gaps` の `scope: independent_review`、欠落・矛盾があれば別の根拠で判定する。
 担当の報告と依頼記録を照合し、不足時だけ該当reviewerの最終回答を読む。
-現行版の判定が分からなければ同じworkerに確認を返す。
+それでも現行版の判定を確かめられなければ未確認とし、同じworkerに確認を返す。
 
 ## 残る対応の受理
 
