@@ -68,4 +68,4 @@ open PRはDraftを含め `review_ready` とし、候補の優先度を最低に�
 - `approved` は本人のOK（通常はnoteなし）。
   `plan_cancelled` は予定を閉じた理由、`approval_revoked` はOKを取り消した理由を書く。
 - [台帳処理](state-tool.md)が起動直前に `launch_requested` と `running`、続行の送信直前に `continue_sent` を記録する。
-- `launched` は起動を確認したthreadId、`failed` は起動・照合・送信の失敗理由を書く。
+- `launched` は起動を確認したthreadId、`failed` は「起動」「照合」「送信」のいずれかで始めて失敗理由を書く。

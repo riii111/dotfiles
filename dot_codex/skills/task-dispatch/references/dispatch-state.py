@@ -233,7 +233,10 @@ def previous_kind(item, path):
         if row["result"] == "launched":
             break
         if row["result"] != "continue_sent":
-            failed = row["result"] == "failed"
+            # 旧記録は失敗の種別がないため、送達を確認できないものは除く。
+            failed = row["result"] == "failed" and not row.get("note", "").startswith(
+                ("照合", "起動")
+            )
             batch = None
             continue
         # 同時刻に記録した複数の理由は1通なので、失敗は先頭の種類変更にも効く。
@@ -243,7 +246,12 @@ def previous_kind(item, path):
         marker = KIND_MARKER.search(row.get("note", ""))
         if marker and not failed:
             return marker.group(1)
-    request = json.loads(path.read_text())
+    try:
+        source = path.read_text()
+    except FileNotFoundError:
+        # 台帳外で起動したworkerには依頼ファイルがない。
+        return "implementation"
+    request = json.loads(source)
     refs = request["documentRefs"]
     if (
         request["taskId"] != task_id(item["key"])
@@ -409,7 +417,7 @@ def run(item, request, last_kind):
         ):
             raise ValueError("no matching launch request")
         # Crewに起動記録がないと次の照合でreadyに戻るため、本人の確認を待つ。
-        attempt(item, now, "failed", "サンドボックス外の起動が未承認")
+        attempt(item, now, "failed", "起動：サンドボックス外の実行が未承認")
         item["next_action"] = "Appで起動結果と承認状況を確認する"
         # 返事なしの自動承認は朝の報告に載らないため、次の予定で聞く。
         approval = next((r for r in reversed(rows) if r["result"] == "approved"), {})

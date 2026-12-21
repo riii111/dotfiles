@@ -56,11 +56,12 @@ python3 ~/.codex/skills/task-dispatch/references/dispatch-state.py ~/agent-desk/
 
 - `project_id` は確認5の結果、`display_name` は子Issueの題名か手動依頼の要約。
 - `umbrella` は設定の親Issue（`owner/repo#番号`）、なければ空文字。
-- 承認した積み先か引き継ぐPRがあれば、実装先で `gh pr view <番号> --json headRefName` を実行して `starting_branch` に渡す。
+- 承認した積み先か引き継ぐPRがあれば、実装先のhead branchを `starting_branch` に渡す。
+  `gh pr view <番号> --repo <owner>/<repo> --json headRefName` で取得する。
   引き継ぎは `handoff: true` も加える。
 
 手動依頼の参照先がなければ[決定メモ](launch.md#決めたことのメモ)に依頼内容を残す。
-台帳と同名の `requests/<file>.json` に[起動依頼](../../task-session-launch/references/request.md)を保存する。
+`prepare_launch` が台帳と同名の `requests/<file>.json` に[起動依頼](../../task-session-launch/references/request.md)を保存する。
 終了コード0かつ `result` が `prepared` のときだけ起動する。
 
 サンドボックス外での起動が拒否されたら、`launch_denied` の `facts.requested_at` に直前の `prepare_launch` の `now` を渡す。

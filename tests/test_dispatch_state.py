@@ -371,6 +371,42 @@ class DispatchState(unittest.TestCase):
             json.loads(result.stdout), {"result": "send", "last_kind": "research"}
         )
 
+    def test_external_worker_without_a_request_can_resume(self):
+        self.path = self.path.with_name("external.yaml")
+        self.save()
+        reason = {
+            "reason": "resume",
+            "ref": "handoff",
+            "turn": "finished",
+            "max_continues": 2,
+        }
+        result = self.invoke(
+            "prepare_continue",
+            {"autonomy_clear": True, "eligible": True, "reasons": [reason]},
+        )
+        self.assertEqual(
+            json.loads(result.stdout),
+            {"result": ["send"], "last_kind": "implementation"},
+        )
+
+    def test_reconciliation_failure_does_not_undo_delivered_kind(self):
+        self.item["attempts"] = [
+            {
+                "date": NOW,
+                "result": "continue_sent",
+                "note": "resume ref=a 種類=research",
+            },
+            {"date": NOW, "result": "failed", "note": "照合：PRを取得できない"},
+        ]
+        self.save()
+        result = self.invoke(
+            "preview_continue",
+            {"reason": "resume", "ref": "b", "turn": "finished", "max_continues": 2},
+        )
+        self.assertEqual(
+            json.loads(result.stdout), {"result": "send", "last_kind": "research"}
+        )
+
     def test_unrelated_request_cannot_authorize_a_kind_change(self):
         self.request.write_text(
             json.dumps({"taskId": "manual/other", "documentRefs": ["/tmp/note.md"]})
