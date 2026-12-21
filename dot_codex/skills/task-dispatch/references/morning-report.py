@@ -134,6 +134,7 @@ class App:
                     snap["error"],
                     observation.get("workerError"),
                     observation.get("prError"),
+                    observation.get("reviewError"),
                     (observation.get("pr") or {}).get("ciError"),
                 ]
                 item["error"] = "・".join(x for x in errors if x)
@@ -162,6 +163,16 @@ class App:
         try:
             items = self.report()["items"]
             merged = []
+            try:
+                reviews = observe.crew_states() if items else {}
+            except (
+                OSError,
+                subprocess.SubprocessError,
+                ValueError,
+                KeyError,
+                TypeError,
+            ):
+                reviews = None
 
             def one(item):
                 key = item["key"]
@@ -171,7 +182,7 @@ class App:
                     ).fetchone()
                 old = json.loads(prior["data"]) if prior else {}
                 try:
-                    value = observe.observe(self.desk, item, old)
+                    value = observe.observe(self.desk, item, old, reviews)
                     old_pr, new_pr = old.get("pr") or {}, value.get("pr") or {}
                     if (
                         old_pr.get("state")
@@ -203,6 +214,9 @@ class App:
         item = self.item(key)
         ident = request_id(data.get("id"))
         body, mode = text(data.get("body")), data.get("mode")
+        displayed = data.get("displayed")
+        if not isinstance(displayed, dict):
+            raise ValueError("表示中の担当と対象版を確認できません")
         if not body.strip() or mode not in ("質問", "修正依頼"):
             raise ValueError("相談内容を入力してください")
         with self.db() as db:
@@ -211,18 +225,36 @@ class App:
             ).fetchone()
             snap = db.execute("SELECT * FROM snapshots WHERE item=?", (key,)).fetchone()
         if existing:
+            original = {
+                "worker": existing["worker"],
+                "pr": existing["pr"],
+                "base": existing["base"],
+                "head": existing["head"],
+            }
             if (existing["item"], existing["body"], existing["mode"]) != (
                 key,
                 body,
                 mode,
-            ):
+            ) or displayed != original:
                 raise ValueError("依頼番号が重複しています")
-            return {"id": ident}
+            return {"id": ident, "reused": True}
         if not snap or snap["error"]:
             raise ValueError("更新して担当と対象版を確認してください")
         old = json.loads(snap["data"])
         if old.get("workerError") or old.get("prError"):
             raise ValueError("担当または対象版を取得できません")
+        old_worker = old.get("worker") or {}
+        old_pr = old.get("pr") or {}
+        expected = {
+            "worker": old_worker.get("thread"),
+            "pr": old_pr.get("url"),
+            "base": old_pr.get("base"),
+            "head": old_pr.get("head"),
+        }
+        if displayed != expected:
+            raise ValueError(
+                "表示後に担当または対象版が変わりました。更新して確認してください"
+            )
         entry, path = observe.ledger(self.desk, key)
         worker = observe.owner(self.desk, key, entry, path)
         previous_worker = old.get("worker") or {}
@@ -247,6 +279,13 @@ class App:
         baseline = delivery.position(worker["thread"])
         try:
             with self.db() as db:
+                db.execute("BEGIN IMMEDIATE")
+                duplicate = db.execute(
+                    "SELECT id FROM consultations WHERE item=? AND worker=? AND head IS ? AND base IS ? AND pr IS ? AND body=? AND mode=? AND state IN ('reserved','unknown','sent','unread','read') ORDER BY created LIMIT 1",
+                    (key, worker["thread"], head, base, pr_url or None, body, mode),
+                ).fetchone()
+                if duplicate:
+                    return {"id": duplicate["id"], "reused": True}
                 created = store.reserve(
                     db,
                     ident,
@@ -276,7 +315,7 @@ class App:
                 ),
                 daemon=True,
             ).start()
-        return {"id": ident}
+        return {"id": ident, "reused": not created}
 
     def _send(self, ident, item, worker, head, body, mode, pr, base):
         context = item["key"]
@@ -409,6 +448,17 @@ class App:
             if name == "exclude" and not isinstance(data.get("hideDone"), bool):
                 raise ValueError("完了項目の設定が不正")
             with self.db() as db:
+                if name == "team-selection":
+                    db.execute("BEGIN IMMEDIATE")
+                    row = db.execute(
+                        "SELECT value FROM settings WHERE key='excluded'"
+                    ).fetchone()
+                    excluded = json.loads(row["value"]) if row else []
+                    if any(
+                        item["key"] in values and item["group"] in excluded
+                        for item in report["items"]
+                    ):
+                        raise ValueError("除外中の項目は選択できません")
                 store.setting(
                     db,
                     "excluded" if name == "exclude" else "teamSelected",
@@ -427,8 +477,15 @@ class App:
                 raise ValueError("相談対象を選択してください")
             targets = []
             with self.db() as db:
+                db.execute("BEGIN IMMEDIATE")
+                row = db.execute(
+                    "SELECT value FROM settings WHERE key='excluded'"
+                ).fetchone()
+                excluded = json.loads(row["value"]) if row else []
                 for key in keys:
                     item = self.item(key)
+                    if item["group"] in excluded:
+                        raise ValueError("除外中の項目は相談できません")
                     row = db.execute(
                         "SELECT data FROM snapshots WHERE item=?", (key,)
                     ).fetchone()
@@ -436,16 +493,17 @@ class App:
                     targets.append(
                         {"key": key, "title": item["title"], "pr": value.get("pr")}
                     )
-                created = store.team_reserve(db, ident, self.thread, targets, body)
-                if created:
-                    db.execute(
-                        "DELETE FROM drafts WHERE item='__team__' AND body=?", (body,)
-                    )
+                ident, created = store.team_reserve(
+                    db, ident, self.thread, targets, body
+                )
+                db.execute(
+                    "DELETE FROM drafts WHERE item='__team__' AND body=?", (body,)
+                )
                 count = db.execute(
                     "SELECT count(*) FROM team_requests WHERE report_thread=? AND state='waiting'",
                     (self.thread,),
                 ).fetchone()[0]
-            return {"id": ident, "waiting": count}
+            return {"id": ident, "waiting": count, "reused": not created}
         raise ValueError("不明な操作")
 
 

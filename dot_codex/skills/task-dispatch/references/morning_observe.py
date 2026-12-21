@@ -103,22 +103,155 @@ def owner(desk, key, entry, path):
         or state.get("pending") is not None
         or state.get("pendingThreadId") is not None
     ):
-        return {"sendable": False, "reason": "担当の起動記録を照合できない"}
+        raise ValueError("担当の起動記録を照合できない")
     result = {"thread": worker, "sendable": not bool(state.get("autonomyGeneration"))}
     if not result["sendable"]:
         result["reason"] = "自律委任の担当は元のチャットで相談"
     value = morning_delivery.contents(
         morning_delivery.call(
-            "read_thread", {"threadId": worker, "includeTurns": False}
+            "read_thread",
+            {
+                "threadId": worker,
+                "turnLimit": 1,
+                "itemLimit": 100,
+                "includeOutputs": False,
+                "maxOutputCharsPerItem": 20000,
+            },
         )
     )
-    if not value or value.get("thread", {}).get("id") != worker:
-        result.update(sendable=False, reason="担当のチャットを確認できない")
-        return result
+    if (
+        not value
+        or not isinstance(value.get("thread"), dict)
+        or value["thread"].get("id") != worker
+    ):
+        raise ValueError("担当のチャットを確認できない")
     thread = value["thread"]
+    if not isinstance(thread, dict) or not isinstance(thread.get("status"), dict):
+        raise ValueError("担当の状態を確認できない")
     result["title"] = thread.get("title") or "担当"
     result["status"] = thread.get("status", {}).get("type", "unknown")
+    turns = value.get("turns")
+    if not isinstance(turns, list):
+        raise ValueError("担当のターンを確認できない")
+    if turns:
+        turn = turns[0]
+        if not isinstance(turn, dict):
+            raise ValueError("担当のターンを確認できない")
+        result["turn"] = turn.get("status", "unknown")
+        result["reportAt"] = turn.get("completedAt") or turn.get("startedAt")
+        message = latest_message(worker, turn)
+        if message:
+            result["report"] = message
     return result
+
+
+def latest_message(thread, turn):
+    wanted = "final_answer" if turn.get("status") == "completed" else "commentary"
+    ident = turn.get("id")
+    seen = set()
+    while True:
+        items = turn.get("items", [])
+        if not isinstance(items, list):
+            raise ValueError("担当の報告を確認できない")
+        messages = [
+            item.get("text")
+            for item in items
+            if isinstance(item, dict)
+            and item.get("type") == "agentMessage"
+            and item.get("phase") == wanted
+            and isinstance(item.get("text"), str)
+            and item["text"].strip()
+        ]
+        if messages:
+            return messages[-1]
+        cursor = turn.get("nextItemCursor")
+        if not cursor:
+            return None
+        if cursor in seen or not isinstance(ident, str):
+            raise ValueError("担当の報告を確認できない")
+        seen.add(cursor)
+        turn = morning_delivery.older_items(thread, ident, cursor)
+        if not turn:
+            raise ValueError("担当の報告を確認できない")
+
+
+def crew_states():
+    return command(["harnexus-crew", "state"])
+
+
+def review_evidence(states, key, worker, pr):
+    expected_task = key[3:] if key.startswith("gh:") else key.replace(":", "/")
+    matches = []
+    for path, record in states.items():
+        if (
+            not isinstance(path, str)
+            or Path(path).name != "state.json"
+            or Path(path).parent.parent.name != "review"
+            or not isinstance(record, dict)
+        ):
+            continue
+        candidate = record.get("candidate")
+        if not isinstance(candidate, dict):
+            continue
+        if (
+            candidate.get("taskId") != expected_task
+            or candidate.get("workerChatId") != worker
+            or candidate.get("head") != pr["head"]
+            or candidate.get("prUrl") not in (None, pr["url"])
+        ):
+            continue
+        reviewer = record.get("reviewer")
+        requested = record.get("requestedAt")
+        base = candidate.get("base")
+        if (
+            isinstance(reviewer, str)
+            and reviewer
+            and isinstance(requested, (int, float))
+            and isinstance(base, str)
+            and SHA.fullmatch(base)
+        ):
+            pending = str(Path(path).with_name("pending.json")) in states
+            matches.append((requested, reviewer, pending, base))
+    if not matches:
+        return {"stage": "レビュー未確認"}
+    matches.sort(reverse=True)
+    if len(matches) > 1 and matches[0][0] == matches[1][0]:
+        return {"stage": "レビュー担当を特定できません"}
+    requested, reviewer, pending, base = matches[0]
+    if pending:
+        return {"stage": "レビュー依頼の送達を確認中"}
+    value = morning_delivery.contents(
+        morning_delivery.call(
+            "read_thread",
+            {
+                "threadId": reviewer,
+                "turnLimit": 1,
+                "itemLimit": 1,
+                "includeOutputs": False,
+            },
+        )
+    )
+    if (
+        not value
+        or not isinstance(value.get("thread"), dict)
+        or value["thread"].get("id") != reviewer
+    ):
+        raise ValueError("レビュー担当を取得できません")
+    turns = value.get("turns")
+    if not isinstance(turns, list) or (turns and not isinstance(turns[0], dict)):
+        raise ValueError("レビューのターンを取得できません")
+    stage = "レビュー状態未確認"
+    if (
+        turns
+        and isinstance(turns[0].get("startedAt"), (int, float))
+        and turns[0]["startedAt"] * 1000 + 999 >= requested
+    ):
+        status = turns[0].get("status")
+        if status == "inProgress":
+            stage = "独立レビュー中 · 次はレビュー担当"
+        elif status == "completed":
+            stage = "レビュー回答あり · 受理未確認"
+    return {"stage": stage, "reviewer": reviewer, "base": base, "head": pr["head"]}
 
 
 def pr_snapshot_once(pr):
@@ -247,7 +380,7 @@ def pr_snapshot(pr):
                 }
 
 
-def observe(desk, item, previous=None):
+def observe(desk, item, previous=None, reviews=None):
     entry, path = ledger(desk, item["key"])
     pr = entry.get("pr") or ""
     previous = previous or {}
@@ -260,7 +393,7 @@ def observe(desk, item, previous=None):
     }
     try:
         result["worker"] = owner(desk, item["key"], entry, path)
-        result["workerChecked"] = now
+        result["workerChecked"] = dt.datetime.now(dt.timezone.utc).isoformat()
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
         result["worker"] = dict(previous.get("worker") or {})
         result["worker"].update(sendable=False, reason="担当を取得できません")
@@ -273,4 +406,24 @@ def observe(desk, item, previous=None):
             old = previous.get("pr")
             result["pr"] = old if old and old.get("url") == pr else None
             result["prError"] = "PRまたはCIを取得できません"
+    worker = result.get("worker") or {}
+    if result.get("workerError") or result.get("prError"):
+        result["review"] = previous.get("review")
+        result["reviewChecked"] = previous.get("reviewChecked")
+        if previous.get("review"):
+            result["reviewError"] = (
+                "担当または対象版が未確認のためレビュー工程を再確認できません"
+            )
+    elif worker.get("thread") and result.get("pr") and not result.get("prError"):
+        try:
+            if reviews is None:
+                raise ValueError("Crewのレビュー記録を取得できません")
+            result["review"] = review_evidence(
+                reviews, item["key"], worker["thread"], result["pr"]
+            )
+            result["reviewChecked"] = dt.datetime.now(dt.timezone.utc).isoformat()
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+            result["review"] = previous.get("review")
+            result["reviewChecked"] = previous.get("reviewChecked")
+            result["reviewError"] = "レビュー工程を取得できません"
     return result

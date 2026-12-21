@@ -478,7 +478,7 @@
     }
     .stage {
       font-size: 0.81rem;
-      white-space: nowrap;
+      white-space: normal;
       display: inline-flex;
       align-items: center;
       gap: 4px;
@@ -798,11 +798,15 @@
       graphGroups = new Set(),
       dirty = new Map(),
       timers = new Map(),
-      chains = new Map();
+      chains = new Map(),
+      savedDrafts = new Map();
     let lastStamp = "",
       theme = "",
       initialized = false,
-      lastState = "";
+      lastState = "",
+      saveVersion = 0,
+      loadVersion = 0,
+      appliedLoad = 0;
     function notify(error) {
       $("#failure").textContent = error?.message || String(error || "");
     }
@@ -838,7 +842,12 @@
         .then(() => post("draft", { item, ...wanted }));
       chains.set(item, next);
       await next;
-      if (dirty.get(item) === wanted) dirty.delete(item);
+      if (dirty.get(item) === wanted) {
+        dirty.delete(item);
+        state.drafts[item] = wanted;
+        savedDrafts.set(item, { value: wanted, version: ++saveVersion });
+        lastState = "";
+      }
     }
     const requests = (item) =>
       state.consultations.filter((r) => r.item === item.key);
@@ -861,7 +870,10 @@
           i.observation?.pr?.state !== "MERGED",
       );
     const done = (item) =>
-      item.observation?.pr?.state === "MERGED" &&
+      (item.observation?.pr?.state === "MERGED" ||
+        (!item.observation?.pr &&
+          item.observation?.status === "done" &&
+          !item.error)) &&
       !unread(item) &&
       !waiting(item) &&
       !active(item) &&
@@ -889,7 +901,14 @@
         if (p.ci) parts.push(p.ci);
       } else parts.push("PRなし");
       if (w.status === "active" || w.status === "inProgress")
-        parts.push("担当が対応中");
+        parts.push(obs.workerError ? "前回確認: 担当が対応中" : "担当が対応中");
+      else if (w.turn === "completed" && w.report)
+        parts.push(
+          (obs.workerError ? "前回確認: " : "") +
+            "担当の報告あり · 次の担当未確認",
+        );
+      if (obs.review?.stage)
+        parts.push((obs.reviewError ? "前回確認: " : "") + obs.review.stage);
       if (item.error) parts.push("取得できません");
       return parts.join(" · ");
     }
@@ -971,9 +990,23 @@
         );
         if (r.head) {
           box.append(node("small", "依頼時の対象版 " + r.head.slice(0, 12)));
-          if (r.pr && r.base && /^[0-9a-f]{40}$/.test(r.base) && /^[0-9a-f]{40}$/.test(r.head))
-            box.append(link(r.pr.split("/pull/")[0] + "/compare/" + r.base + "..." + r.head, "依頼時の差分を見る ↗"));
-          if (item.observation?.pr && (item.observation.pr.head !== r.head || item.observation.pr.base !== r.base))
+          if (
+            r.pr &&
+            r.base &&
+            /^[0-9a-f]{40}$/.test(r.base) &&
+            /^[0-9a-f]{40}$/.test(r.head)
+          )
+            box.append(
+              link(
+                r.pr.split("/pull/")[0] + "/compare/" + r.base + "..." + r.head,
+                "依頼時の差分を見る ↗",
+              ),
+            );
+          if (
+            item.observation?.pr &&
+            (item.observation.pr.head !== r.head ||
+              item.observation.pr.base !== r.base)
+          )
             box.append(node("small", "現在の対象版とは異なります", "warn"));
         }
         const names = {
@@ -1001,6 +1034,13 @@
     }
     function editor(item, container) {
       const worker = item.observation?.worker || {},
+        currentPR = item.observation?.pr || {},
+        displayed = {
+          worker: worker.thread || null,
+          pr: currentPR.url || null,
+          base: currentPR.base || null,
+          head: currentPR.head || null,
+        },
         thread = node("section", undefined, "thread"),
         bar = node("div", undefined, "bar");
       bar.append(
@@ -1032,12 +1072,14 @@
       textarea.value = d.body;
       textarea.placeholder = "相談内容を書く";
       let mode = d.mode;
+      let pendingSubmission = null;
       for (const name of ["質問", "修正依頼"])
         choices.append(
           button(
             name,
             () => {
               mode = name;
+              pendingSubmission = null;
               saveDraft(item.key, textarea.value, mode);
               for (const b of choices.children)
                 b.className = b.textContent === mode ? "secondary" : "muted";
@@ -1051,16 +1093,31 @@
       const send = button(
         "送る",
         async () => {
-          try {
-            await flushDraft(item.key);
-            await post("send", {
+          if (send.disabled) return;
+          send.disabled = true;
+          textarea.disabled = true;
+          if (!pendingSubmission)
+            pendingSubmission = {
               item: item.key,
               id: crypto.randomUUID(),
               body: textarea.value,
               mode,
-            });
+              displayed,
+            };
+          try {
+            await flushDraft(item.key);
+            const result = await post("send", pendingSubmission);
+            if (result.reused)
+              dialog(
+                "相談は保存済み",
+                "同じ対象版・内容の相談が既にあります。回答や送達状況を確認してください。",
+              );
             await load();
-          } catch {}
+          } catch {
+          } finally {
+            textarea.disabled = false;
+            send.disabled = !worker.sendable || busy || !textarea.value.trim();
+          }
         },
         "primary",
       );
@@ -1071,6 +1128,7 @@
       );
       send.disabled = !worker.sendable || busy || !d.body.trim();
       textarea.oninput = () => {
+        pendingSubmission = null;
         saveDraft(item.key, textarea.value, mode);
         saved.textContent = "下書きを保存中";
         send.disabled = !worker.sendable || busy || !textarea.value.trim();
@@ -1116,6 +1174,7 @@
       title.setAttribute("aria-expanded", String(expanded.has(item.key)));
       row.append(title, node("span", status(item), "stage"));
       article.append(row);
+      article.append(node("p", item.summary, "hint"));
       if (reportQuestion(item))
         article.append(node("p", item.question, "hint wait"));
       for (const r of requests(item).filter(
@@ -1124,7 +1183,6 @@
         article.append(node("p", r.decision, "hint wait"));
       if (expanded.has(item.key)) {
         const body = node("div", undefined, "body");
-        body.append(node("p", item.summary, "desc"));
         if (item.observation?.next)
           body.append(node("p", "次の対応：" + item.observation.next, "desc"));
         if (item.detail) body.append(node("p", item.detail, "desc"));
@@ -1157,6 +1215,22 @@
                 new Date(item.observation.workerChecked).toLocaleString(),
             ),
           );
+        if (item.observation?.reviewChecked)
+          body.append(
+            node(
+              "small",
+              "レビュー確認 " +
+                new Date(item.observation.reviewChecked).toLocaleString(),
+            ),
+          );
+        if (item.observation?.worker?.report) {
+          const report = node("details", undefined, "thread");
+          report.append(
+            node("summary", "担当の最新報告（取得分）"),
+            node("p", item.observation.worker.report, "msg"),
+          );
+          body.append(report);
+        }
         if (reportQuestion(item))
           body.append(
             button("確認を終える", async () => {
@@ -1301,7 +1375,15 @@
     }
     function team() {
       const d = showDialog("統括役に相談"),
-        selected = new Set(state.teamSelected || []);
+        visibleKeys = new Set(
+          state.items
+            .filter((i) => !state.excluded.includes(i.group))
+            .map((i) => i.key),
+        ),
+        selected = new Set(
+          (state.teamSelected || []).filter((key) => visibleKeys.has(key)),
+        );
+      let pendingSubmission = null;
       d.append(node("p", "一緒に確認したい対象を選んでください。", "muted"));
       const list = node("div", undefined, "team-list");
       for (const item of state.items.filter(
@@ -1313,6 +1395,7 @@
         box.checked = selected.has(item.key);
         box.onchange = () => {
           box.checked ? selected.add(item.key) : selected.delete(item.key);
+          pendingSubmission = null;
           post("team-selection", { items: [...selected] }).catch(() => {});
         };
         label.append(box, document.createTextNode(item.title));
@@ -1322,34 +1405,51 @@
       const input = node("textarea");
       input.placeholder = "統括役への相談";
       input.value = draft("__team__").body;
-      input.oninput = () => saveDraft("__team__", input.value, "質問");
+      input.oninput = () => {
+        pendingSubmission = null;
+        saveDraft("__team__", input.value, "質問");
+      };
       d.append(input);
-      d.append(
-        button(
-          "相談を保存",
-          async () => {
-            try {
-              await flushDraft("__team__");
-              const r = await post("team", {
-                id: crypto.randomUUID(),
-                items: [...selected],
-                body: input.value,
-              });
-              d.close();
-              dialog(
-                "相談を保存しました",
-                r.waiting === 1
+      const submit = button(
+        "相談を保存",
+        async () => {
+          if (submit.disabled) return;
+          submit.disabled = true;
+          input.disabled = true;
+          for (const box of list.querySelectorAll("input")) box.disabled = true;
+          if (!pendingSubmission)
+            pendingSubmission = {
+              id: crypto.randomUUID(),
+              items: [...selected],
+              body: input.value,
+            };
+          try {
+            await flushDraft("__team__");
+            const r = await post("team", pendingSubmission);
+            d.close();
+            dialog(
+              "相談を保存しました",
+              (r.reused
+                ? "同じ相談は保存済みです。対象版は最初に保存した時点のものです。\n"
+                : "") +
+                (r.waiting === 1
                   ? "朝報のチャットで「相談した」と伝えてください。"
                   : "朝報のチャットで「相談した " +
-                      r.id +
-                      "」と伝えてください。",
-              );
-              await load();
-            } catch {}
-          },
-          "primary",
-        ),
+                    r.id +
+                    "」と伝えてください。"),
+            );
+            await load();
+          } catch {
+          } finally {
+            submit.disabled = false;
+            input.disabled = false;
+            for (const box of list.querySelectorAll("input"))
+              box.disabled = false;
+          }
+        },
+        "primary",
       );
+      d.append(submit);
       for (const row of state.team) {
         d.append(
           node(
@@ -1365,6 +1465,17 @@
               }[row.state] || row.state),
           ),
         );
+        try {
+          d.append(
+            node(
+              "small",
+              "対象: " +
+                JSON.parse(row.targets)
+                  .map((item) => item.title)
+                  .join("、"),
+            ),
+          );
+        } catch {}
         d.append(node("p", row.body, "msg"));
         if (row.answer) d.append(node("p", row.answer, "msg"));
         if (row.state === "unread")
@@ -1386,9 +1497,17 @@
       }
     }
     async function load() {
+      const sequence = ++loadVersion,
+        startedAt = saveVersion;
       try {
-        const next = await api("state"),
-          serialized = JSON.stringify(next);
+        const next = await api("state");
+        if (sequence < appliedLoad) return;
+        appliedLoad = sequence;
+        for (const [item, saved] of savedDrafts) {
+          if (saved.version > startedAt) next.drafts[item] = saved.value;
+          else savedDrafts.delete(item);
+        }
+        const serialized = JSON.stringify(next);
         if (serialized === lastState) return;
         lastState = serialized;
         state = next;

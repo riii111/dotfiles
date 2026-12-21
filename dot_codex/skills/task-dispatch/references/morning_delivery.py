@@ -42,6 +42,14 @@ def contents(data):
     return None
 
 
+def thread_matches(value, worker):
+    return bool(
+        value
+        and isinstance(value.get("thread"), dict)
+        and value["thread"].get("id") == worker
+    )
+
+
 def send(worker, prompt):
     response = call("send_to_ordinary_thread", {"threadId": worker, "prompt": prompt})
     outcome = response.get("outcome")
@@ -97,17 +105,44 @@ def position(worker):
             },
         )
     )
-    if not value or value.get("thread", {}).get("id") != worker:
+    if not thread_matches(value, worker):
         raise ValueError("担当の送信前の位置を確認できません")
     turns = value.get("turns")
     if not isinstance(turns, list):
         raise ValueError("担当の送信前の位置を確認できません")
     if not turns:
         return "__empty__"
+    if not isinstance(turns[0], dict):
+        raise ValueError("担当の送信前の位置を確認できません")
     turn = turns[0].get("id")
     if not isinstance(turn, str) or not turn:
         raise ValueError("担当の送信前の位置を確認できません")
     return turn
+
+
+def older_items(worker, turn_id, cursor):
+    value = contents(
+        call(
+            "read_thread",
+            {
+                "threadId": worker,
+                "itemCursor": cursor,
+                "itemLimit": 100,
+                "includeOutputs": False,
+                "maxOutputCharsPerItem": 20000,
+            },
+        )
+    )
+    if (
+        not value
+        or value.get("threadId") != worker
+        or value.get("turnId") != turn_id
+        or not isinstance(value.get("items"), list)
+        or any(not isinstance(item, dict) for item in value["items"])
+        or value.get("nextItemCursor") == cursor
+    ):
+        return None
+    return value
 
 
 def find_delivery(worker, baseline, expected):
@@ -128,12 +163,14 @@ def find_delivery(worker, baseline, expected):
         if cursor:
             args["cursor"] = cursor
         value = contents(call("read_thread", args))
-        if not value or value.get("thread", {}).get("id") != worker:
+        if not thread_matches(value, worker):
             return None
         turns = value.get("turns")
         if not isinstance(turns, list):
             return None
         for turn in turns:
+            if not isinstance(turn, dict):
+                return None
             ident = turn.get("id")
             if ident == baseline:
                 found_boundary = True
@@ -142,7 +179,12 @@ def find_delivery(worker, baseline, expected):
                 return None
             item_seen = set()
             while True:
-                for item in turn.get("items", []):
+                items = turn.get("items", [])
+                if not isinstance(items, list) or any(
+                    not isinstance(item, dict) for item in items
+                ):
+                    return None
+                for item in items:
                     if item.get("type") != "userMessage":
                         continue
                     content = item.get("content", [])
@@ -160,27 +202,15 @@ def find_delivery(worker, baseline, expected):
                 if item_cursor in item_seen:
                     return None
                 item_seen.add(item_cursor)
-                older = contents(
-                    call(
-                        "read_thread",
-                        {
-                            "threadId": worker,
-                            "itemCursor": item_cursor,
-                            "itemLimit": 100,
-                            "includeOutputs": False,
-                            "maxOutputCharsPerItem": 20000,
-                        },
-                    )
-                )
-                if not older or older.get("thread", {}).get("id") != worker:
+                older = older_items(worker, ident, item_cursor)
+                if not older:
                     return None
-                old_turns = older.get("turns", [])
-                if len(old_turns) != 1 or old_turns[0].get("id") != ident:
-                    return None
-                turn = old_turns[0]
+                turn = older
         if found_boundary and baseline != "__empty__":
             break
-        page = value.get("page", {})
+        page = value.get("page") or {}
+        if not isinstance(page, dict):
+            return None
         cursor = page.get("nextCursor") if page.get("hasMore") else None
         if not cursor:
             break
@@ -190,7 +220,7 @@ def find_delivery(worker, baseline, expected):
     return matches[0] if found_boundary and len(matches) == 1 else None
 
 
-def observe_turn(worker, turn_id, expected=None):
+def observe_turn(worker, turn_id, expected):
     cursor = None
     seen = set()
     while True:
@@ -204,9 +234,14 @@ def observe_turn(worker, turn_id, expected=None):
         if cursor:
             args["cursor"] = cursor
         value = contents(call("read_thread", args))
-        if not value or value.get("thread", {}).get("id") != worker:
+        if not thread_matches(value, worker):
             return "unavailable", None
-        for turn in value.get("turns", []):
+        turns = value.get("turns")
+        if not isinstance(turns, list):
+            return "unavailable", None
+        for turn in turns:
+            if not isinstance(turn, dict):
+                return "unavailable", None
             if turn.get("id") != turn_id:
                 continue
             if turn.get("status") in ("failed", "interrupted", "cancelled"):
@@ -218,17 +253,22 @@ def observe_turn(worker, turn_id, expected=None):
                 return "pending", None
             item_seen = set()
             answer_text = None
-            received = expected is None
+            received = False
             while True:
+                items = turn.get("items", [])
+                if not isinstance(items, list) or any(
+                    not isinstance(item, dict) for item in items
+                ):
+                    return "unavailable", None
                 answers = [
                     item.get("text")
-                    for item in turn.get("items", [])
+                    for item in items
                     if item.get("type") == "agentMessage"
                     and item.get("phase") == "final_answer"
                 ]
                 if answer_text is None and answers and isinstance(answers[-1], str):
                     answer_text = answers[-1]
-                for item in turn.get("items", []):
+                for item in items:
                     content = (
                         item.get("content", [])
                         if item.get("type") == "userMessage"
@@ -238,7 +278,6 @@ def observe_turn(worker, turn_id, expected=None):
                         isinstance(part, dict)
                         and part.get("type") == "text"
                         and isinstance(part.get("text"), str)
-                        and expected is not None
                         and expected in part["text"]
                         for part in content
                     ):
@@ -259,29 +298,13 @@ def observe_turn(worker, turn_id, expected=None):
                 if item_cursor in item_seen:
                     return "unavailable", None
                 item_seen.add(item_cursor)
-                older = contents(
-                    call(
-                        "read_thread",
-                        {
-                            "threadId": worker,
-                            "itemCursor": item_cursor,
-                            "itemLimit": 100,
-                            "includeOutputs": False,
-                            "maxOutputCharsPerItem": 20000,
-                        },
-                    )
-                )
-                if not older or older.get("thread", {}).get("id") != worker:
+                older = older_items(worker, turn_id, item_cursor)
+                if not older:
                     return "unavailable", None
-                turns = older.get("turns", [])
-                if (
-                    len(turns) != 1
-                    or turns[0].get("id") != turn_id
-                    or turns[0].get("nextItemCursor") == item_cursor
-                ):
-                    return "unavailable", None
-                turn = turns[0]
-        page = value.get("page", {})
+                turn = older
+        page = value.get("page") or {}
+        if not isinstance(page, dict):
+            return "unavailable", None
         next_cursor = page.get("nextCursor") if page.get("hasMore") else None
         if not next_cursor:
             return "unavailable", None
@@ -289,8 +312,3 @@ def observe_turn(worker, turn_id, expected=None):
             return "unavailable", None
         seen.add(next_cursor)
         cursor = next_cursor
-
-
-def final_answer(worker, turn_id):
-    status, text = observe_turn(worker, turn_id)
-    return text if status == "answered" else None

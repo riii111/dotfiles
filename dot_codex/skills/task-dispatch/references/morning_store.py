@@ -32,8 +32,11 @@ def connect(path):
         CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS team_requests (
             id TEXT PRIMARY KEY, report_thread TEXT NOT NULL, targets TEXT NOT NULL,
-            body TEXT NOT NULL, state TEXT NOT NULL, answer TEXT, created REAL NOT NULL
+            body TEXT NOT NULL, state TEXT NOT NULL, answer TEXT, created REAL NOT NULL,
+            target_keys TEXT NOT NULL
         );
+        CREATE UNIQUE INDEX IF NOT EXISTS one_identical_team_request
+            ON team_requests(report_thread, body, target_keys) WHERE state='waiting';
     """)
     return db
 
@@ -193,23 +196,30 @@ def team_reserve(db, request_id, report_thread, targets, body):
     if not request_id or not report_thread or not targets or not body.strip():
         raise ValueError("missing team consultation")
     encoded = json.dumps(targets, ensure_ascii=False, sort_keys=True)
+    keys = json.dumps(sorted(target["key"] for target in targets), ensure_ascii=False)
     with db:
         old = db.execute(
             "SELECT * FROM team_requests WHERE id=?", (request_id,)
         ).fetchone()
         if old:
-            if (old["report_thread"], old["targets"], old["body"]) != (
+            if (old["report_thread"], old["target_keys"], old["body"]) != (
                 report_thread,
-                encoded,
+                keys,
                 body,
             ):
                 raise ValueError("request ID already used")
-            return False
+            return old["id"], False
+        existing = db.execute(
+            "SELECT id FROM team_requests WHERE report_thread=? AND body=? AND target_keys=? AND state='waiting'",
+            (report_thread, body, keys),
+        ).fetchone()
+        if existing:
+            return existing["id"], False
         db.execute(
-            "INSERT INTO team_requests VALUES (?, ?, ?, ?, 'waiting', NULL, ?)",
-            (request_id, report_thread, encoded, body, time.time()),
+            "INSERT INTO team_requests VALUES (?, ?, ?, ?, 'waiting', NULL, ?, ?)",
+            (request_id, report_thread, encoded, body, time.time(), keys),
         )
-    return True
+    return request_id, True
 
 
 def team_reply(db, request_id, report_thread, answer_text):

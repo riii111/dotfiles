@@ -2,6 +2,7 @@ import http.client
 import importlib
 import importlib.util
 import json
+import concurrent.futures
 import os
 import signal
 import socket
@@ -30,6 +31,7 @@ HEAD = "a" * 40
 BASE = "c" * 40
 PR = "https://github.com/example/repo/pull/5"
 KEY = "gh:example/repo#1"
+DISPLAY = {"worker": "worker", "pr": PR, "head": HEAD, "base": BASE}
 
 
 class MorningReportTest(unittest.TestCase):
@@ -89,6 +91,7 @@ class MorningReportTest(unittest.TestCase):
                         "id": str(uuid.uuid4()),
                         "body": "question",
                         "mode": "質問",
+                        "displayed": DISPLAY,
                     }
                 )
         self.assertFalse(calls)
@@ -100,6 +103,7 @@ class MorningReportTest(unittest.TestCase):
             "body": "question",
             "mode": "質問",
             "worker": "attacker",
+            "displayed": DISPLAY,
         }
         with (
             patch.object(
@@ -122,6 +126,12 @@ class MorningReportTest(unittest.TestCase):
             while not poll.called and time.monotonic() < deadline:
                 time.sleep(0.01)
             self.assertTrue(poll.called)
+            with self.app.db() as db:
+                db.execute(
+                    "UPDATE consultations SET state='unread' WHERE id=?", (ident,)
+                )
+            repeated = self.app.send({**data, "id": str(uuid.uuid4())})
+            self.assertEqual(repeated, {"id": ident, "reused": True})
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0][0], "worker")
         self.assertIn(ident, calls[0][1])
@@ -129,7 +139,28 @@ class MorningReportTest(unittest.TestCase):
             row = db.execute(
                 "SELECT * FROM consultations WHERE id=?", (ident,)
             ).fetchone()
-        self.assertIn(row["state"], ("reserved", "unknown"))
+        self.assertEqual(row["state"], "unread")
+
+    def test_send_rejects_older_display_even_if_refresh_succeeded(self):
+        changed = {
+            "worker": {"thread": "new-worker", "sendable": True},
+            "pr": {"url": PR, "head": "b" * 40, "base": BASE},
+            "checked": "now",
+        }
+        with self.app.db() as db:
+            store.snapshot(db, KEY, changed, "now")
+        with patch.object(observe, "ledger") as ledger:
+            with self.assertRaisesRegex(ValueError, "表示後に"):
+                self.app.send(
+                    {
+                        "item": KEY,
+                        "id": str(uuid.uuid4()),
+                        "body": "question",
+                        "mode": "質問",
+                        "displayed": DISPLAY,
+                    }
+                )
+            ledger.assert_not_called()
 
     def test_team_selection_is_fixed_and_unique_pending_can_be_read(self):
         ident = str(uuid.uuid4())
@@ -148,6 +179,34 @@ class MorningReportTest(unittest.TestCase):
             self.app.action(
                 "team",
                 {"id": str(uuid.uuid4()), "items": ["manual:other"], "body": "x"},
+            )
+
+    def test_team_exclusion_and_retried_submission(self):
+        other = "gh:example/repo#2"
+        manifest = json.loads(self.path.read_text())
+        manifest["items"].append(
+            {"key": other, "group": "other", "title": "other", "summary": "summary"}
+        )
+        self.path.write_text(json.dumps(manifest))
+        self.app.action("exclude", {"groups": ["project"], "hideDone": False})
+        with self.assertRaisesRegex(ValueError, "除外中"):
+            self.app.action("team-selection", {"items": [KEY, other]})
+        with self.assertRaisesRegex(ValueError, "除外中"):
+            self.app.action(
+                "team", {"id": str(uuid.uuid4()), "items": [KEY, other], "body": "same"}
+            )
+
+        def save(_):
+            return self.app.action(
+                "team", {"id": str(uuid.uuid4()), "items": [other], "body": "same"}
+            )
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(save, range(2)))
+        self.assertEqual(results[0]["id"], results[1]["id"])
+        with self.app.db() as db:
+            self.assertEqual(
+                db.execute("SELECT count(*) FROM team_requests").fetchone()[0], 1
             )
 
     def test_two_workers_answer_out_of_order_and_survive_reopen(self):
@@ -201,10 +260,22 @@ class MorningReportTest(unittest.TestCase):
             patch.object(report.delivery, "observe_turn", side_effect=read_turn),
         ):
             self.app.send(
-                {"item": KEY, "id": ids[0], "body": "question A", "mode": "質問"}
+                {
+                    "item": KEY,
+                    "id": ids[0],
+                    "body": "question A",
+                    "mode": "質問",
+                    "displayed": DISPLAY,
+                }
             )
             self.app.send(
-                {"item": other, "id": ids[1], "body": "question B", "mode": "質問"}
+                {
+                    "item": other,
+                    "id": ids[1],
+                    "body": "question B",
+                    "mode": "質問",
+                    "displayed": {**DISPLAY, "worker": "worker-b"},
+                }
             )
             deadline = time.monotonic() + 3
             while time.monotonic() < deadline:
@@ -383,6 +454,121 @@ class MorningObservationTest(unittest.TestCase):
         ):
             result = observe.pr_snapshot(PR)
         self.assertEqual(result["head"], "b" * 40)
+
+    def test_latest_worker_report_and_failed_read_preserve_previous_time(self):
+        with tempfile.TemporaryDirectory() as directory:
+            desk = Path(directory)
+            (desk / "requests").mkdir()
+            (desk / "requests/item.json").write_text(
+                json.dumps(
+                    {
+                        "taskId": "example/repo#1",
+                        "documentRefs": ["https://github.com/example/repo/issues/1"],
+                    }
+                )
+            )
+            entry = {"worker_thread": "worker", "pr": PR, "status": "running"}
+            path = desk / "items/item.yaml"
+            launch = {
+                "kind": "launch",
+                "taskId": "example/repo#1",
+                "workerThreadId": "worker",
+            }
+            thread = {
+                "thread": {"id": "worker", "status": {"type": "idle"}, "title": "担当"},
+                "turns": [
+                    {
+                        "id": "turn",
+                        "status": "completed",
+                        "startedAt": 100,
+                        "items": [
+                            {
+                                "type": "agentMessage",
+                                "phase": "final_answer",
+                                "text": "修正済み、push前に確認待ち",
+                            }
+                        ],
+                    }
+                ],
+            }
+            wrapped = {
+                "outcome": "done",
+                "result": {"content": [{"type": "text", "text": json.dumps(thread)}]},
+            }
+            pr = {"url": PR, "head": HEAD, "base": BASE}
+            with (
+                patch.object(observe, "ledger", return_value=(entry, path)),
+                patch.object(observe, "command", return_value=launch),
+                patch.object(observe, "pr_snapshot", return_value=pr),
+                patch.object(observe.morning_delivery, "call", return_value=wrapped),
+            ):
+                first = observe.observe(desk, {"key": KEY}, reviews={})
+            self.assertIn("push前", first["worker"]["report"])
+            self.assertEqual(first["review"]["stage"], "レビュー未確認")
+            with (
+                patch.object(observe, "ledger", return_value=(entry, path)),
+                patch.object(observe, "command", return_value=launch),
+                patch.object(observe, "pr_snapshot", return_value=pr),
+                patch.object(
+                    observe.morning_delivery,
+                    "call",
+                    return_value={"outcome": "not_sent"},
+                ),
+            ):
+                second = observe.observe(desk, {"key": KEY}, previous=first, reviews={})
+            self.assertEqual(second["workerChecked"], first["workerChecked"])
+            self.assertFalse(second["worker"]["sendable"])
+            self.assertEqual(second["workerError"], "担当を取得できません")
+            self.assertIn("push前", second["worker"]["report"])
+
+    def test_review_stage_requires_matching_worker_pr_and_head(self):
+        candidate = {
+            "taskId": "example/repo#1",
+            "workerChatId": "worker",
+            "head": HEAD,
+            "base": BASE,
+            "prUrl": PR,
+        }
+        records = {
+            "/review/one/state.json": {
+                "candidate": candidate,
+                "reviewer": "reviewer",
+                "requestedAt": 100000,
+            }
+        }
+        info = {
+            "outcome": "done",
+            "result": {
+                "content": [
+                    {
+                        "type": "text",
+                        "text": json.dumps(
+                            {
+                                "thread": {"id": "reviewer"},
+                                "turns": [{"startedAt": 100, "status": "inProgress"}],
+                            }
+                        ),
+                    }
+                ]
+            },
+        }
+        with patch.object(observe.morning_delivery, "call", return_value=info):
+            result = observe.review_evidence(
+                records, KEY, "worker", {"url": PR, "head": HEAD}
+            )
+            self.assertEqual(result["stage"], "独立レビュー中 · 次はレビュー担当")
+            self.assertEqual(
+                observe.review_evidence(
+                    records, KEY, "other", {"url": PR, "head": HEAD}
+                )["stage"],
+                "レビュー未確認",
+            )
+            self.assertEqual(
+                observe.review_evidence(
+                    records, KEY, "worker", {"url": PR, "head": "b" * 40}
+                )["stage"],
+                "レビュー未確認",
+            )
 
 
 if __name__ == "__main__":

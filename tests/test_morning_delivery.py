@@ -39,6 +39,7 @@ class MorningDeliveryTest(unittest.TestCase):
             self.assertEqual(delivery.send("worker", "question"), ("sent", "t"))
 
     def test_only_completed_matching_turn_is_an_answer(self):
+        expected = "request"
         turns = [
             {
                 "id": "other",
@@ -51,7 +52,11 @@ class MorningDeliveryTest(unittest.TestCase):
                 "id": "t",
                 "status": "completed",
                 "items": [
-                    {"type": "agentMessage", "phase": "final_answer", "text": "answer"}
+                    {
+                        "type": "userMessage",
+                        "content": [{"type": "text", "text": expected}],
+                    },
+                    {"type": "agentMessage", "phase": "final_answer", "text": "answer"},
                 ],
             },
         ]
@@ -60,15 +65,22 @@ class MorningDeliveryTest(unittest.TestCase):
             "call",
             return_value=response({"thread": {"id": "worker"}, "turns": turns}),
         ):
-            self.assertEqual(delivery.final_answer("worker", "t"), "answer")
-            self.assertIsNone(delivery.final_answer("worker", "missing"))
+            self.assertEqual(
+                delivery.observe_turn("worker", "t", expected), ("answered", "answer")
+            )
+            self.assertEqual(
+                delivery.observe_turn("worker", "missing", expected),
+                ("unavailable", None),
+            )
         turns[1]["status"] = "inProgress"
         with patch.object(
             delivery,
             "call",
             return_value=response({"thread": {"id": "worker"}, "turns": turns}),
         ):
-            self.assertIsNone(delivery.final_answer("worker", "t"))
+            self.assertEqual(
+                delivery.observe_turn("worker", "t", expected), ("pending", None)
+            )
 
     def test_unknown_delivery_is_reconciled_only_after_saved_position(self):
         expected = delivery.prompt("request", "gh:a/b#1", None, "question", "質問")
@@ -125,6 +137,76 @@ class MorningDeliveryTest(unittest.TestCase):
             self.assertEqual(
                 delivery.observe_turn("worker", "t", expected), ("answered", "answer")
             )
+
+    def test_item_cursor_uses_real_page_shape_and_checks_both_ids(self):
+        expected = "request text"
+        first = response(
+            {
+                "thread": {"id": "worker"},
+                "turns": [
+                    {
+                        "id": "t",
+                        "status": "completed",
+                        "items": [
+                            {
+                                "type": "agentMessage",
+                                "phase": "final_answer",
+                                "text": "answer",
+                            }
+                        ],
+                        "nextItemCursor": "older",
+                    }
+                ],
+            }
+        )
+        older = response(
+            {
+                "threadId": "worker",
+                "turnId": "t",
+                "items": [
+                    {
+                        "type": "userMessage",
+                        "content": [{"type": "text", "text": expected}],
+                    }
+                ],
+                "nextItemCursor": None,
+            }
+        )
+        with patch.object(delivery, "call", side_effect=[first, older]):
+            self.assertEqual(
+                delivery.observe_turn("worker", "t", expected), ("answered", "answer")
+            )
+        wrong = response(
+            {"threadId": "wrong", "turnId": "t", "items": [], "nextItemCursor": None}
+        )
+        with patch.object(delivery, "call", side_effect=[first, wrong]):
+            self.assertEqual(
+                delivery.observe_turn("worker", "t", expected), ("unavailable", None)
+            )
+        first_turn = response(
+            {
+                "thread": {"id": "worker"},
+                "turns": [
+                    {"id": "t", "items": [], "nextItemCursor": "older"},
+                    {"id": "previous", "items": []},
+                ],
+                "page": {"hasMore": False},
+            }
+        )
+        with patch.object(delivery, "call", side_effect=[first_turn, older]):
+            self.assertEqual(
+                delivery.find_delivery("worker", "previous", expected), "t"
+            )
+        wrong_turn = response(
+            {
+                "threadId": "worker",
+                "turnId": "other",
+                "items": [],
+                "nextItemCursor": None,
+            }
+        )
+        with patch.object(delivery, "call", side_effect=[first_turn, wrong_turn]):
+            self.assertIsNone(delivery.find_delivery("worker", "previous", expected))
 
 
 if __name__ == "__main__":

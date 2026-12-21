@@ -1,0 +1,223 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+
+class Element {
+  constructor(tag) {
+    this.tagName = tag.toUpperCase();
+    this.children = [];
+    this.dataset = {};
+    this.value = "";
+    this.textContent = "";
+    this.open = false;
+    this.disabled = false;
+  }
+  append(...items) {
+    this.children.push(...items);
+  }
+  replaceChildren(...items) {
+    this.children = items;
+  }
+  get childNodes() {
+    return this.children;
+  }
+  setAttribute() {}
+  querySelectorAll() {
+    return [];
+  }
+  showModal() {
+    this.open = true;
+  }
+  close() {
+    this.open = false;
+  }
+}
+
+const elements = new Map();
+const document = {
+  activeElement: null,
+  documentElement: { style: {} },
+  querySelector(selector) {
+    if (!elements.has(selector)) elements.set(selector, new Element("div"));
+    return elements.get(selector);
+  },
+  createElement: (tag) => new Element(tag),
+  createTextNode: (text) => ({ textContent: text }),
+  createDocumentFragment: () => new Element("fragment"),
+};
+const response = (value) => ({
+  ok: true,
+  json: async () => structuredClone(value),
+});
+const emptyState = () => ({
+  items: [],
+  drafts: {},
+  consultations: [],
+  team: [],
+  excluded: [],
+  teamSelected: [],
+  dismissedQuestions: {},
+  refreshing: false,
+});
+let fetchImpl = async (path) => response(path === "state" ? emptyState() : {});
+const context = vm.createContext({
+  document,
+  fetch: (...args) => fetchImpl(...args),
+  navigator: {},
+  crypto: {
+    randomUUID: (() => {
+      let id = 0;
+      return () => "id-" + ++id;
+    })(),
+  },
+  setTimeout: () => 1,
+  clearTimeout: () => {},
+  setInterval: () => {},
+  matchMedia: () => ({ matches: false }),
+  console,
+  Date,
+  JSON,
+  Map,
+  Set,
+});
+const html = fs.readFileSync(process.argv[2], "utf8");
+let script = html.split("<script>")[1].split("</script>")[0];
+script = script.replace("    load();\n    setInterval(load, 2000);", "");
+vm.runInContext(
+  script +
+    "\nglobalThis.probe = { setState: (value) => { state = value; lastState = ''; }, getState: () => state, saveDraft, flushDraft, draft, load, done, team };",
+  context,
+);
+const probe = context.probe;
+
+function find(root, predicate) {
+  if (predicate(root)) return root;
+  for (const child of root.children || []) {
+    const match = find(child, predicate);
+    if (match) return match;
+  }
+}
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+async function testDraftSurvivesOldFetch() {
+  probe.setState(emptyState());
+  let resolveOld;
+  fetchImpl = (path) =>
+    path === "state"
+      ? new Promise((resolve) => {
+          resolveOld = resolve;
+        })
+      : Promise.resolve(response({}));
+  const pending = probe.load();
+  probe.saveDraft("a", "saved text", "質問");
+  await probe.flushDraft("a");
+  assert.equal(probe.draft("a").body, "saved text");
+  resolveOld(response(emptyState()));
+  await pending;
+  assert.equal(probe.draft("a").body, "saved text");
+  probe.saveDraft("a", probe.draft("a").body + " plus", "質問");
+  assert.equal(probe.draft("a").body, "saved text plus");
+}
+
+async function testTeamSelectionAndRetry() {
+  const state = emptyState();
+  state.items = [
+    { key: "a", group: "excluded", title: "A", summary: "A" },
+    { key: "b", group: "visible", title: "B", summary: "B" },
+  ];
+  state.excluded = ["excluded"];
+  state.teamSelected = ["a"];
+  probe.setState(state);
+  const calls = [];
+  let rejectFirst;
+  fetchImpl = (path, options) => {
+    if (path === "state") return Promise.resolve(response(state));
+    const payload = JSON.parse(options.body);
+    calls.push({ path, payload });
+    if (path === "team" && !rejectFirst) {
+      rejectFirst = true;
+      return Promise.reject(new Error("lost response"));
+    }
+    if (path === "team")
+      return Promise.resolve(response({ id: payload.id, waiting: 1 }));
+    return Promise.resolve(response({}));
+  };
+  probe.team();
+  const modal = elements.get("#modal");
+  const inputs = [];
+  function collect(el) {
+    if (el.tagName === "INPUT") inputs.push(el);
+    for (const child of el.children || []) collect(child);
+  }
+  collect(modal);
+  assert.equal(inputs.length, 1);
+  inputs[0].checked = true;
+  inputs[0].onchange();
+  const area = find(modal, (e) => e.tagName === "TEXTAREA");
+  area.value = "team question";
+  area.oninput();
+  const submit = find(
+    modal,
+    (e) => e.tagName === "BUTTON" && e.textContent === "相談を保存",
+  );
+  await submit.onclick();
+  await submit.onclick();
+  const submitted = calls.filter((call) => call.path === "team");
+  assert.equal(submitted.length, 2);
+  assert.equal(submitted[0].payload.id, submitted[1].payload.id);
+  assert.deepEqual(submitted[0].payload.items, ["b"]);
+
+  probe.setState(state);
+  probe.team();
+  const modal2 = elements.get("#modal");
+  const input2 = find(modal2, (e) => e.tagName === "TEXTAREA");
+  input2.value = "second question";
+  input2.oninput();
+  const box = find(modal2, (e) => e.tagName === "INPUT");
+  box.checked = true;
+  box.onchange();
+  const button = find(
+    modal2,
+    (e) => e.tagName === "BUTTON" && e.textContent === "相談を保存",
+  );
+  let release;
+  fetchImpl = (path, options) => {
+    if (path === "team") {
+      calls.push({ path, payload: JSON.parse(options.body) });
+      return new Promise((resolve) => {
+        release = resolve;
+      });
+    }
+    return Promise.resolve(response(path === "state" ? state : {}));
+  };
+  const before = calls.filter((call) => call.path === "team").length;
+  const first = button.onclick();
+  const second = button.onclick();
+  await tick();
+  assert.equal(calls.filter((call) => call.path === "team").length, before + 1);
+  release(response({ id: "confirmed", waiting: 1 }));
+  await Promise.all([first, second]);
+}
+
+function testCompletedResearch() {
+  const state = emptyState();
+  const item = {
+    key: "research",
+    group: "x",
+    observation: { status: "done", pr: null },
+  };
+  state.items = [item];
+  probe.setState(state);
+  assert.equal(probe.done(item), true);
+  state.consultations = [{ item: "research", state: "unread" }];
+  assert.equal(probe.done(item), false);
+}
+
+(async () => {
+  await testDraftSurvivesOldFetch();
+  await testTeamSelectionAndRetry();
+  testCompletedResearch();
+})().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
