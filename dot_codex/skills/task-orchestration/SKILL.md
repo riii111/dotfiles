@@ -27,6 +27,7 @@ workerとreviewerの起動はtask-session-launchとtask-review-cycleの設定に
 開始対象ごとに、[PRの積み方](../task-session-launch/references/stacking.md)の基準で積むかどうかを決める。
 積み先のPRがまだないtaskは、そのPRができるまで開始しない。
 管理元にない合意や必要な依存成果・担当境界は参照文書へ記録する。
+マージ判断に関わる変更は、依頼時にworkerへ調べる影響と先行条件を伝え、既存のレビュー資料と返却経路で証拠を受け取る。
 開始対象を選んだ同じturnで、タスクID・参照文書のパスとURL・許可された到達点を`$task-session-launch`へ渡す。
 harnexusの自律スレッドでは、登録の世代も渡す。
 Codex Cloudに割り当てるtaskは登録手順へ進む。
