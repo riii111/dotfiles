@@ -301,7 +301,7 @@ fn query_args(args : Array[String]) -> (Array[String], Bool) raise Uncertain {
 /// The owner of a merge through `gh api`: `Some("")` when its owner is unknown, `None` when it is no merge.
 fn api_merge_owner(args : ArrayView[String], codex~ : Bool) -> String? {
   // A GET on the merge endpoint only asks whether the pull request is merged.
-  let (put, endpoint) = api_options(args)
+  let (put, endpoint) = api_options(args, codex~)
   let mut owner = None
   for index, arg in args {
     let value = match arg.split_once("=") {
@@ -356,19 +356,24 @@ fn definitely_unrelated_endpoint(path : String) -> Bool {
 }
 
 ///|
-fn api_options(args : ArrayView[String]) -> (Bool, Int32?) {
+fn might_be_put(value : String, codex~ : Bool) -> Bool {
+  value.to_upper() == "PUT" || (codex && value.contains_any(chars="$`"))
+}
+
+///|
+fn api_options(args : ArrayView[String], codex~ : Bool) -> (Bool, Int32?) {
   let mut index = 0
   let mut put = false
   let mut endpoint = None
   while index < args.length() {
     let arg = args[index]
     if arg == "--method" {
-      if args.get(index + 1) is Some(value) && value.to_upper() == "PUT" {
+      if args.get(index + 1) is Some(value) && might_be_put(value, codex~) {
         put = true
       }
       index += 1
     } else if arg.has_prefix("--method=") {
-      if arg.view(start_offset=9).to_owned().to_upper() == "PUT" {
+      if might_be_put(arg.view(start_offset=9).to_owned(), codex~) {
         put = true
       }
     } else if [
@@ -388,7 +393,7 @@ fn api_options(args : ArrayView[String]) -> (Bool, Int32?) {
           } else if value.has_prefix("=") {
             value = value.view(start_offset=1).to_owned()
           }
-          if flag == 'X' && value.to_upper() == "PUT" {
+          if flag == 'X' && might_be_put(value, codex~) {
             put = true
           }
           break
