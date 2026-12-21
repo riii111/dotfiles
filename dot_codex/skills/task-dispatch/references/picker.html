@@ -4,26 +4,46 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>明日の予定</title>
 <style>
-:root { color-scheme: light dark; font: 15px/1.55 system-ui; --accent: light-dark(#086b60,#79dec9); --line: light-dark(#dae4e1,#42524f); accent-color: var(--accent) }
+:root {
+  color-scheme: light dark;
+  font: 15px/1.6 system-ui;
+  --accent: light-dark(#752cca, #cba6f7);
+  --line: light-dark(#dce0e8, #45475a);
+  --panel: light-dark(#fff, #1e1e2e);
+  --subtle: light-dark(#5c5f77, #bac2de);
+  color: light-dark(#4c4f69, #cdd6f4);
+  background: light-dark(#eff1f5, #181825);
+  accent-color: var(--accent);
+}
 body { max-width: 42rem; margin: auto; padding: 1rem; overflow-wrap: anywhere }
-h1 { font-size: 1.5rem; margin: .5rem 0 }
-small, a, b { color: var(--accent) }
-details, footer { border: 1px solid var(--line); border-radius: 12px; padding: .9rem; margin: .7rem 0 }
+h1 { font-size: 1.5rem; margin: .4rem 0 .7rem }
+small, article div, #picked { color: var(--subtle) }
+a, b, output { color: var(--accent); font-weight: 600 }
+a { font-size: .88rem; text-decoration: none }
+a:hover { text-decoration: underline }
+details, footer { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: .9rem 1rem; margin: .8rem 0 }
 summary, label, input { cursor: pointer }
-summary { font-weight: 600 }
-output { float: right; color: var(--accent); padding-left: .6rem }
+summary { font-weight: 650 }
+summary::marker { color: var(--accent) }
+output { float: right; padding-left: .6rem; font-variant-numeric: tabular-nums }
 input { width: 1.1rem; height: 1.1rem; vertical-align: middle; margin: 0 .5rem 0 0 }
 label { display: block; padding: .4rem 0 }
-article { border-top: 1px solid var(--line); padding: .75rem 0 }
+details > label { font-size: .9rem; margin: .35rem 0; color: var(--subtle) }
+article { border-top: 1px solid var(--line); padding: 1rem 0 }
 article:last-child { padding-bottom: 0 }
-article div { margin: .3rem 0; font-size: .9rem }
-article span { font-size: .85rem; border-radius: .35rem; padding: .12rem .4rem; background: light-dark(#edf4f3,#273836); margin-right: .35rem }
-footer { position: sticky; bottom: .3rem; background: Canvas; border-color: var(--accent) }
+article label { font-weight: 600 }
+article div { margin: .25rem 0; font-size: .9rem }
+article span { font-size: .82rem; border-radius: .4rem; padding: .14rem .45rem; margin-right: .4rem; background: light-dark(#eff1f5, #313244) }
+article span:first-child { background: light-dark(#e5ebff, #283654); color: light-dark(#244fb2, #89b4fa) }
+.recommended { background: light-dark(#efe5ff, #413458); color: var(--accent) }
+article:has(input:checked) label { color: var(--accent) }
+footer { position: sticky; bottom: .5rem; font-size: .9rem; border-color: var(--accent); box-shadow: 0 4px 20px #11111b18 }
+footer b { font-size: 1rem }
 #picked { max-height: 12vh; overflow: auto; font-size: .85rem }
 </style>
 <h1>明日の予定</h1>
 <header></header>
-<small>未割当は個別に選べます。承認済みの取り消しはチャットで伝えてください。</small>
+<small>「すべて選択」はおすすめ以外も含みます。未割当は個別に選べます。<br>「全部OK」で始めるのはおすすめだけです。承認の取り消しはチャットで伝えてください。</small>
 <main></main>
 <aside></aside>
 <footer>
@@ -84,7 +104,11 @@ function show(parent, row) {
   }
   const tags = add(card, 'div');
   add(tags, 'span', row.kind === 'research' ? '調査' : '実装');
-  add(tags, 'span', row.status);
+  if (row.status === 'OK待ち') {
+    add(tags, 'span', 'おすすめ').className = 'recommended';
+  } else if (row.status !== '追加候補') {
+    add(tags, 'span', row.status === '未割当・追加候補' ? '未割当' : row.status);
+  }
   add(tags, 'span', '優先順位 ' + row.rank);
   if (['判断待ち', '承認済み', '続行見込み'].includes(row.status)) {
     add(card, 'strong', row.task);
