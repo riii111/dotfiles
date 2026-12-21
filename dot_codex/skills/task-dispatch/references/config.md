@@ -28,7 +28,7 @@ calendar:
 ```
 
 - `sources[].query`は`gh search issues`にそのまま渡す。
-  リポジトリと担当者で絞り、GitHubに目印を付けずに候補を決める。
+  検索結果の本人担当Issueから[未割当の子Issue](plan.md#候補を台帳に追加する)もたどる。
   個別に加えるIssueは`add`に`<owner>/<repo>#<番号>`で書く。
 - `sources[].name`と`umbrella`の表示方法は[予定と報告の書き方](digest.md#書き方)に従う。
 - `project`による優先順は[明日の予定を作成する](plan.md#明日の予定を作成する)に従う。
