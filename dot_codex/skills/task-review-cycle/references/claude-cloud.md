@@ -1,15 +1,13 @@
 # Claude CodeのCloud
 
-reviewerは同じVMのCodex CLIで動く。
+同じVMのCodex CLIにCrew経由で依頼する。
 Appのチャットと `state`・`wait_threads`・`read_thread` は使わない。
-通常の依頼JSONを次のように変える。
 
 - workerAIは `Claude`、projectIdは省略し、checkoutはリポジトリ最上位の絶対パスにする。
-- documentRefsはcheckout内の絶対パスかHTTPS URLにする。
-  リポジトリ内の相対パスにはcheckoutを補う。
-  GitHubのIssue・PR本文はsandboxから読めない場合があるため、取得して `.reviewctl/` に保存し絶対パスを渡す。
+- documentRefsはcheckout内の絶対パスかHTTPS URLとし、相対パスにはcheckoutを補う。
+  GitHubのIssue・PR本文は取得して `.reviewctl/` に保存し、絶対パスを渡す。
 
-Bashの制限よりレビューが長引く場合があるため、`harnexus-crew review --request <JSON>` はバックグラウンドで実行し終了を待つ。
+`harnexus-crew review --request <JSON>` はバックグラウンドで実行し終了を待つ。
 `status: completed` の `verdict`・`answer`・`base`・`head` を使う。
 `verdict` がnullなら `answer` の判定行を読み、なければ判定保留とする。
 照合した各回の判定を[記録](metrics.md)する。

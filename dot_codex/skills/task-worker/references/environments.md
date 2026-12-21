@@ -2,18 +2,18 @@
 
 ## Cursor
 
-Cursorではホスト提供の`send_message_to_thread`を使い、Appの承認と送信の受理を確認する。
-Cursorではホスト提供の`current_thread_id`で実際のスレッドIDを確認する。
-現時点のCursorにはシェルがないため、CLIによるbranch作成・検証・レビュー依頼などを実行済みと扱わない。
-必要な操作が利用できなければ依頼元に相談し、別経路で権限を広げない。
+ホストの `current_thread_id` で実際のIDを確認する。
+通常は `send_message_to_thread` で返し、Appの承認と受理を確認する。
+シェルがないためCLIでの検証やレビュー依頼を実行済みとせず、必要なら権限を広げずに依頼元へ相談する。
 
-Cursorの自律委任では、起動時の元の許可・世代と直属の返却先を維持し、ホスト提供の`autonomy_event`で相談・完了を返す。
-操作ごとにeventIdと入力を送信前に記録する。
-`not_sent`だけ同じ世代・宛先・eventId・入力で再試行できる。
-`pending`・`unknown`は受領記録で照合し、再送しない。
-停止・世代違い・返却手段が使えない場合は通常送信に切り替えず停止する。
-返却の受理だけで相手のturnや作業の完了と判断しない。
-子への委任・続行を明示された場合は、ホスト提供の`autonomy_delegate`・`autonomy_continue`を元の許可に従って使う。
+自律委任では元の許可と世代を守り、`autonomy_event` で直属の依頼元へ相談・完了を返す。
+送信前に操作ごとのeventIdと入力を記録する。
+
+- `not_sent` だけ同じ世代・宛先・eventId・入力で再試行できる。
+- `pending`・`unknown` は再送せず受領記録で照合する。
+  受理だけで相手のターンや作業の完了としない。
+- 停止・世代違い・返却不能なら通常送信に切り替えず停止する。
+- 子への委任・続行を明示された場合だけ元の許可内で `autonomy_delegate`・`autonomy_continue` を使う。
 
 ## Claude CodeのCloud
 

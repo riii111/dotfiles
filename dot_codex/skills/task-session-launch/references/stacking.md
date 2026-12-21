@@ -1,42 +1,22 @@
 # PRの積み方
 
-PRを積むかどうかの基準はこの文書だけに置く。
-決めるのは`$task-session-launch`を呼び出す側で、起動の前に決める。
-起動後は積み直さない。
-Approveは最後のpush以降のものだけがマージ条件に数えられ、Open後のbase付け替えやrebaseのpushで失われるため。
+`$task-session-launch` の呼び出し側が起動前に決め、起動後は積み直さない。
 
 ## 基準
 
-次のどちらかに当てはまる場合だけ、前のPRの上に積む。
-
-- Blocked byがある、または後のPRが前のPRのコードを使う。
-- 変更するファイルが重なっていて、コンフリクトが見込まれる。
-
-それ以外はmainから独立して出す。
-積むと、1本が止まったときに上のPRも待たされるため。
-迷ったら積まない。
+依存（blocked by・先行PRのコード利用）があるか、変更ファイルが重なり競合が見込まれる場合だけ積む。
+ほかは迷う場合も含め、mainから独立して出す。
 
 ## 段数と積み先
 
-- 積み先は、openでmainから2段目までのPRとする。
-  積んだPRを含めて3段までになる。
-- 積み先は、そのPRのbranchをbaseにするopenのPRがないPR（stackの最上段）に限る。
-  既存stackの途中や、すでに別のPRを積んだPRには積まない。
-  同じ予定や同じ回の開始対象で、同じPRを複数の積み先にしない。
-  該当する積み先がなければ、積まずに待つか、mainから独立して出す。
-- 段数はPRのbaseをmainまでたどって数える。
-- 積み先のPRがまだない場合は、そのPRができるまで積む側を起動しない。
+PRのbaseをmainまでたどり、新しいPRを含め3段までとする。
+積み先はopenで2段目まで、かつそのbranchをbaseにするopen PRがない最上段に限る。
+同じ予定・起動回で積み先を重ねない。
+条件に合わなければ待つか、独立できればmainから出す。
+積み先PRが未作成なら起動せず待つ。
 
 ## 起動依頼への反映
 
-積む場合は、起動依頼JSONに次を記録する。
-
-- startingBranch: 積み先のPRのhead branch。
-- documentRefs: 積み先のPRのURLを加える。
-  workerが積み先を確認できるようにするため。
-
-積まない場合は、startingBranchを省略する。
-
-## workerの作業
-
-workerは[task-worker](../../task-worker/SKILL.md#積んだpr)に従い、PRのbaseを積み先のbranchにして`gh stack link`でstackへ載せる。
+積む場合は積み先のhead branchを `startingBranch`、PRのURLを `documentRefs` に加える。
+積まなければ `startingBranch` は省く。
+[worker](../../task-worker/SKILL.md#積んだpr)は積み先をbaseにPRを作り、`gh stack link` で登録する。
