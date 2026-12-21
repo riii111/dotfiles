@@ -24,7 +24,7 @@ pub(all) struct Lookup {
 let merge_free_owners : Array[String] = ["riii111"]
 
 ///|
-pub let merge_reason : String = "マージはownerの確認が必要です。ownerに頼まれたマージだけを実行してください。"
+pub let merge_reason : String = "マージは本人の確認が必要です。積み上げPRは対象全件を示して本人に確認し、GitHub上での操作を依頼してください。"
 
 ///|
 let draft_reason : String = "Open済みPRのDraft化・base変更は禁止。承認を保つため操作を止めました。"
@@ -70,11 +70,15 @@ pub async fn check(
 }
 
 ///|
-/// Mirrors the Python prefilter `\bgh\b.*\b(?:pr\b.*\b(?:ready|edit|merge)|api)\b`.
+/// Limits parsing to GitHub commands that can change pull request state.
 fn mentions_mutation(command : String) -> Bool {
   guard @text.word_at(command, "gh") is Some(gh) else { return false }
   let after = gh + 2
   if @text.has_word(command, "api", from=after) {
+    return true
+  }
+  if @text.word_at(command, "stack", from=after) is Some(stack) &&
+    @text.has_word(command, "merge", from=stack + 5) {
     return true
   }
   guard @text.word_at(command, "pr", from=after) is Some(pr) else {
@@ -134,9 +138,27 @@ async fn check_segments(
       }
       words = rest
     }
-    guard words is [gh, .. args] && base_name(gh) == "gh" else { continue }
+    guard words is [gh, .. args] else { continue }
+    if base_name(gh) == "gh-stack" && args is ["merge", .. options] {
+      if !options.contains("--help") && !options.contains("-h") {
+        return Some((merge, merge_reason))
+      }
+      continue
+    }
+    guard base_name(gh) == "gh" else { continue }
 
     let (prefix, args) = take_repo(args)
+    let stack_args = match args {
+      ["extension" | "ext", "exec", "stack", .. rest] => rest
+      ["stack", .. rest] => rest
+      _ => [][:]
+    }
+    if stack_args is ["merge", .. options] {
+      if !options.contains("--help") && !options.contains("-h") {
+        return Some((merge, merge_reason))
+      }
+      continue
+    }
     if args is ["api", .. api_args] {
       if api_merge_owner(api_args, codex=merge is Deny) is Some(owner) &&
         (merge is Deny || !merge_free_owners.contains(owner)) {
@@ -279,32 +301,33 @@ fn query_args(args : Array[String]) -> (Array[String], Bool) raise Uncertain {
 /// The owner of a merge through `gh api`: `Some("")` when its owner is unknown, `None` when it is no merge.
 fn api_merge_owner(args : ArrayView[String], codex~ : Bool) -> String? {
   // A GET on the merge endpoint only asks whether the pull request is merged.
-  let mut put = false
-  for index, arg in args {
-    let upper = arg.to_upper()
-    if upper == "-XPUT" || upper == "--METHOD=PUT" {
-      put = true
-    }
-    if (arg == "-X" || arg == "--method") &&
-      args.get(index + 1) is Some(verb) &&
-      verb.to_upper() == "PUT" {
-      put = true
-    }
-  }
+  let (put, endpoint) = api_options(args, codex~)
   let mut owner = None
-  for arg in args {
+  for index, arg in args {
     let value = match arg.split_once("=") {
       Some((_, value)) if arg.has_prefix("-") => value.to_owned()
       _ => arg
     }
     if @text.has_word(value, "mergePullRequest") ||
-      @text.has_word(value, "enablePullRequestAutoMerge") {
+      @text.has_word(value, "enablePullRequestAutoMerge") ||
+      @text.has_word(value, "enqueuePullRequest") {
       return Some("")
     }
     let path = if codex {
       value.split_once("?").map(pair => pair.0.to_owned()).unwrap_or(value)
     } else {
       value
+    }
+    // An encoded or dynamically expanded endpoint cannot be compared reliably before the shell runs.
+    if codex &&
+      endpoint == Some(index) &&
+      put &&
+      !definitely_unrelated_endpoint(path) &&
+      (
+        path.contains_any(chars="$`") ||
+        (path.contains("%") && (path.contains("/") || path.contains("repos")))
+      ) {
+      return Some("")
     }
     if put && merge_endpoint_owner(path, placeholders=codex) is Some(found) {
       owner = Some(found)
@@ -314,12 +337,86 @@ fn api_merge_owner(args : ArrayView[String], codex~ : Bool) -> String? {
 }
 
 ///|
+fn definitely_unrelated_endpoint(path : String) -> Bool {
+  guard path.find("repos/") is Some(index) else { return false }
+  let parts = path
+    .view(start_offset=index + 6)
+    .to_owned()
+    .split("/")
+    .map(part => part.to_owned())
+    .collect()
+  guard parts is [owner, repo, resource, ..] else { return false }
+  owner != "" &&
+  repo != "" &&
+  resource != "" &&
+  resource != "pulls" &&
+  !owner.contains_any(chars="$`%") &&
+  !repo.contains_any(chars="$`%") &&
+  !resource.contains_any(chars="$`%")
+}
+
+///|
+fn might_be_put(value : String, codex~ : Bool) -> Bool {
+  value.to_upper() == "PUT" || (codex && value.contains_any(chars="$`"))
+}
+
+///|
+fn api_options(args : ArrayView[String], codex~ : Bool) -> (Bool, Int32?) {
+  let mut index = 0
+  let mut put = false
+  let mut endpoint = None
+  while index < args.length() {
+    let arg = args[index]
+    if arg == "--method" {
+      if args.get(index + 1) is Some(value) && might_be_put(value, codex~) {
+        put = true
+      }
+      index += 1
+    } else if arg.has_prefix("--method=") {
+      if might_be_put(arg.view(start_offset=9).to_owned(), codex~) {
+        put = true
+      }
+    } else if [
+        "--header", "--raw-field", "--field", "--input", "--hostname", "--jq", "--template",
+        "--cache", "--preview",
+      ].contains(arg) {
+      index += 1
+    } else if arg.has_prefix("-") && !arg.has_prefix("--") {
+      let mut offset = 1
+      while offset < arg.length() {
+        let flag = arg.get_char(offset).unwrap()
+        if flag == 'X' || "HfFpqt".contains_char(flag) {
+          let mut value = arg.view(start_offset=offset + 1).to_owned()
+          if value == "" {
+            index += 1
+            value = args.get(index).unwrap_or("")
+          } else if value.has_prefix("=") {
+            value = value.view(start_offset=1).to_owned()
+          }
+          if flag == 'X' && might_be_put(value, codex~) {
+            put = true
+          }
+          break
+        }
+        offset += 1
+      }
+    } else if !arg.has_prefix("-") && endpoint is None {
+      endpoint = Some(index)
+    }
+    index += 1
+  }
+  (put, endpoint)
+}
+
+///|
 /// Finds the owner in a REST merge endpoint, including gh's placeholders when requested.
 fn merge_endpoint_owner(value : String, placeholders~ : Bool) -> String? {
   let value = value
     .strip_suffix("\n")
     .map(view => view.to_owned())
     .unwrap_or(value)
+    .trim_end(chars="/")
+    .to_owned()
   let mut from = 0
   while value.view(start_offset=from).find("repos/") is Some(offset) {
     let start = from + offset
@@ -333,7 +430,10 @@ fn merge_endpoint_owner(value : String, placeholders~ : Bool) -> String? {
       .split("/")
       .map(part => part.to_owned())
       .collect()
-    guard parts is [owner, repo, "pulls", number, "merge"] else { continue }
+    guard parts is [owner, repo, "pulls", number, endpoint] &&
+      (endpoint == "merge" || endpoint == "merge-async") else {
+      continue
+    }
     if (is_name(owner) || (placeholders && owner == "{owner}")) &&
       (is_name(repo) || (placeholders && repo == "{repo}")) &&
       number != "" &&
