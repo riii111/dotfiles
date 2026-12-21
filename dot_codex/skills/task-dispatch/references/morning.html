@@ -1,0 +1,1549 @@
+<!doctype html>
+<html lang="ja">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>朝の報告</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      font: 15px/1.6 system-ui;
+      --accent: light-dark(#752cca, #cba6f7);
+      --line: light-dark(#dce0e8, #45475a);
+      --panel: light-dark(#fff, #1e1e2e);
+      --subtle: light-dark(#5c5f77, #bac2de);
+      color: light-dark(#4c4f69, #cdd6f4);
+      background: light-dark(#eff1f5, #181825);
+      accent-color: var(--accent);
+    }
+    :root {
+      --bg: light-dark(#eff1f5, #181825);
+      --soft: light-dark(#f4efff, #342c47);
+      --blue: light-dark(#244fb2, #89b4fa);
+      --green: light-dark(#17643f, #a6e3a1);
+      --orange: light-dark(#965109, #fab387);
+      --error: light-dark(#ae374c, #f38ba8);
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      max-width: 45rem;
+      padding: 25px 18px 32px;
+      margin: auto;
+      overflow-wrap: anywhere;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: 1.55rem;
+      letter-spacing: 0.015em;
+    }
+    h2 {
+      font-size: 1.04rem;
+    }
+    button,
+    textarea,
+    select {
+      font: inherit;
+      color: inherit;
+    }
+    button,
+    select {
+      cursor: pointer;
+      border: 0;
+      background: none;
+      padding: 0;
+    }
+    button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      line-height: 1.5;
+    }
+    button:hover {
+      color: var(--accent);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+    button:focus-visible,
+    textarea:focus-visible,
+    summary:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+    }
+    button:disabled {
+      opacity: 0.55;
+      cursor: default;
+    }
+    svg {
+      width: 17px;
+      height: 17px;
+      flex: none;
+      vertical-align: middle;
+    }
+    small,
+    .muted,
+    .meta {
+      font-size: 0.85rem;
+      color: var(--subtle);
+    }
+    .bar,
+    .row,
+    .status,
+    .tools,
+    .choices {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .bar {
+      justify-content: space-between;
+      flex-wrap: wrap;
+    }
+    .row,
+    .tools,
+    .choices {
+      flex-wrap: wrap;
+    }
+    .purple,
+    .date,
+    .link {
+      color: var(--accent);
+    }
+    .date,
+    .link {
+      font-weight: 600;
+      font-size: 0.88rem;
+    }
+    .icon {
+      padding: 7px;
+      border-radius: 9px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+    }
+    header {
+      margin-bottom: 15px;
+    }
+    nav {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    nav button {
+      border-radius: 13px;
+      padding: 12px 13px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      align-items: start;
+      flex-direction: column;
+      gap: 4px;
+    }
+    nav button[aria-pressed="true"] {
+      border-color: var(--accent);
+      background: var(--soft);
+      color: var(--accent);
+    }
+    nav strong {
+      font: 650 1.55rem/1.2 system-ui;
+      font-variant-numeric: tabular-nums;
+    }
+    nav span {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      font-size: 0.87rem;
+      font-weight: 600;
+    }
+    .tools {
+      gap: 14px;
+      font-size: 0.86rem;
+      color: var(--subtle);
+    }
+    .check {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+    }
+    input {
+      width: 16px;
+      height: 16px;
+      margin: 0;
+      accent-color: var(--accent);
+    }
+    .notice {
+      margin: 10px 0;
+      font-size: 0.88rem;
+      display: flex;
+      gap: 7px;
+      align-items: start;
+      color: var(--subtle);
+    }
+    .notice svg {
+      margin-top: 3px;
+    }
+    .group,
+    footer,
+    dialog,
+    .empty {
+      border: 1px solid var(--line);
+      background: var(--panel);
+      border-radius: 14px;
+      padding: 0 16px;
+      margin: 12px 0;
+    }
+    .group > summary {
+      list-style: none;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 15px 0;
+      cursor: pointer;
+    }
+    summary::-webkit-details-marker {
+      display: none;
+    }
+    .arrow {
+      color: var(--accent);
+      transition: transform 0.15s;
+    }
+    details[open] > summary > .arrow {
+      transform: rotate(90deg);
+    }
+    .count {
+      margin-left: auto;
+      font-size: 0.86rem;
+      white-space: nowrap;
+      color: var(--subtle);
+    }
+    .count b {
+      color: var(--accent);
+    }
+    article {
+      border-top: 1px solid var(--line);
+      padding: 15px 0;
+    }
+    .identity {
+      font-size: 0.87rem;
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .status {
+      font-size: 0.84rem;
+      font-weight: 600;
+      gap: 5px;
+    }
+    .wait {
+      color: var(--orange);
+    }
+    .work {
+      color: var(--blue);
+    }
+    .new {
+      color: var(--accent);
+    }
+    .ok {
+      color: var(--green);
+    }
+    .badge {
+      font-size: 0.8rem;
+      border-radius: 6px;
+      padding: 1px 7px;
+      color: var(--blue);
+      background: light-dark(#e5ebff, #283654);
+      font-weight: 500;
+    }
+    .research {
+      background: light-dark(#ddf5e6, #233d37);
+      color: var(--green);
+    }
+    .title {
+      font-weight: 650;
+      font-size: 1.02rem;
+      margin: 0.45rem 0 0.22rem;
+    }
+    .desc {
+      font-size: 0.92rem;
+      color: var(--subtle);
+    }
+    .actions {
+      margin-top: 0.64rem;
+    }
+    .secondary,
+    .primary {
+      font-weight: 600;
+      border-radius: 8px;
+      padding: 7px 12px;
+      font-size: 0.87rem;
+    }
+    .secondary {
+      background: var(--soft);
+      color: var(--accent);
+    }
+    .primary,
+    .primary:hover {
+      background: var(--accent);
+      color: var(--panel);
+    }
+    .thread {
+      border-radius: 10px;
+      background: var(--bg);
+      margin-top: 12px;
+      padding: 14px;
+      font-size: 0.93rem;
+    }
+    .msg {
+      white-space: pre-wrap;
+      margin: 3px 0 12px;
+    }
+    textarea {
+      display: block;
+      width: 100%;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      padding: 10px 12px;
+      border-radius: 9px;
+      resize: vertical;
+      margin: 9px 0;
+      min-height: 72px;
+    }
+    footer {
+      position: sticky;
+      bottom: 8px;
+      box-shadow: 0 4px 20px #11111b18;
+      border-color: var(--accent);
+      padding: 12px 15px;
+      font-size: 0.88rem;
+      z-index: 1;
+    }
+    dialog {
+      color: inherit;
+      width: min(90%, 30rem);
+      margin: auto;
+      padding: 18px;
+    }
+    dialog::backdrop {
+      background: #11111b66;
+    }
+    dialog p {
+      margin: 10px 0;
+    }
+    dialog label {
+      margin: 11px 0;
+    }
+    .empty {
+      padding: 20px;
+      text-align: center;
+    }
+    pre {
+      white-space: pre-wrap;
+      background: var(--bg);
+      padding: 12px;
+      border-radius: 8px;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    @media (max-width: 500px) {
+      body {
+        padding: 15px 10px;
+        font-size: 14px;
+      }
+      nav {
+        gap: 5px;
+      }
+      nav button {
+        padding: 9px 6px;
+      }
+      nav span {
+        font-size: 0.78rem;
+      }
+      nav svg {
+        display: none;
+      }
+      nav strong {
+        font-size: 1.3rem;
+      }
+      .group {
+        padding: 0 12px;
+      }
+      .status {
+        font-size: 0.79rem;
+      }
+      footer {
+        padding: 9px;
+      }
+      .tools {
+        gap: 8px;
+      }
+      .identity {
+        font-size: 0.8rem;
+      }
+      .count {
+        font-size: 0.78rem;
+      }
+    }
+
+    nav {
+      display: flex;
+      gap: 4px;
+      flex-wrap: wrap;
+      border-bottom: 1px solid var(--line);
+      padding: 0;
+    }
+    nav button {
+      background: none;
+      display: flex;
+      flex-direction: row;
+      align-items: center;
+      justify-content: center;
+      flex: 1;
+      border: none;
+      border-bottom: 2px solid transparent;
+      border-radius: 0;
+      padding: 10px 2px;
+    }
+    nav button[aria-pressed="true"] {
+      background: none;
+      border-color: transparent;
+      border-bottom-color: var(--accent);
+    }
+    nav strong {
+      font-size: 0.87rem;
+      border-radius: 6px;
+      padding: 2px 6px;
+      background: var(--panel);
+    }
+    nav button[aria-pressed="true"] strong {
+      background: var(--accent);
+      color: var(--panel);
+    }
+    .tools button {
+      font-size: 0.85rem;
+    }
+    #graph.on,
+    .picked {
+      color: var(--accent);
+      font-weight: 600;
+    }
+    article {
+      padding: 0;
+    }
+    summary .count b {
+      font-weight: 550;
+    }
+    .line {
+      display: grid;
+      width: 100%;
+      text-align: left;
+      grid-template-columns: 10px 48px 1fr auto 12px;
+      gap: 8px;
+      align-items: center;
+      padding: 12px 0;
+      font-size: 0.94rem;
+    }
+    .line:hover,
+    .node:hover {
+      background: var(--soft);
+      text-decoration: none;
+      border-radius: 7px;
+    }
+    .line strong {
+      font-weight: 550;
+    }
+    .line small,
+    .node b {
+      font-variant-numeric: tabular-nums;
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+      display: inline-block;
+    }
+    .pen {
+      color: var(--subtle);
+      display: inline-flex;
+      margin-left: 5px;
+      vertical-align: middle;
+    }
+    .pen svg {
+      width: 14px;
+    }
+    .stage {
+      font-size: 0.81rem;
+      white-space: normal;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .stage svg {
+      width: 14px;
+    }
+    .chain {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      margin: 0 0 12px;
+    }
+    .node {
+      flex: 1;
+      min-width: 0;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      gap: 1px;
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      background: var(--bg);
+      padding: 8px 10px;
+      text-align: left;
+    }
+    .node b {
+      font-size: 0.8rem;
+    }
+    .node .short {
+      font-size: 0.92rem;
+      font-weight: 600;
+    }
+    .node .stage {
+      white-space: normal;
+    }
+    .node.active {
+      border-color: var(--accent);
+      background: var(--soft);
+    }
+    .edge {
+      display: flex;
+      flex: 0 1 30px;
+      align-items: center;
+      color: var(--subtle);
+    }
+    .edge:before {
+      content: "";
+      height: 1px;
+      background: currentColor;
+      flex: 1;
+    }
+    .edge:after {
+      content: "";
+      border: 4px solid transparent;
+      border-left-color: currentColor;
+    }
+    .edge.ok {
+      color: var(--green);
+    }
+    .body {
+      padding: 0 0 13px;
+    }
+    .body .desc {
+      margin: 6px 0 12px;
+    }
+    .hint {
+      font-size: 0.8rem;
+      color: var(--subtle);
+      margin: 0 0 6px;
+    }
+    #notice:empty {
+      display: none;
+    }
+    @media (max-width: 530px) {
+      .line {
+        grid-template-columns: 8px 42px 1fr auto;
+        gap: 5px;
+      }
+      .line > .arrow {
+        display: none;
+      }
+      .line strong {
+        font-size: 0.88rem;
+      }
+      .edge {
+        flex-basis: 11px;
+      }
+      .node {
+        padding: 6px;
+      }
+      .node .short {
+        font-size: 0.84rem;
+      }
+      .node .stage {
+        font-size: 0.76rem;
+      }
+      .stage svg {
+        display: none;
+      }
+      .group {
+        padding: 0 10px;
+      }
+      .chain {
+        gap: 1px;
+      }
+      .tools {
+        gap: 10px;
+      }
+      nav button {
+        min-width: 65px;
+      }
+    }
+
+    .group + .group {
+      margin-top: 26px;
+    }
+    .stage.error {
+      color: light-dark(#b42340, #ff98ad);
+      background: light-dark(#ffe5eb, #502938);
+      font-weight: 650;
+      padding: 2px 7px;
+      border-radius: 6px;
+    }
+    .line {
+      grid-template-columns: 10px 58px 1fr auto 14px;
+    }
+    .line .openrow {
+      display: contents;
+    }
+    .openrow strong {
+      text-align: left;
+    }
+    .line a {
+      color: var(--accent);
+      font-size: 0.9rem;
+      font-weight: 600;
+      text-decoration: none;
+    }
+    .line a:hover {
+      text-decoration: underline;
+    }
+    .line:has(.openrow:focus-visible) {
+      outline: 2px solid var(--accent);
+    }
+    .line:hover {
+      text-decoration: none;
+    }
+    .dep {
+      font-size: 0.81rem;
+      color: var(--subtle);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 4px 8px;
+    }
+    .dep[aria-pressed="true"] {
+      color: var(--accent);
+      background: var(--soft);
+      border-color: transparent;
+    }
+    .group {
+      position: relative;
+    }
+    .group:has(.dep) > summary {
+      margin-right: 108px;
+    }
+    .dep {
+      position: absolute;
+      top: 13px;
+      right: 13px;
+    }
+    #stamp {
+      font-variant-numeric: tabular-nums;
+    }
+    #missing {
+      color: var(--orange);
+      font-size: 0.83rem;
+    }
+    #notice {
+      margin: 0;
+    }
+    #notice:not(:empty) {
+      margin-top: 10px;
+    }
+    @media (max-width: 530px) {
+      .line {
+        grid-template-columns: 9px 49px 1fr auto;
+        gap: 4px;
+      }
+      .line .arrow {
+        display: none;
+      }
+      .dep {
+        font-size: 0.75rem;
+        right: 8px;
+      }
+      .group:has(.dep) > summary {
+        margin-right: 92px;
+      }
+      .group:has(.dep) .count {
+        display: none;
+      }
+      .line a {
+        font-size: 0.8rem;
+      }
+    }
+  </style>
+  <style>
+    .openrow {
+      display: block;
+    }
+    .line {
+      grid-template-columns: 10px 58px 1fr auto;
+    }
+    .line button {
+      text-align: left;
+      justify-content: flex-start;
+    }
+    .thread p {
+      white-space: pre-wrap;
+    }
+    .thread small {
+      display: block;
+      margin-top: 8px;
+    }
+    .team-list {
+      max-height: 30vh;
+      overflow: auto;
+    }
+    .team-list label {
+      margin: 7px 0;
+    }
+    .msg {
+      overflow-wrap: anywhere;
+    }
+    .warn {
+      color: var(--orange);
+    }
+    a {
+      color: var(--accent);
+    }
+    #failure {
+      color: var(--error);
+    }
+  </style>
+  <header>
+    <div class="bar">
+      <span class="date">朝の報告</span
+      ><button class="icon" id="theme" aria-label="配色を切り替える">◐</button>
+    </div>
+    <div class="bar">
+      <h1>今日の状況</h1>
+      <div class="row">
+        <small id="stamp"></small
+        ><button class="secondary" id="refresh">更新</button>
+      </div>
+    </div>
+  </header>
+  <nav id="filters" aria-label="表示の切り替え"></nav>
+  <div class="bar">
+    <button id="scope" class="muted">フィルター</button
+    ><button id="missing" class="warn"></button>
+  </div>
+  <p id="notice" class="notice" aria-live="polite"></p>
+  <p id="failure" role="alert"></p>
+  <main id="board"></main>
+  <footer class="bar">
+    <div id="total"></div>
+    <button class="primary" id="team">統括役に相談</button>
+  </footer>
+  <dialog id="modal"></dialog>
+  <script>
+    "use strict";
+    const $ = (s) => document.querySelector(s);
+    const node = (tag, text, cls) => {
+      const e = document.createElement(tag);
+      if (text !== undefined) e.textContent = text;
+      if (cls) e.className = cls;
+      return e;
+    };
+    const button = (label, action, cls = "secondary") => {
+      const e = node("button", label, cls);
+      e.type = "button";
+      e.onclick = action;
+      return e;
+    };
+    async function api(path, data) {
+      const options =
+        data === undefined
+          ? {}
+          : {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(data),
+            };
+      const r = await fetch(path, options);
+      let body;
+      try {
+        body = await r.json();
+      } catch {
+        throw Error("画面との通信に失敗しました");
+      }
+      if (!r.ok) throw Error(body.error || "処理できませんでした");
+      return body;
+    }
+    let state = {
+        items: [],
+        drafts: {},
+        consultations: [],
+        team: [],
+        excluded: [],
+        refreshing: false,
+      },
+      filter = "all";
+    const expanded = new Set(),
+      openGroups = new Set(),
+      graphGroups = new Set(),
+      dirty = new Map(),
+      timers = new Map(),
+      chains = new Map(),
+      savedDrafts = new Map();
+    let lastStamp = "",
+      theme = "",
+      initialized = false,
+      lastState = "",
+      saveVersion = 0,
+      loadVersion = 0,
+      appliedLoad = 0;
+    function notify(error) {
+      $("#failure").textContent = error?.message || String(error || "");
+    }
+    async function post(path, data) {
+      try {
+        notify("");
+        return await api(path, data);
+      } catch (e) {
+        notify(e);
+        throw e;
+      }
+    }
+    function draft(item) {
+      return (
+        dirty.get(item) || state.drafts[item] || { body: "", mode: "質問" }
+      );
+    }
+    function saveDraft(item, body, mode) {
+      dirty.set(item, { body, mode });
+      clearTimeout(timers.get(item));
+      timers.set(
+        item,
+        setTimeout(() => flushDraft(item).catch(() => {}), 350),
+      );
+    }
+    async function flushDraft(item) {
+      clearTimeout(timers.get(item));
+      const wanted = dirty.get(item);
+      if (!wanted) return;
+      const previous = chains.get(item) || Promise.resolve();
+      const next = previous
+        .catch(() => {})
+        .then(() => post("draft", { item, ...wanted }));
+      chains.set(item, next);
+      await next;
+      if (dirty.get(item) === wanted) {
+        dirty.delete(item);
+        state.drafts[item] = wanted;
+        savedDrafts.set(item, { value: wanted, version: ++saveVersion });
+        lastState = "";
+      }
+    }
+    const requests = (item) =>
+      state.consultations.filter((r) => r.item === item.key);
+    const unread = (item) => requests(item).some((r) => r.state === "unread");
+    const reportQuestion = (item) =>
+      !!item.question && state.dismissedQuestions?.[item.key] !== item.question;
+    const waiting = (item) =>
+      reportQuestion(item) ||
+      requests(item).some((r) => r.decision && r.state !== "closed");
+    const active = (item) =>
+      ["active", "inProgress"].includes(item.observation?.worker?.status) ||
+      requests(item).some((r) =>
+        ["reserved", "sent", "unknown"].includes(r.state),
+      );
+    const hasSuccessor = (item) =>
+      state.items.some(
+        (i) =>
+          !state.excluded.includes(i.group) &&
+          i.dependencies?.includes(item.key) &&
+          i.observation?.pr?.state !== "MERGED",
+      );
+    const done = (item) =>
+      (item.observation?.pr?.state === "MERGED" ||
+        (!item.observation?.pr &&
+          item.observation?.status === "done" &&
+          !item.error)) &&
+      !unread(item) &&
+      !waiting(item) &&
+      !active(item) &&
+      !draft(item.key).body &&
+      !hasSuccessor(item);
+    const visible = (item) =>
+      !state.excluded.includes(item.group) &&
+      (filter === "all"
+        ? !state.hideDone || !done(item)
+        : filter === "new"
+          ? unread(item)
+          : filter === "wait"
+            ? waiting(item)
+            : active(item));
+    function status(item) {
+      const obs = item.observation || {},
+        p = obs.pr,
+        w = obs.worker || {};
+      let parts = [];
+      if (p) {
+        if (p.state === "MERGED") parts.push("マージ済み");
+        else if (p.state === "CLOSED") parts.push("クローズ");
+        else if (p.draft) parts.push("Draft PR");
+        if (p.merge === "DIRTY") parts.push("競合");
+        if (p.ci) parts.push((p.ciStale ? "前回確認: " : "") + p.ci);
+      } else parts.push("PRなし");
+      if (w.status === "active" || w.status === "inProgress")
+        parts.push(obs.workerError ? "前回確認: 担当が対応中" : "担当が対応中");
+      else if (w.turn === "completed" && w.report)
+        parts.push(
+          (obs.workerError ? "前回確認: " : "") +
+            "担当の報告あり · 次の担当未確認",
+        );
+      if (obs.review?.stage)
+        parts.push((obs.reviewError ? "前回確認: " : "") + obs.review.stage);
+      if (item.error) parts.push("取得できません");
+      return parts.join(" · ");
+    }
+    function link(url, label) {
+      const a = node("a", label);
+      a.href = url;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      return a;
+    }
+    function head() {
+      const all = state.items.filter((i) => !state.excluded.includes(i.group));
+      const filters = [
+        ["all", "すべて", all.length],
+        ["new", "未読", all.filter(unread).length],
+        ["wait", "判断待ち", all.filter(waiting).length],
+        ["work", "対応中", all.filter(active).length],
+      ];
+      $("#filters").replaceChildren(
+        ...filters.map(([key, name, count]) => {
+          const b = button(
+            "",
+            () => {
+              filter = key;
+              render();
+            },
+            "",
+          );
+          b.setAttribute("aria-pressed", String(filter === key));
+          b.append(node("span", name), node("strong", String(count)));
+          return b;
+        }),
+      );
+      $("#stamp").textContent = state.refreshing
+        ? "更新中"
+        : lastStamp
+          ? "一覧更新 " + new Date(lastStamp).toLocaleString()
+          : "未確認";
+      $("#refresh").disabled = state.refreshing;
+      const errors = all.filter((i) => i.error).length;
+      $("#missing").textContent = errors ? "未取得 " + errors + "件" : "";
+      $("#missing").onclick = () =>
+        dialog(
+          "未取得",
+          errors
+            ? all
+                .filter((i) => i.error)
+                .map((i) => i.title + "：" + i.error)
+                .join("\n")
+            : "未取得の項目はありません",
+        );
+      const merged = all.filter((i) =>
+        (state.recentMerged || []).includes(i.key),
+      ).length;
+      $("#notice").textContent = merged
+        ? "前回からマージ済み " + merged + "件"
+        : "";
+      $("#total").replaceChildren(
+        node(
+          "b",
+          "残り " + all.filter((i) => !done(i)).length + "件",
+          "purple",
+        ),
+        node("small", "　対象 " + all.length + "件"),
+      );
+      $("#team").textContent = state.team.some((r) => r.state === "unread")
+        ? "統括役から回答"
+        : "統括役に相談";
+    }
+    function history(item, container) {
+      for (const r of requests(item)) {
+        const box = node("div", undefined, "msg");
+        box.append(
+          node(
+            "small",
+            r.mode + " · " + new Date(r.created * 1000).toLocaleString(),
+          ),
+          node("p", r.body),
+        );
+        if (r.head) {
+          box.append(node("small", "依頼時の対象版 " + r.head.slice(0, 12)));
+          if (
+            r.pr &&
+            r.base &&
+            /^[0-9a-f]{40}$/.test(r.base) &&
+            /^[0-9a-f]{40}$/.test(r.head)
+          )
+            box.append(
+              link(
+                r.pr.split("/pull/")[0] + "/compare/" + r.base + "..." + r.head,
+                "依頼時の差分を見る ↗",
+              ),
+            );
+          if (
+            item.observation?.pr &&
+            (item.observation.pr.head !== r.head ||
+              item.observation.pr.base !== r.base)
+          )
+            box.append(node("small", "現在の対象版とは異なります", "warn"));
+        }
+        const names = {
+          reserved: "送信結果を確認中",
+          unknown: "送達・回答の対応を確認中・自動再送しません",
+          not_sent: "送信できませんでした",
+          sent: "送信済み · 回答待ち",
+          stopped: "応答を確認できません",
+          unread: "未読の回答",
+          read: "既読",
+          closed: "確認終了",
+        };
+        box.append(node("small", names[r.state] || r.state));
+        if (r.answer) box.append(node("p", r.answer));
+        if (r.state === "unread")
+          box.append(button("既読にする", () => transition(r.id, "read")));
+        if (r.state === "read")
+          box.append(button("確認を終える", () => transition(r.id, "closed")));
+        container.append(box);
+      }
+    }
+    async function transition(id, next) {
+      await post("mark", { id, state: next });
+      await load();
+    }
+    function editor(item, container) {
+      const worker = item.observation?.worker || {},
+        currentPR = item.observation?.pr || {},
+        displayed = {
+          worker: worker.thread || null,
+          pr: currentPR.url || null,
+          base: currentPR.base || null,
+          head: currentPR.head || null,
+        },
+        thread = node("section", undefined, "thread"),
+        bar = node("div", undefined, "bar");
+      bar.append(
+        node("b", "担当との相談"),
+        node("small", worker.title || "担当未確定"),
+      );
+      thread.append(bar);
+      if (worker.thread) {
+        const name = button(
+          "担当チャットを開く",
+          () => {
+            const message = "担当を開いて " + item.key;
+            copyText(message);
+            dialog(
+              "担当チャットを開く",
+              "朝報のチャットに次を送ってください。\n" + message,
+            );
+          },
+          "link",
+        );
+        thread.append(name);
+      }
+      history(item, thread);
+      if (worker.reason) thread.append(node("p", worker.reason, "warn"));
+      const d = draft(item.key),
+        choices = node("div", undefined, "choices"),
+        textarea = node("textarea");
+      textarea.setAttribute("aria-label", item.title + "への相談");
+      textarea.value = d.body;
+      textarea.placeholder = "相談内容を書く";
+      let mode = d.mode;
+      let pendingSubmission = null;
+      for (const name of ["質問", "修正依頼"])
+        choices.append(
+          button(
+            name,
+            () => {
+              mode = name;
+              pendingSubmission = null;
+              saveDraft(item.key, textarea.value, mode);
+              for (const b of choices.children)
+                b.className = b.textContent === mode ? "secondary" : "muted";
+            },
+            mode === name ? "secondary" : "muted",
+          ),
+        );
+      thread.append(choices, textarea);
+      const tools = node("div", undefined, "bar"),
+        saved = node("small", d.body ? "下書きあり" : "この端末に保存");
+      const send = button(
+        "送る",
+        async () => {
+          if (send.disabled) return;
+          send.disabled = true;
+          textarea.disabled = true;
+          if (!pendingSubmission)
+            pendingSubmission = {
+              item: item.key,
+              id: crypto.randomUUID(),
+              body: textarea.value,
+              mode,
+              displayed,
+            };
+          try {
+            await flushDraft(item.key);
+            const result = await post("send", pendingSubmission);
+            if (result.reused)
+              dialog(
+                "相談は保存済み",
+                "同じ対象版・内容の相談が既にあります。回答や送達状況を確認してください。",
+              );
+            await load();
+          } catch {
+          } finally {
+            textarea.disabled = false;
+            send.disabled = !worker.sendable || busy || !textarea.value.trim();
+          }
+        },
+        "primary",
+      );
+      const busy = state.consultations.some(
+        (r) =>
+          r.worker === worker.thread &&
+          ["reserved", "sent", "unknown"].includes(r.state),
+      );
+      send.disabled = !worker.sendable || busy || !d.body.trim();
+      textarea.oninput = () => {
+        pendingSubmission = null;
+        saveDraft(item.key, textarea.value, mode);
+        saved.textContent = "下書きを保存中";
+        send.disabled = !worker.sendable || busy || !textarea.value.trim();
+      };
+      textarea.onblur = () => {
+        flushDraft(item.key).catch(() => {});
+        setTimeout(render, 0);
+      };
+      tools.append(saved, send);
+      if (!worker.sendable)
+        tools.append(
+          button("質問をコピー", () => copyText(textarea.value), "link"),
+        );
+      thread.append(tools);
+      container.append(thread);
+    }
+    function card(item) {
+      const article = node("article");
+      article.dataset.key = item.key;
+      const row = node("div", undefined, "line");
+      row.append(node("span", unread(item) ? "●" : "", "purple"));
+      const p = item.observation?.pr,
+        issue = item.key.startsWith("gh:")
+          ? "https://github.com/" + item.key.slice(3).replace("#", "/issues/")
+          : "";
+      row.append(
+        p
+          ? link(p.url, "#" + p.url.split("/").pop() + " ↗")
+          : issue
+            ? link(issue, "#" + item.key.split("#").pop() + " ↗")
+            : node("small", "調査"),
+      );
+      const title = button(
+        item.title,
+        () => {
+          expanded.has(item.key)
+            ? expanded.delete(item.key)
+            : expanded.add(item.key);
+          render();
+        },
+        "openrow",
+      );
+      title.setAttribute("aria-expanded", String(expanded.has(item.key)));
+      row.append(title, node("span", status(item), "stage"));
+      article.append(row);
+      article.append(node("p", item.summary, "hint"));
+      if (reportQuestion(item))
+        article.append(node("p", item.question, "hint wait"));
+      for (const r of requests(item).filter(
+        (r) => r.decision && r.state !== "closed",
+      ))
+        article.append(node("p", r.decision, "hint wait"));
+      if (expanded.has(item.key)) {
+        const body = node("div", undefined, "body");
+        if (item.observation?.next)
+          body.append(node("p", "次の対応：" + item.observation.next, "desc"));
+        if (item.detail) body.append(node("p", item.detail, "desc"));
+        if (item.error)
+          body.append(node("p", "取得失敗：" + item.error, "warn"));
+        if (p) {
+          const line = node("div", undefined, "bar");
+          line.append(
+            node(
+              "small",
+              "対象版 " +
+                p.head.slice(0, 12) +
+                (p.checked
+                  ? " · PR確認 " + new Date(p.checked).toLocaleString()
+                  : ""),
+            ),
+            link(p.url + "/files", "差分を見る ↗"),
+          );
+          body.append(line);
+          if (p.ciChecked)
+            body.append(
+              node("small", "CI確認 " + new Date(p.ciChecked).toLocaleString()),
+            );
+        }
+        if (item.observation?.workerChecked)
+          body.append(
+            node(
+              "small",
+              "担当確認 " +
+                new Date(item.observation.workerChecked).toLocaleString(),
+            ),
+          );
+        if (item.observation?.reviewChecked)
+          body.append(
+            node(
+              "small",
+              "レビュー確認 " +
+                new Date(item.observation.reviewChecked).toLocaleString(),
+            ),
+          );
+        if (item.observation?.worker?.report) {
+          const report = node("details", undefined, "thread");
+          report.append(
+            node("summary", "担当の最新報告（取得分）"),
+            node("p", item.observation.worker.report, "msg"),
+          );
+          body.append(report);
+        }
+        if (reportQuestion(item))
+          body.append(
+            button("確認を終える", async () => {
+              await post("dismiss-question", { item: item.key });
+              await load();
+            }),
+          );
+        editor(item, body);
+        article.append(body);
+      }
+      return article;
+    }
+    function render() {
+      head();
+      const board = $("#board"),
+        focus = document.activeElement,
+        focused = focus?.closest("article");
+      if (focused && focus.tagName === "TEXTAREA") {
+        for (const old of board.querySelectorAll("article")) {
+          if (old === focused) continue;
+          const item = state.items.find((i) => i.key === old.dataset.key);
+          if (item) old.replaceWith(card(item));
+        }
+        return;
+      }
+      const groups = [...new Set(state.items.map((i) => i.group))],
+        fragment = document.createDocumentFragment();
+      for (const group of groups) {
+        const items = state.items.filter(
+          (i) => i.group === group && visible(i),
+        );
+        if (!items.length) continue;
+        const details = node("details", undefined, "group");
+        details.open = openGroups.has(group);
+        details.ontoggle = () =>
+          details.open ? openGroups.add(group) : openGroups.delete(group);
+        const summary = node("summary");
+        summary.append(
+          node("span", "›", "arrow"),
+          node("h2", group),
+          node("span", items.length + "件", "count"),
+        );
+        details.append(summary);
+        const edges = items.filter((i) => i.dependencies?.length);
+        if (edges.length) {
+          const toggle = button(
+            "依存関係",
+            () => {
+              graphGroups.has(group)
+                ? graphGroups.delete(group)
+                : graphGroups.add(group);
+              render();
+            },
+            "dep",
+          );
+          toggle.setAttribute("aria-pressed", String(graphGroups.has(group)));
+          details.append(toggle);
+          if (graphGroups.has(group)) {
+            const chain = node("div", undefined, "chain");
+            for (const item of edges)
+              chain.append(
+                node(
+                  "span",
+                  item.dependencies
+                    .map(
+                      (k) => state.items.find((x) => x.key === k)?.title || k,
+                    )
+                    .join("、") +
+                    " → " +
+                    item.title,
+                  "node",
+                ),
+              );
+            details.append(chain);
+          }
+        }
+        for (const item of items) details.append(card(item));
+        fragment.append(details);
+      }
+      if (!fragment.childNodes.length)
+        fragment.append(node("div", "該当する項目はありません。", "empty"));
+      board.replaceChildren(fragment);
+    }
+    function showDialog(title) {
+      const d = $("#modal");
+      d.replaceChildren();
+      const bar = node("div", undefined, "bar");
+      bar.append(
+        node("h2", title),
+        button("閉じる", () => d.close(), "link"),
+      );
+      d.append(bar);
+      if (!d.open) d.showModal();
+      return d;
+    }
+    function dialog(title, text) {
+      const d = showDialog(title);
+      d.append(node("p", text, "msg"));
+    }
+    async function copyText(value) {
+      if (!value.trim()) return;
+      try {
+        await navigator.clipboard.writeText(value);
+        $("#notice").textContent = "コピーしました";
+      } catch {
+        dialog("コピー", value);
+      }
+    }
+    function scope() {
+      const d = showDialog("フィルター"),
+        groups = [...new Set(state.items.map((i) => i.group))],
+        choices = [],
+        hideLabel = node("label", undefined, "check"),
+        hide = node("input");
+      hide.type = "checkbox";
+      hide.checked = !!state.hideDone;
+      hideLabel.append(hide, document.createTextNode("完了を隠す"));
+      d.append(hideLabel);
+      for (const group of groups) {
+        const label = node("label", undefined, "check"),
+          box = node("input");
+        box.type = "checkbox";
+        box.checked = !state.excluded.includes(group);
+        label.append(box, document.createTextNode(group));
+        d.append(label);
+        choices.push([group, box]);
+      }
+      d.append(
+        button(
+          "一覧に反映",
+          async () => {
+            await post("exclude", {
+              groups: choices.filter(([, b]) => !b.checked).map(([g]) => g),
+              hideDone: hide.checked,
+            });
+            d.close();
+            await load();
+          },
+          "primary",
+        ),
+      );
+    }
+    function team() {
+      const d = showDialog("統括役に相談"),
+        visibleKeys = new Set(
+          state.items
+            .filter((i) => !state.excluded.includes(i.group))
+            .map((i) => i.key),
+        ),
+        selected = new Set(
+          (state.teamSelected || []).filter((key) => visibleKeys.has(key)),
+        );
+      let pendingSubmission = null;
+      d.append(node("p", "一緒に確認したい対象を選んでください。", "muted"));
+      const list = node("div", undefined, "team-list");
+      for (const item of state.items.filter(
+        (i) => !state.excluded.includes(i.group),
+      )) {
+        const label = node("label", undefined, "check"),
+          box = node("input");
+        box.type = "checkbox";
+        box.checked = selected.has(item.key);
+        box.onchange = () => {
+          box.checked ? selected.add(item.key) : selected.delete(item.key);
+          pendingSubmission = null;
+          post("team-selection", { items: [...selected] }).catch(() => {});
+        };
+        label.append(box, document.createTextNode(item.title));
+        list.append(label);
+      }
+      d.append(list);
+      const input = node("textarea");
+      input.placeholder = "統括役への相談";
+      input.value = draft("__team__").body;
+      input.oninput = () => {
+        pendingSubmission = null;
+        saveDraft("__team__", input.value, "質問");
+      };
+      d.append(input);
+      const submit = button(
+        "相談を保存",
+        async () => {
+          if (submit.disabled) return;
+          submit.disabled = true;
+          input.disabled = true;
+          for (const box of list.querySelectorAll("input")) box.disabled = true;
+          if (!pendingSubmission)
+            pendingSubmission = {
+              id: crypto.randomUUID(),
+              items: [...selected],
+              body: input.value,
+            };
+          try {
+            await flushDraft("__team__");
+            const r = await post("team", pendingSubmission);
+            d.close();
+            dialog(
+              "相談を保存しました",
+              (r.reused
+                ? "同じ相談は保存済みです。対象版は最初に保存した時点のものです。\n"
+                : "") +
+                (r.waiting === 1
+                  ? "朝報のチャットで「相談した」と伝えてください。"
+                  : "朝報のチャットで「相談した " +
+                    r.id +
+                    "」と伝えてください。"),
+            );
+            await load();
+          } catch {
+          } finally {
+            submit.disabled = false;
+            input.disabled = false;
+            for (const box of list.querySelectorAll("input"))
+              box.disabled = false;
+          }
+        },
+        "primary",
+      );
+      d.append(submit);
+      for (const row of state.team) {
+        d.append(
+          node(
+            "small",
+            "依頼 " +
+              row.id +
+              " · " +
+              ({
+                waiting: "合図待ち",
+                unread: "未読",
+                read: "既読",
+                closed: "確認終了",
+              }[row.state] || row.state),
+          ),
+        );
+        try {
+          d.append(
+            node(
+              "small",
+              "対象: " +
+                JSON.parse(row.targets)
+                  .map((item) => item.title)
+                  .join("、"),
+            ),
+          );
+        } catch {}
+        d.append(node("p", row.body, "msg"));
+        if (row.answer) d.append(node("p", row.answer, "msg"));
+        if (row.state === "unread")
+          d.append(
+            button("既読にする", async () => {
+              await post("team-mark", { id: row.id, state: "read" });
+              await load();
+              team();
+            }),
+          );
+        if (row.state === "read")
+          d.append(
+            button("確認を終える", async () => {
+              await post("team-mark", { id: row.id, state: "closed" });
+              await load();
+              team();
+            }),
+          );
+      }
+    }
+    async function load() {
+      const sequence = ++loadVersion,
+        startedAt = saveVersion;
+      try {
+        const next = await api("state");
+        if (sequence < appliedLoad) return;
+        appliedLoad = sequence;
+        for (const [item, saved] of savedDrafts) {
+          if (saved.version > startedAt) next.drafts[item] = saved.value;
+          else savedDrafts.delete(item);
+        }
+        const serialized = JSON.stringify(next);
+        if (serialized === lastState) return;
+        lastState = serialized;
+        state = next;
+        const checks = state.items
+          .map((i) => i.checked)
+          .filter(Boolean)
+          .sort();
+        lastStamp = checks.at(-1) || "";
+        if (!initialized) {
+          for (const item of state.items) openGroups.add(item.group);
+          initialized = true;
+        }
+        render();
+      } catch (e) {
+        notify(e);
+      }
+    }
+    $("#scope").onclick = scope;
+    $("#team").onclick = team;
+    $("#refresh").onclick = async () => {
+      try {
+        await post("refresh", {});
+        await load();
+      } catch {}
+    };
+    $("#theme").onclick = () => {
+      theme =
+        (theme ||
+          (matchMedia("(prefers-color-scheme: dark)").matches
+            ? "dark"
+            : "light")) === "light"
+          ? "dark"
+          : "light";
+      document.documentElement.style.colorScheme = theme;
+    };
+    load();
+    setInterval(load, 2000);
+  </script>
+</html>

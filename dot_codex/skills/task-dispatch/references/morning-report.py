@@ -1,0 +1,748 @@
+"""Serve a morning report and its consultations on loopback."""
+
+import argparse
+import concurrent.futures
+import contextlib
+import fcntl
+import json
+import os
+import re
+import secrets
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import morning_delivery as delivery
+import morning_observe as observe
+import morning_store as store
+
+THREAD = re.compile(r"[A-Za-z0-9_-]{1,128}\Z", re.ASCII)
+LIMIT = 32768
+
+
+def report_at(path):
+    return observe.validate_report(json.loads(Path(path).read_text()))
+
+
+def report_thread(report):
+    thread = report["reportThread"]
+    if not THREAD.fullmatch(thread) or thread != os.environ.get("CODEX_THREAD_ID"):
+        raise ValueError("この報告スレッドと一致しません")
+    return thread
+
+
+def database(desk, thread):
+    root = Path(desk) / "runs" / "morning"
+    root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    return root / (thread + ".sqlite3")
+
+
+def request_id(value):
+    if not isinstance(value, str):
+        raise ValueError("依頼番号が不正")
+    parsed = uuid.UUID(value)
+    if str(parsed) != value:
+        raise ValueError("依頼番号が不正")
+    return value
+
+
+def text(value, maximum=16000):
+    if not isinstance(value, str) or len(value) > maximum:
+        raise ValueError("入力が不正")
+    return value
+
+
+class App:
+    def __init__(self, desk, report_path, thread):
+        self.desk = Path(desk)
+        self.report_path = Path(report_path).resolve()
+        self.thread = thread
+        self.db_path = database(self.desk, thread)
+        self.refresh_lock = threading.Lock()
+        self.poll_lock = threading.Lock()
+        self.polling = set()
+        with self.db() as db:
+            db.execute(
+                "UPDATE consultations SET state='unknown' WHERE state='reserved'"
+            )
+            rows = db.execute(
+                "SELECT id FROM consultations WHERE state IN ('sent', 'unknown')"
+            ).fetchall()
+        for row in rows:
+            self.start_poll(row["id"])
+
+    @contextlib.contextmanager
+    def db(self):
+        db = store.connect(self.db_path)
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
+
+    def report(self):
+        report = report_at(self.report_path)
+        if report["reportThread"] != self.thread:
+            raise ValueError("報告スレッドが変わりました")
+        return report
+
+    def item(self, key):
+        matches = [item for item in self.report()["items"] if item["key"] == key]
+        if len(matches) != 1:
+            raise ValueError("報告対象ではありません")
+        return matches[0]
+
+    def state(self):
+        report = self.report()
+        with self.db() as db:
+            snapshots = {
+                row["item"]: dict(row) for row in db.execute("SELECT * FROM snapshots")
+            }
+            drafts = {
+                row["item"]: {"body": row["body"], "mode": row["mode"]}
+                for row in db.execute("SELECT * FROM drafts")
+            }
+            consultations = [
+                dict(row)
+                for row in db.execute("SELECT * FROM consultations ORDER BY created")
+            ]
+            team = [
+                dict(row)
+                for row in db.execute(
+                    "SELECT * FROM team_requests WHERE report_thread=? ORDER BY created",
+                    (self.thread,),
+                )
+            ]
+            settings = {
+                row["key"]: json.loads(row["value"])
+                for row in db.execute("SELECT * FROM settings")
+            }
+        items = []
+        for source in report["items"]:
+            item = dict(source)
+            snap = snapshots.get(item["key"])
+            if snap:
+                observation = json.loads(snap["data"])
+                item["observation"] = observation
+                item["checked"] = snap["checked"]
+                errors = [
+                    snap["error"],
+                    observation.get("workerError"),
+                    observation.get("prError"),
+                    observation.get("reviewError"),
+                    (observation.get("pr") or {}).get("ciError"),
+                ]
+                item["error"] = "・".join(x for x in errors if x)
+            else:
+                item["error"] = "未取得"
+            items.append(item)
+        return {
+            "items": items,
+            "drafts": drafts,
+            "consultations": consultations,
+            "team": team,
+            "excluded": settings.get("excluded", []),
+            "teamSelected": settings.get("teamSelected", []),
+            "dismissedQuestions": settings.get("dismissedQuestions", {}),
+            "hideDone": settings.get("hideDone", False),
+            "recentMerged": settings.get("recentMerged", []),
+            "refreshing": self.refresh_lock.locked(),
+        }
+
+    def refresh(self):
+        if not self.refresh_lock.acquire(blocking=False):
+            return
+        threading.Thread(target=self._refresh, daemon=True).start()
+
+    def _refresh(self):
+        try:
+            items = self.report()["items"]
+            merged = []
+            try:
+                reviews = observe.crew_states() if items else {}
+            except (
+                OSError,
+                subprocess.SubprocessError,
+                ValueError,
+                KeyError,
+                TypeError,
+            ):
+                reviews = None
+
+            def one(item):
+                key = item["key"]
+                with self.db() as db:
+                    prior = db.execute(
+                        "SELECT data FROM snapshots WHERE item=?", (key,)
+                    ).fetchone()
+                old = json.loads(prior["data"]) if prior else {}
+                try:
+                    value = observe.observe(self.desk, item, old, reviews)
+                    old_pr, new_pr = old.get("pr") or {}, value.get("pr") or {}
+                    if (
+                        old_pr.get("state")
+                        and old_pr["state"] != "MERGED"
+                        and new_pr.get("state") == "MERGED"
+                    ):
+                        merged.append(item["key"])
+                    with self.db() as db:
+                        store.snapshot(db, key, value, value["checked"])
+                except (
+                    OSError,
+                    subprocess.SubprocessError,
+                    ValueError,
+                    KeyError,
+                    TypeError,
+                ):
+                    with self.db() as db:
+                        store.snapshot_error(db, key, "台帳または担当を取得できません")
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+                list(pool.map(one, items))
+            with self.db() as db:
+                store.setting(db, "recentMerged", merged)
+        finally:
+            self.refresh_lock.release()
+
+    def send(self, data):
+        key = text(data.get("item"), 512)
+        item = self.item(key)
+        ident = request_id(data.get("id"))
+        body, mode = text(data.get("body")), data.get("mode")
+        displayed = data.get("displayed")
+        if not isinstance(displayed, dict):
+            raise ValueError("表示中の担当と対象版を確認できません")
+        if not body.strip() or mode not in ("質問", "修正依頼"):
+            raise ValueError("相談内容を入力してください")
+        with self.db() as db:
+            existing = db.execute(
+                "SELECT * FROM consultations WHERE id=?", (ident,)
+            ).fetchone()
+            snap = db.execute("SELECT * FROM snapshots WHERE item=?", (key,)).fetchone()
+        if existing:
+            original = {
+                "worker": existing["worker"],
+                "pr": existing["pr"],
+                "base": existing["base"],
+                "head": existing["head"],
+            }
+            if (existing["item"], existing["body"], existing["mode"]) != (
+                key,
+                body,
+                mode,
+            ) or displayed != original:
+                raise ValueError("依頼番号が重複しています")
+            return {"id": ident, "reused": True}
+        if not snap or snap["error"]:
+            raise ValueError("更新して担当と対象版を確認してください")
+        old = json.loads(snap["data"])
+        if old.get("workerError") or old.get("prError"):
+            raise ValueError("担当または対象版を取得できません")
+        old_worker = old.get("worker") or {}
+        old_pr = old.get("pr") or {}
+        expected = {
+            "worker": old_worker.get("thread"),
+            "pr": old_pr.get("url"),
+            "base": old_pr.get("base"),
+            "head": old_pr.get("head"),
+        }
+        if displayed != expected:
+            raise ValueError(
+                "表示後に担当または対象版が変わりました。更新して確認してください"
+            )
+        entry, path = observe.ledger(self.desk, key)
+        worker = observe.owner(self.desk, key, entry, path)
+        previous_worker = old.get("worker") or {}
+        if not worker.get("sendable") or worker.get("thread") != previous_worker.get(
+            "thread"
+        ):
+            raise ValueError(
+                worker.get("reason") or "担当が変わりました。更新してください"
+            )
+        prior_pr = old.get("pr")
+        pr_url = entry.get("pr") or ""
+        if pr_url != (prior_pr or {}).get("url", ""):
+            raise ValueError("対象PRが変わりました。更新してください")
+        current = observe.pr_snapshot(pr_url) if pr_url else None
+        if current and (current["head"], current["base"]) != (
+            prior_pr["head"],
+            prior_pr["base"],
+        ):
+            raise ValueError("対象版が変わりました。更新して差分を確認してください")
+        head = current["head"] if current else None
+        base = current["base"] if current else None
+        baseline = delivery.position(worker["thread"])
+        try:
+            with self.db() as db:
+                db.execute("BEGIN IMMEDIATE")
+                duplicate = db.execute(
+                    "SELECT id FROM consultations WHERE item=? AND worker=? AND head IS ? AND base IS ? AND pr IS ? AND body=? AND mode=? AND state IN ('reserved','unknown','sent','unread','read') ORDER BY created LIMIT 1",
+                    (key, worker["thread"], head, base, pr_url or None, body, mode),
+                ).fetchone()
+                if duplicate:
+                    return {"id": duplicate["id"], "reused": True}
+                created = store.reserve(
+                    db,
+                    ident,
+                    key,
+                    worker["thread"],
+                    head,
+                    body,
+                    mode,
+                    baseline,
+                    pr_url or None,
+                    base,
+                )
+        except sqlite3.IntegrityError:
+            raise ValueError("同じ担当への相談が未完了です") from None
+        if created:
+            threading.Thread(
+                target=self._send,
+                args=(
+                    ident,
+                    item,
+                    worker["thread"],
+                    head,
+                    body,
+                    mode,
+                    pr_url or None,
+                    base,
+                    baseline,
+                ),
+                daemon=True,
+            ).start()
+        return {"id": ident, "reused": not created}
+
+    def _send(self, ident, item, worker, head, body, mode, pr, base, baseline):
+        context = item["key"]
+        prompt = delivery.prompt(ident, context, head, body, mode, pr, base)
+        try:
+            outcome, turn = delivery.send(worker, prompt)
+        except Exception:
+            outcome, turn = "unknown", None
+        if outcome == "sent" and turn == baseline:
+            outcome = "unknown"
+        with self.db() as db:
+            store.delivery(db, ident, outcome, turn)
+        if outcome in ("sent", "unknown"):
+            self.start_poll(ident)
+
+    def start_poll(self, ident):
+        with self.poll_lock:
+            if ident in self.polling:
+                return
+            self.polling.add(ident)
+        threading.Thread(target=self._poll, args=(ident,), daemon=True).start()
+
+    def _poll(self, ident):
+        try:
+            while True:
+                with self.db() as db:
+                    row = db.execute(
+                        "SELECT * FROM consultations WHERE id=?", (ident,)
+                    ).fetchone()
+                if not row or row["state"] not in ("sent", "unknown"):
+                    return
+                if row["state"] == "unknown":
+                    prompt = delivery.prompt(
+                        row["id"],
+                        row["item"],
+                        row["head"],
+                        row["body"],
+                        row["mode"],
+                        row["pr"],
+                        row["base"],
+                    )
+                    if row["turn"]:
+                        status, response = delivery.observe_turn(
+                            row["worker"], row["turn"]
+                        )
+                        if (
+                            status == "answered"
+                            and response
+                            and delivery.receipt_state(response, ident) == "conflict"
+                        ):
+                            with self.db() as db:
+                                store.conflict(db, ident, row["turn"])
+                            return
+                        if (
+                            status == "answered"
+                            and response
+                            and delivery.has_receipt(response, ident)
+                        ):
+                            response = delivery.clean_receipt(response, ident)
+                            with self.db() as db:
+                                store.answer_uncertain_turn(
+                                    db,
+                                    ident,
+                                    row["turn"],
+                                    response,
+                                    delivery.decision(response),
+                                )
+                            return
+                        time.sleep(15)
+                        continue
+                    try:
+                        receipt = delivery.find_receipt(
+                            row["worker"], row["baseline"], ident
+                        )
+                    except delivery.ReadUnavailable:
+                        time.sleep(15)
+                        continue
+                    if receipt:
+                        receipt_turn, response = receipt
+                        response = delivery.clean_receipt(response, ident)
+                        with self.db() as db:
+                            store.answer_uncertain_turn(
+                                db,
+                                ident,
+                                receipt_turn,
+                                response,
+                                delivery.decision(response),
+                            )
+                        return
+                    try:
+                        turn = delivery.find_delivery(
+                            row["worker"], row["baseline"], prompt
+                        )
+                    except delivery.ReadUnavailable:
+                        time.sleep(15)
+                        continue
+                    if turn:
+                        with self.db() as db:
+                            store.reconciled(db, ident, turn)
+                        continue
+                    time.sleep(15)
+                    continue
+                status, answer = delivery.observe_turn(row["worker"], row["turn"])
+                if status in ("answered", "stopped") and answer:
+                    with self.db() as db:
+                        if status == "answered":
+                            if delivery.receipt_state(answer, ident) == "conflict":
+                                store.conflict(db, ident, row["turn"])
+                                return
+                            answer = delivery.clean_receipt(answer, ident)
+                            store.answer(
+                                db,
+                                ident,
+                                row["turn"],
+                                answer,
+                                delivery.decision(answer),
+                            )
+                        else:
+                            store.stopped(db, ident, row["turn"], answer)
+                    return
+                time.sleep(5 if status == "pending" else 15)
+        finally:
+            with self.poll_lock:
+                self.polling.discard(ident)
+
+    def action(self, name, data):
+        if not isinstance(data, dict):
+            raise ValueError("入力が不正")
+        if name == "refresh":
+            self.refresh()
+            return {}
+        if name == "draft":
+            key = text(data.get("item"), 512)
+            if key != "__team__":
+                self.item(key)
+            with self.db() as db:
+                store.save_draft(db, key, text(data.get("body")), data.get("mode"))
+            return {}
+        if name == "send":
+            return self.send(data)
+        if name == "dismiss-question":
+            item = self.item(text(data.get("item"), 512))
+            question = item.get("question", "")
+            if not question:
+                raise ValueError("確認事項がありません")
+            with self.db() as db:
+                row = db.execute(
+                    "SELECT value FROM settings WHERE key='dismissedQuestions'"
+                ).fetchone()
+                dismissed = json.loads(row["value"]) if row else {}
+                dismissed[item["key"]] = question
+                store.setting(db, "dismissedQuestions", dismissed)
+            return {}
+        if name in ("mark", "team-mark"):
+            ident = request_id(data.get("id"))
+            with self.db() as db:
+                changed = (
+                    store.mark(db, ident, data.get("state"))
+                    if name == "mark"
+                    else store.team_mark(db, ident, data.get("state"))
+                )
+            if not changed:
+                raise ValueError("状態が変わりました。更新してください")
+            return {}
+        if name in ("exclude", "team-selection"):
+            field = "groups" if name == "exclude" else "items"
+            values = data.get(field)
+            report = self.report()
+            allowed = {
+                item["group"] if name == "exclude" else item["key"]
+                for item in report["items"]
+            }
+            if not isinstance(values, list) or any(
+                not isinstance(v, str) or v not in allowed for v in values
+            ):
+                raise ValueError("選択対象が不正")
+            if name == "exclude" and not isinstance(data.get("hideDone"), bool):
+                raise ValueError("完了項目の設定が不正")
+            with self.db() as db:
+                if name == "team-selection":
+                    db.execute("BEGIN IMMEDIATE")
+                    row = db.execute(
+                        "SELECT value FROM settings WHERE key='excluded'"
+                    ).fetchone()
+                    excluded = json.loads(row["value"]) if row else []
+                    if any(
+                        item["key"] in values and item["group"] in excluded
+                        for item in report["items"]
+                    ):
+                        raise ValueError("除外中の項目は選択できません")
+                store.setting(
+                    db,
+                    "excluded" if name == "exclude" else "teamSelected",
+                    list(dict.fromkeys(values)),
+                )
+                if name == "exclude":
+                    store.setting(db, "hideDone", data["hideDone"])
+            return {}
+        if name == "team":
+            ident, body, keys = (
+                request_id(data.get("id")),
+                text(data.get("body")),
+                data.get("items"),
+            )
+            if not isinstance(keys, list) or not keys or len(set(keys)) != len(keys):
+                raise ValueError("相談対象を選択してください")
+            targets = []
+            with self.db() as db:
+                db.execute("BEGIN IMMEDIATE")
+                row = db.execute(
+                    "SELECT value FROM settings WHERE key='excluded'"
+                ).fetchone()
+                excluded = json.loads(row["value"]) if row else []
+                for key in keys:
+                    item = self.item(key)
+                    if item["group"] in excluded:
+                        raise ValueError("除外中の項目は相談できません")
+                    row = db.execute(
+                        "SELECT data FROM snapshots WHERE item=?", (key,)
+                    ).fetchone()
+                    value = json.loads(row["data"]) if row else {}
+                    targets.append(
+                        {"key": key, "title": item["title"], "pr": value.get("pr")}
+                    )
+                ident, created = store.team_reserve(
+                    db, ident, self.thread, targets, body
+                )
+                db.execute(
+                    "DELETE FROM drafts WHERE item='__team__' AND body=?", (body,)
+                )
+                count = db.execute(
+                    "SELECT count(*) FROM team_requests WHERE report_thread=? AND state='waiting'",
+                    (self.thread,),
+                ).fetchone()[0]
+            return {"id": ident, "waiting": count, "reused": not created}
+        raise ValueError("不明な操作")
+
+
+def handler(app, token):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def emit(self, code, value, mime="application/json"):
+            raw = (
+                value
+                if isinstance(value, bytes)
+                else json.dumps(value, ensure_ascii=False).encode()
+            )
+            self.send_response(code)
+            self.send_header("Content-Type", mime + "; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+            )
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def do_GET(self):
+            if self.headers.get("Host") != self.server.expected_host:
+                return self.emit(403, {"error": "アクセスできません"})
+            if self.path == token:
+                return self.emit(
+                    200,
+                    Path(__file__).with_name("morning.html").read_bytes(),
+                    "text/html",
+                )
+            if self.path == token + "state":
+                try:
+                    return self.emit(200, app.state())
+                except (OSError, ValueError, sqlite3.Error):
+                    return self.emit(503, {"error": "報告を読み取れません"})
+            return self.emit(404, {"error": "見つかりません"})
+
+        def do_POST(self):
+            origin = "http://" + self.server.expected_host
+            if (
+                self.headers.get("Host") != self.server.expected_host
+                or self.headers.get("Origin") != origin
+                or self.headers.get("Content-Type") != "application/json"
+                or not self.path.startswith(token)
+            ):
+                return self.emit(403, {"error": "アクセスできません"})
+            try:
+                length = int(self.headers.get("Content-Length", "-1"))
+                if length < 0 or length > LIMIT:
+                    raise ValueError("入力が長すぎます")
+                data = json.loads(self.rfile.read(length))
+                return self.emit(200, app.action(self.path[len(token) :], data))
+            except ValueError as exc:
+                return self.emit(409, {"error": str(exc) or "入力を確認してください"})
+            except (TypeError, KeyError, sqlite3.Error):
+                return self.emit(
+                    409,
+                    {
+                        "error": "操作を完了できません。入力・担当・対象版を確認してください。"
+                    },
+                )
+            except (OSError, subprocess.SubprocessError):
+                return self.emit(503, {"error": "担当または対象版を取得できません"})
+
+    return Handler
+
+
+def serve(desk, report_path):
+    report = report_at(report_path)
+    thread = report_thread(report)
+    path = database(desk, thread)
+    lock = path.with_suffix(".lock").open("a+")
+    metadata = path.with_suffix(".json")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        previous = json.loads(metadata.read_text())
+        if previous.get("report") != str(Path(report_path).resolve()):
+            raise ValueError("同じスレッドで別の報告が開いています")
+        print(previous["url"], flush=True)
+        return
+    app = App(desk, report_path, thread)
+    token = "/" + secrets.token_urlsafe(24) + "/"
+    with ThreadingHTTPServer(("127.0.0.1", 0), handler(app, token)) as server:
+        server.expected_host = "127.0.0.1:" + str(server.server_port)
+        url = "http://" + server.expected_host + token
+        fd = os.open(metadata, os.O_CREAT | os.O_TRUNC | os.O_WRONLY, 0o600)
+        with os.fdopen(fd, "w") as output:
+            json.dump(
+                {
+                    "url": url,
+                    "report": str(Path(report_path).resolve()),
+                    "pid": os.getpid(),
+                },
+                output,
+            )
+        app.refresh()
+        print(url, flush=True)
+        server.serve_forever()
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--desk", type=Path, default=Path.home() / "agent-desk")
+    parser.add_argument("--report", required=True, type=Path)
+    sub = parser.add_subparsers(dest="operation", required=True)
+    sub.add_parser("serve")
+    sub.add_parser("start")
+    read = sub.add_parser("team-read")
+    read.add_argument("id", nargs="?")
+    reply = sub.add_parser("team-reply")
+    reply.add_argument("id")
+    worker = sub.add_parser("worker-info")
+    worker.add_argument("key")
+    args = parser.parse_args()
+    report = report_at(args.report)
+    thread = report_thread(report)
+    if args.operation == "serve":
+        serve(args.desk, args.report)
+    elif args.operation == "start":
+        command = [
+            sys.executable,
+            str(Path(__file__).resolve()),
+            "--desk",
+            str(args.desk),
+            "--report",
+            str(args.report),
+            "serve",
+        ]
+        process = subprocess.Popen(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            start_new_session=True,
+        )
+        line = process.stdout.readline().strip()
+        if not line.startswith("http://127.0.0.1:"):
+            raise ValueError("画面を開始できません")
+        print(line)
+    elif args.operation == "worker-info":
+        if not any(item["key"] == args.key for item in report["items"]):
+            raise ValueError("報告対象ではありません")
+        entry, path = observe.ledger(args.desk, args.key)
+        target = observe.owner(args.desk, args.key, entry, path)
+        if not target.get("thread"):
+            raise ValueError("担当を照合できません")
+        print(json.dumps(target, ensure_ascii=False))
+    else:
+        with store.connect(database(args.desk, thread)) as db:
+            if args.operation == "team-read":
+                ident = request_id(args.id) if args.id else None
+                if ident is None:
+                    rows = db.execute(
+                        "SELECT id FROM team_requests WHERE report_thread=? AND state='waiting' ORDER BY created",
+                        (thread,),
+                    ).fetchall()
+                    if len(rows) != 1:
+                        raise ValueError(
+                            "未処理の相談が1件ではありません。依頼番号を指定してください: "
+                            + ", ".join(row["id"] for row in rows)
+                        )
+                    ident = rows[0]["id"]
+                row = db.execute(
+                    "SELECT id,targets,body,state FROM team_requests WHERE id=? AND report_thread=?",
+                    (ident, thread),
+                ).fetchone()
+                if not row or row["state"] != "waiting":
+                    raise ValueError("相談が見つからないか、回答済みです")
+                result = dict(row)
+                result["targets"] = json.loads(result["targets"])
+                print(json.dumps(result, ensure_ascii=False))
+            else:
+                ident = request_id(args.id)
+                answer = sys.stdin.read(LIMIT + 1)
+                if len(answer) > LIMIT or not store.team_reply(
+                    db, ident, thread, answer
+                ):
+                    raise ValueError("相談に回答を保存できません")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, sqlite3.Error, json.JSONDecodeError) as exc:
+        print(str(exc), file=sys.stderr)
+        sys.exit(1)
