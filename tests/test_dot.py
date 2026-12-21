@@ -382,6 +382,85 @@ class SyncCheckoutsTest(unittest.TestCase):
         relinked = self.target("app", setup=(("link",),), follows_commit=True)
         self.assertEqual(self.setup_runs(relinked), (0, [["link"]]))
 
+    def test_pr_wake_install_and_restart_check_follow_setup(self):
+        self.init(self.root / "pr-wake")
+        configured = next(
+            target for target in cli.AGENT_TOOLS if target.name == "pr-wake"
+        )
+        app = configured._replace(path=self.root / "pr-wake")
+        self.assertEqual(app.repo, "git@github.com:riii111/pr-wake.git")
+        with mock.patch.object(cli, "watch_pid", return_value=("unavailable", None)):
+            code, printed = self.sync([app], failing=["scripts/install.sh"])
+            self.assertEqual(code, 1)
+            self.assertIn("watch restart was not verified", printed)
+            code, printed = self.sync([app])
+            self.assertEqual(code, 0)
+            self.assertEqual(self.calls[-1], ["scripts/install.sh"])
+            self.assertIn("watch restart was not verified", printed)
+            code, printed = self.sync([app])
+            self.assertEqual(code, 0)
+            self.assertNotIn("watch restart was not verified", printed)
+            code, printed = self.sync([app], force=True)
+            self.assertEqual(code, 0)
+            self.assertEqual(self.calls[-1], ["scripts/install.sh"])
+            self.assertIn("watch restart was not verified", printed)
+
+    def test_watch_pid_distinguishes_running_stopped_and_failed_queries(self):
+        label = "io.github.riii111.pr-wake.watch"
+        for output, expected in (
+            (f"PID\tStatus\tLabel\n123\t0\t{label}\n", ("running", 123)),
+            (f"PID\tStatus\tLabel\n-\t0\t{label}\n", ("stopped", None)),
+            ("PID\tStatus\tLabel\n", ("stopped", None)),
+            ("", ("unavailable", None)),
+        ):
+            with (
+                self.subTest(output=output),
+                mock.patch.object(cli.sys, "platform", "darwin"),
+                mock.patch.object(
+                    cli.subprocess,
+                    "run",
+                    return_value=subprocess.CompletedProcess([], 0, stdout=output),
+                ),
+            ):
+                self.assertEqual(cli.watch_pid(), expected)
+        with (
+            mock.patch.object(cli.sys, "platform", "darwin"),
+            mock.patch.object(
+                cli.subprocess,
+                "run",
+                return_value=subprocess.CompletedProcess([], 1, stdout=""),
+            ),
+        ):
+            self.assertEqual(cli.watch_pid(), ("unavailable", None))
+        with mock.patch.object(cli.sys, "platform", "linux"):
+            self.assertEqual(cli.watch_pid(), ("unavailable", None))
+
+    def test_watch_restart_reports_pid_change_or_unverified(self):
+        for states, expected in (
+            ([("stopped", None), ("running", 456)], "PID changed from 123 to 456"),
+            ([("unavailable", None)], "restart was not verified"),
+            ([("running", 123)], "restart was not verified"),
+        ):
+            with (
+                self.subTest(states=states),
+                mock.patch.object(cli, "watch_pid", side_effect=states),
+                mock.patch.object(
+                    cli.time,
+                    "monotonic",
+                    side_effect=[0, 1, 45] if len(states) > 1 else [0, 45],
+                ),
+                mock.patch.object(cli.time, "sleep"),
+                mock.patch("sys.stdout") as stdout,
+            ):
+                cli.report_watch_restart(("running", 123), True)
+                printed = "".join(call.args[0] for call in stdout.write.call_args_list)
+                self.assertIn(expected, printed)
+
+    def test_stopped_watch_is_not_started_or_polled(self):
+        with mock.patch.object(cli, "watch_pid") as query:
+            cli.report_watch_restart(("stopped", None), True)
+            query.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
