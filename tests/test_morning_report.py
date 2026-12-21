@@ -1,0 +1,389 @@
+import http.client
+import importlib
+import importlib.util
+import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import uuid
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1] / "dot_codex/skills/task-dispatch/references"
+sys.path.insert(0, str(ROOT))
+spec = importlib.util.spec_from_file_location(
+    "morning_report", ROOT / "morning-report.py"
+)
+report = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(report)
+observe = importlib.import_module("morning_observe")
+store = importlib.import_module("morning_store")
+
+HEAD = "a" * 40
+BASE = "c" * 40
+PR = "https://github.com/example/repo/pull/5"
+KEY = "gh:example/repo#1"
+
+
+class MorningReportTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.desk = Path(self.temp.name)
+        self.path = self.desk / "report.json"
+        self.path.write_text(
+            json.dumps(
+                {
+                    "reportThread": "thread",
+                    "items": [
+                        {
+                            "key": KEY,
+                            "group": "project",
+                            "title": "title",
+                            "summary": "summary",
+                        }
+                    ],
+                }
+            )
+        )
+        self.app = report.App(self.desk, self.path, "thread")
+        observation = {
+            "worker": {"thread": "worker", "sendable": True},
+            "pr": {"url": PR, "head": HEAD, "base": BASE},
+            "checked": "2026-01-01T00:00:00Z",
+        }
+        with self.app.db() as db:
+            store.snapshot(db, KEY, observation, observation["checked"])
+
+    def test_send_resolves_target_and_rejects_stale_head(self):
+        sent = threading.Event()
+        calls = []
+
+        def fake_send(worker, prompt):
+            calls.append((worker, prompt))
+            sent.set()
+            return "unknown", None
+
+        with (
+            patch.object(
+                observe, "ledger", return_value=({"pr": PR}, Path("item.yaml"))
+            ),
+            patch.object(
+                observe, "owner", return_value={"thread": "worker", "sendable": True}
+            ),
+            patch.object(
+                observe, "pr_snapshot", return_value={"head": "b" * 40, "base": BASE}
+            ),
+        ):
+            with self.assertRaisesRegex(ValueError, "対象版が変わりました"):
+                self.app.send(
+                    {
+                        "item": KEY,
+                        "id": str(uuid.uuid4()),
+                        "body": "question",
+                        "mode": "質問",
+                    }
+                )
+        self.assertFalse(calls)
+
+        ident = str(uuid.uuid4())
+        data = {
+            "item": KEY,
+            "id": ident,
+            "body": "question",
+            "mode": "質問",
+            "worker": "attacker",
+        }
+        with (
+            patch.object(
+                observe, "ledger", return_value=({"pr": PR}, Path("item.yaml"))
+            ),
+            patch.object(
+                observe, "owner", return_value={"thread": "worker", "sendable": True}
+            ),
+            patch.object(
+                observe, "pr_snapshot", return_value={"head": HEAD, "base": BASE}
+            ),
+            patch.object(report.delivery, "position", return_value="previous-turn"),
+            patch.object(self.app, "start_poll") as poll,
+            patch.object(report.delivery, "send", side_effect=fake_send),
+        ):
+            self.app.send(data)
+            self.assertTrue(sent.wait(2))
+            self.app.send(data)
+            deadline = time.monotonic() + 2
+            while not poll.called and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertTrue(poll.called)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][0], "worker")
+        self.assertIn(ident, calls[0][1])
+        with self.app.db() as db:
+            row = db.execute(
+                "SELECT * FROM consultations WHERE id=?", (ident,)
+            ).fetchone()
+        self.assertIn(row["state"], ("reserved", "unknown"))
+
+    def test_team_selection_is_fixed_and_unique_pending_can_be_read(self):
+        ident = str(uuid.uuid4())
+        with self.app.db() as db:
+            store.save_draft(db, "__team__", "question")
+        result = self.app.action(
+            "team", {"id": ident, "items": [KEY], "body": "question"}
+        )
+        self.assertEqual(result["waiting"], 1)
+        with self.app.db() as db:
+            row = db.execute(
+                "SELECT * FROM team_requests WHERE id=?", (ident,)
+            ).fetchone()
+        self.assertEqual(json.loads(row["targets"])[0]["key"], KEY)
+        with self.assertRaises(ValueError):
+            self.app.action(
+                "team",
+                {"id": str(uuid.uuid4()), "items": ["manual:other"], "body": "x"},
+            )
+
+    def test_two_workers_answer_out_of_order_and_survive_reopen(self):
+        other = "gh:example/repo#2"
+        manifest = json.loads(self.path.read_text())
+        manifest["items"].append(
+            {
+                "key": other,
+                "group": "project",
+                "title": "other",
+                "summary": "other summary",
+            }
+        )
+        self.path.write_text(json.dumps(manifest))
+        with self.app.db() as db:
+            store.snapshot(
+                db,
+                other,
+                {
+                    "worker": {"thread": "worker-b", "sendable": True},
+                    "pr": {"url": PR, "head": HEAD, "base": BASE},
+                    "checked": "2026-01-01T00:00:00Z",
+                },
+                "2026-01-01T00:00:00Z",
+            )
+        release_a = threading.Event()
+
+        def owner(_desk, key, _entry, _path):
+            return {"thread": "worker" if key == KEY else "worker-b", "sendable": True}
+
+        def read_turn(worker, turn, _expected):
+            if worker == "worker":
+                release_a.wait(3)
+            return "answered", "answer " + worker
+
+        ids = [str(uuid.uuid4()), str(uuid.uuid4())]
+        with (
+            patch.object(
+                observe, "ledger", return_value=({"pr": PR}, Path("item.yaml"))
+            ),
+            patch.object(observe, "owner", side_effect=owner),
+            patch.object(
+                observe, "pr_snapshot", return_value={"head": HEAD, "base": BASE}
+            ),
+            patch.object(report.delivery, "position", return_value="previous-turn"),
+            patch.object(
+                report.delivery,
+                "send",
+                side_effect=lambda worker, prompt: ("sent", "turn-" + worker),
+            ),
+            patch.object(report.delivery, "observe_turn", side_effect=read_turn),
+        ):
+            self.app.send(
+                {"item": KEY, "id": ids[0], "body": "question A", "mode": "質問"}
+            )
+            self.app.send(
+                {"item": other, "id": ids[1], "body": "question B", "mode": "質問"}
+            )
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline:
+                with self.app.db() as db:
+                    rows = {
+                        row["id"]: dict(row)
+                        for row in db.execute("SELECT * FROM consultations")
+                    }
+                if (
+                    rows.get(ids[1], {}).get("state") == "unread"
+                    and rows.get(ids[0], {}).get("state") == "sent"
+                ):
+                    break
+                time.sleep(0.01)
+            self.assertEqual(rows[ids[1]]["answer"], "answer worker-b")
+            self.assertEqual(rows[ids[0]]["state"], "sent")
+            release_a.set()
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline:
+                with self.app.db() as db:
+                    rows = {
+                        row["id"]: dict(row)
+                        for row in db.execute("SELECT * FROM consultations")
+                    }
+                if rows[ids[0]]["state"] == "unread":
+                    break
+                time.sleep(0.01)
+            self.assertEqual(rows[ids[0]]["answer"], "answer worker")
+        reopened = report.App(self.desk, self.path, "thread")
+        self.assertEqual(
+            [row["state"] for row in reopened.state()["consultations"]],
+            ["unread", "unread"],
+        )
+
+    def test_http_rejects_cross_origin_and_arbitrary_paths(self):
+        token = "/secret/"
+        try:
+            server = ThreadingHTTPServer(
+                ("127.0.0.1", 0), report.handler(self.app, token)
+            )
+        except PermissionError:
+            self.skipTest("loopback binding is unavailable in this sandbox")
+        server.expected_host = "127.0.0.1:" + str(server.server_port)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+
+        def request(method, path, headers, body=None):
+            conn = http.client.HTTPConnection(
+                "127.0.0.1", server.server_port, timeout=2
+            )
+            conn.request(method, path, body=body, headers=headers)
+            result = conn.getresponse()
+            status, content = result.status, result.read()
+            conn.close()
+            return status, content
+
+        host = server.expected_host
+        self.assertEqual(
+            request("GET", token + "state", {"Host": "attacker.test"})[0], 403
+        )
+        self.assertEqual(request("GET", "/wrong/state", {"Host": host})[0], 404)
+        headers = {
+            "Host": host,
+            "Origin": "https://attacker.test",
+            "Content-Type": "application/json",
+        }
+        self.assertEqual(request("POST", token + "refresh", headers, "{}")[0], 403)
+        headers["Origin"] = "http://" + host
+        headers["Content-Type"] = "text/plain"
+        self.assertEqual(request("POST", token + "refresh", headers, "{}")[0], 403)
+        self.assertEqual(request("GET", token + "state", {"Host": host})[0], 200)
+
+    def test_start_reuses_live_report_server(self):
+        try:
+            probe = socket.socket()
+            probe.bind(("127.0.0.1", 0))
+        except PermissionError:
+            self.skipTest("loopback binding is unavailable in this sandbox")
+        finally:
+            probe.close()
+        self.path.write_text(
+            json.dumps({"reportThread": "fixture-thread", "items": []})
+        )
+        env = dict(os.environ, CODEX_THREAD_ID="fixture-thread")
+        command = [
+            sys.executable,
+            str(ROOT / "morning-report.py"),
+            "--desk",
+            str(self.desk),
+            "--report",
+            str(self.path),
+            "start",
+        ]
+        pid = None
+        try:
+            first = subprocess.run(
+                command, env=env, text=True, capture_output=True, check=True, timeout=10
+            ).stdout.strip()
+            metadata = json.loads(
+                (self.desk / "runs/morning/fixture-thread.json").read_text()
+            )
+            pid = metadata["pid"]
+            second = subprocess.run(
+                command, env=env, text=True, capture_output=True, check=True, timeout=10
+            ).stdout.strip()
+            self.assertEqual(first, second)
+            self.assertEqual(first, metadata["url"])
+        finally:
+            if pid:
+                os.kill(pid, signal.SIGTERM)
+
+
+class MorningObservationTest(unittest.TestCase):
+    def overview(self, head=HEAD):
+        return {
+            "observedAt": "2026-01-01T00:00:00Z",
+            "data": {
+                "pullRequest": {
+                    "url": PR,
+                    "headRefOid": head,
+                    "baseRefOid": BASE,
+                    "state": "MERGED",
+                    "isDraft": False,
+                    "mergeStateStatus": "DIRTY",
+                },
+                "checks": {"required": 1, "pending": 0, "failed": 0},
+            },
+        }
+
+    def test_ci_detail_failure_keeps_pr_state(self):
+        with patch.object(
+            observe,
+            "command",
+            side_effect=[self.overview(), OSError("offline"), self.overview()],
+        ):
+            result = observe.pr_snapshot(PR)
+        self.assertEqual(
+            (result["state"], result["merge"], result["ci"]),
+            ("MERGED", "DIRTY", "CI未取得"),
+        )
+
+    def test_distinguishes_queued_in_progress_and_cancelled(self):
+        rows = [
+            {"state": "QUEUED", "bucket": "pending"},
+            {"state": "IN_PROGRESS", "bucket": "pending"},
+            {"state": "CANCELLED", "bucket": "cancel"},
+        ]
+        checks = {"observedAt": "2026-01-01T00:00:00Z", "data": {"checks": rows}}
+        required = {"data": {"checks": rows[:1]}}
+        with patch.object(
+            observe,
+            "command",
+            side_effect=[self.overview(), checks, required, self.overview()],
+        ):
+            result = observe.pr_snapshot(PR)
+        self.assertEqual(result["ci"], "CIキャンセル・CI実行中・CI実行待ち")
+
+    def test_retries_if_head_changes(self):
+        rows = {"data": {"checks": [{"state": "SUCCESS", "bucket": "pass"}]}}
+        changed = self.overview("b" * 40)
+        with patch.object(
+            observe,
+            "command",
+            side_effect=[
+                self.overview(),
+                rows,
+                rows,
+                changed,
+                changed,
+                rows,
+                rows,
+                changed,
+            ],
+        ):
+            result = observe.pr_snapshot(PR)
+        self.assertEqual(result["head"], "b" * 40)
+
+
+if __name__ == "__main__":
+    unittest.main()

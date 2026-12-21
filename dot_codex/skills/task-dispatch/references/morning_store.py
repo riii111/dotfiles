@@ -1,0 +1,237 @@
+"""Keep morning report state independent of a browser session or port."""
+
+import json
+import os
+import sqlite3
+import time
+
+
+def connect(path):
+    fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+    os.fchmod(fd, 0o600)
+    os.close(fd)
+    db = sqlite3.connect(path, timeout=10)
+    db.row_factory = sqlite3.Row
+    db.executescript("""
+        CREATE TABLE IF NOT EXISTS drafts (
+            item TEXT PRIMARY KEY, body TEXT NOT NULL, mode TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS consultations (
+            id TEXT PRIMARY KEY, item TEXT NOT NULL, worker TEXT NOT NULL,
+            head TEXT, body TEXT NOT NULL, mode TEXT NOT NULL, state TEXT NOT NULL,
+            turn TEXT, answer TEXT, created REAL NOT NULL, baseline TEXT,
+            pr TEXT, decision TEXT, base TEXT
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS one_active_per_worker
+            ON consultations(worker)
+            WHERE state IN ('reserved', 'unknown', 'sent');
+        CREATE TABLE IF NOT EXISTS snapshots (
+            item TEXT PRIMARY KEY, data TEXT NOT NULL, checked TEXT NOT NULL,
+            error TEXT
+        );
+        CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS team_requests (
+            id TEXT PRIMARY KEY, report_thread TEXT NOT NULL, targets TEXT NOT NULL,
+            body TEXT NOT NULL, state TEXT NOT NULL, answer TEXT, created REAL NOT NULL
+        );
+    """)
+    return db
+
+
+def save_draft(db, item, body, mode="質問"):
+    if mode not in ("質問", "修正依頼"):
+        raise ValueError("invalid mode")
+    with db:
+        db.execute(
+            "INSERT INTO drafts VALUES (?, ?, ?) ON CONFLICT(item) DO UPDATE SET body=excluded.body, mode=excluded.mode",
+            (item, body, mode),
+        )
+
+
+def reserve(
+    db,
+    request_id,
+    item,
+    worker,
+    head,
+    body,
+    mode="質問",
+    baseline=None,
+    pr=None,
+    base=None,
+):
+    if not all(
+        isinstance(v, str) and v.strip() for v in (request_id, item, worker, body)
+    ):
+        raise ValueError("missing consultation field")
+    if mode not in ("質問", "修正依頼"):
+        raise ValueError("invalid mode")
+    with db:
+        old = db.execute(
+            "SELECT * FROM consultations WHERE id=?", (request_id,)
+        ).fetchone()
+        if old:
+            if (
+                old["item"],
+                old["worker"],
+                old["head"],
+                old["body"],
+                old["mode"],
+                old["pr"],
+                old["base"],
+            ) != (item, worker, head, body, mode, pr, base):
+                raise ValueError("request ID already used")
+            return False
+        db.execute(
+            "INSERT INTO consultations VALUES (?, ?, ?, ?, ?, ?, 'reserved', NULL, NULL, ?, ?, ?, NULL, ?)",
+            (
+                request_id,
+                item,
+                worker,
+                head,
+                body,
+                mode,
+                time.time(),
+                baseline,
+                pr,
+                base,
+            ),
+        )
+    return True
+
+
+def delivery(db, request_id, state, turn=None):
+    if state not in ("sent", "unknown", "not_sent") or (state == "sent" and not turn):
+        raise ValueError("invalid delivery outcome")
+    with db:
+        count = db.execute(
+            "UPDATE consultations SET state=?, turn=? WHERE id=? AND state='reserved'",
+            (state, turn, request_id),
+        ).rowcount
+        if count and state == "sent":
+            db.execute(
+                "DELETE FROM drafts WHERE item=(SELECT item FROM consultations WHERE id=?) AND body=(SELECT body FROM consultations WHERE id=?) AND mode=(SELECT mode FROM consultations WHERE id=?)",
+                (request_id, request_id, request_id),
+            )
+        return bool(count)
+
+
+def answer(db, request_id, turn, text, decision=None):
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("empty answer")
+    with db:
+        return bool(
+            db.execute(
+                "UPDATE consultations SET state='unread', answer=?, decision=? WHERE id=? AND turn=? AND state='sent'",
+                (text, decision, request_id, turn),
+            ).rowcount
+        )
+
+
+def stopped(db, request_id, turn, reason):
+    with db:
+        return bool(
+            db.execute(
+                "UPDATE consultations SET state='stopped', answer=? WHERE id=? AND turn=? AND state='sent'",
+                (reason, request_id, turn),
+            ).rowcount
+        )
+
+
+def reconciled(db, request_id, turn):
+    with db:
+        changed = db.execute(
+            "UPDATE consultations SET state='sent', turn=? WHERE id=? AND state='unknown'",
+            (turn, request_id),
+        ).rowcount
+        if changed:
+            db.execute(
+                "DELETE FROM drafts WHERE item=(SELECT item FROM consultations WHERE id=?) AND body=(SELECT body FROM consultations WHERE id=?) AND mode=(SELECT mode FROM consultations WHERE id=?)",
+                (request_id, request_id, request_id),
+            )
+        return bool(changed)
+
+
+def mark(db, request_id, state):
+    transitions = {"read": "unread", "closed": "read"}
+    if state not in transitions:
+        raise ValueError("invalid transition")
+    with db:
+        return bool(
+            db.execute(
+                "UPDATE consultations SET state=? WHERE id=? AND state=?",
+                (state, request_id, transitions[state]),
+            ).rowcount
+        )
+
+
+def snapshot(db, item, data, checked):
+    with db:
+        db.execute(
+            "INSERT INTO snapshots VALUES (?, ?, ?, NULL) ON CONFLICT(item) DO UPDATE SET data=excluded.data, checked=excluded.checked, error=NULL",
+            (item, json.dumps(data, ensure_ascii=False), checked),
+        )
+
+
+def snapshot_error(db, item, reason):
+    with db:
+        db.execute(
+            "INSERT INTO snapshots VALUES (?, '{}', '', ?) ON CONFLICT(item) DO UPDATE SET error=excluded.error",
+            (item, reason),
+        )
+
+
+def setting(db, key, value):
+    with db:
+        db.execute(
+            "INSERT INTO settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (key, json.dumps(value, ensure_ascii=False)),
+        )
+
+
+def team_reserve(db, request_id, report_thread, targets, body):
+    if not request_id or not report_thread or not targets or not body.strip():
+        raise ValueError("missing team consultation")
+    encoded = json.dumps(targets, ensure_ascii=False, sort_keys=True)
+    with db:
+        old = db.execute(
+            "SELECT * FROM team_requests WHERE id=?", (request_id,)
+        ).fetchone()
+        if old:
+            if (old["report_thread"], old["targets"], old["body"]) != (
+                report_thread,
+                encoded,
+                body,
+            ):
+                raise ValueError("request ID already used")
+            return False
+        db.execute(
+            "INSERT INTO team_requests VALUES (?, ?, ?, ?, 'waiting', NULL, ?)",
+            (request_id, report_thread, encoded, body, time.time()),
+        )
+    return True
+
+
+def team_reply(db, request_id, report_thread, answer_text):
+    if not answer_text.strip():
+        raise ValueError("empty answer")
+    with db:
+        return bool(
+            db.execute(
+                "UPDATE team_requests SET state='unread', answer=? WHERE id=? AND report_thread=? AND state='waiting'",
+                (answer_text, request_id, report_thread),
+            ).rowcount
+        )
+
+
+def team_mark(db, request_id, state):
+    transitions = {"read": "unread", "closed": "read"}
+    if state not in transitions:
+        raise ValueError("invalid transition")
+    with db:
+        return bool(
+            db.execute(
+                "UPDATE team_requests SET state=? WHERE id=? AND state=?",
+                (state, request_id, transitions[state]),
+            ).rowcount
+        )

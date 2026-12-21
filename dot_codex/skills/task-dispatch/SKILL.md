@@ -62,6 +62,7 @@ harnexus autonomy list | python3 ~/.codex/skills/task-orchestration/references/d
 
 - `報告`：`stopped` だけ続行し、[前日以前の後始末](references/schedule.md#前日以前の後始末)をする。
   今日より前の最新の予定と比べ、本人の依頼だけを[朝の報告](references/digest.md#朝の報告)に載せる。
+  報告後は[朝の報告画面](references/morning.md)を開き、利用できなければ本文を返す。
 - `退勤予定`：[今日の予定登録](references/schedule.md#今日の予定登録)を行い、[退勤予定](references/digest.md#退勤予定)を返す。
 - `予定`：[明日の予定](references/plan.md)に従い候補追加・着手判定・予定作成を行う。
 - `起動`：退勤時刻の返事がなければ[自動承認の条件](references/launch.md#返事がなかった日)を確認し、該当分を承認する。
@@ -79,7 +80,7 @@ harnexus autonomy list | python3 ~/.codex/skills/task-orchestration/references/d
 後始末以外の項目外の問題は `runs/<日付>-plan.md` の `## そのほか` に記し、遂行に影響する分だけ朝に伝える。
 早朝と返事では予定の本文を書き換えない。
 
-報告・退勤予定は書いた本文だけを返す。
+報告は[画面の有無](references/morning.md)に応じて返し、退勤予定は書いた本文だけを返す。
 予定は[画面の有無に応じた案内](references/digest.md#スレッドでのやりとり)を返す。
 早朝は起動・送信件数、返事には対応を短く返す。
 

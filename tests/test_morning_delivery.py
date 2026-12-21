@@ -1,0 +1,131 @@
+import importlib.util
+import json
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+
+spec = importlib.util.spec_from_file_location(
+    "morning_delivery",
+    Path(__file__).resolve().parents[1]
+    / "dot_codex/skills/task-dispatch/references/morning_delivery.py",
+)
+delivery = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(delivery)
+
+
+def response(value):
+    return {
+        "outcome": "done",
+        "result": {"content": [{"type": "text", "text": json.dumps(value)}]},
+    }
+
+
+class MorningDeliveryTest(unittest.TestCase):
+    def test_never_treats_ambiguous_send_as_sent(self):
+        with patch.object(
+            delivery,
+            "call",
+            return_value=response({"threadId": "other", "turnId": "t"}),
+        ):
+            self.assertEqual(delivery.send("worker", "question"), ("unknown", None))
+        with patch.object(delivery, "call", return_value={"outcome": "not_sent"}):
+            self.assertEqual(delivery.send("worker", "question"), ("not_sent", None))
+        with patch.object(
+            delivery,
+            "call",
+            return_value=response({"threadId": "worker", "turnId": "t"}),
+        ):
+            self.assertEqual(delivery.send("worker", "question"), ("sent", "t"))
+
+    def test_only_completed_matching_turn_is_an_answer(self):
+        turns = [
+            {
+                "id": "other",
+                "status": "completed",
+                "items": [
+                    {"type": "agentMessage", "phase": "final_answer", "text": "wrong"}
+                ],
+            },
+            {
+                "id": "t",
+                "status": "completed",
+                "items": [
+                    {"type": "agentMessage", "phase": "final_answer", "text": "answer"}
+                ],
+            },
+        ]
+        with patch.object(
+            delivery,
+            "call",
+            return_value=response({"thread": {"id": "worker"}, "turns": turns}),
+        ):
+            self.assertEqual(delivery.final_answer("worker", "t"), "answer")
+            self.assertIsNone(delivery.final_answer("worker", "missing"))
+        turns[1]["status"] = "inProgress"
+        with patch.object(
+            delivery,
+            "call",
+            return_value=response({"thread": {"id": "worker"}, "turns": turns}),
+        ):
+            self.assertIsNone(delivery.final_answer("worker", "t"))
+
+    def test_unknown_delivery_is_reconciled_only_after_saved_position(self):
+        expected = delivery.prompt("request", "gh:a/b#1", None, "question", "質問")
+
+        def user(turn_id, body):
+            return {
+                "id": turn_id,
+                "items": [
+                    {"type": "userMessage", "content": [{"type": "text", "text": body}]}
+                ],
+            }
+
+        turns = [
+            user("sent-turn", "<input>" + expected + "</input>"),
+            user("previous", expected),
+        ]
+        value = response(
+            {"thread": {"id": "worker"}, "turns": turns, "page": {"hasMore": False}}
+        )
+        with patch.object(delivery, "call", return_value=value):
+            self.assertEqual(
+                delivery.find_delivery("worker", "previous", expected), "sent-turn"
+            )
+            self.assertIsNone(delivery.find_delivery("other", "previous", expected))
+            self.assertIsNone(
+                delivery.find_delivery("worker", "missing-position", expected)
+            )
+        turns.insert(0, user("duplicate", expected))
+        with patch.object(
+            delivery,
+            "call",
+            return_value=response({"thread": {"id": "worker"}, "turns": turns}),
+        ):
+            self.assertIsNone(delivery.find_delivery("worker", "previous", expected))
+
+    def test_final_answer_requires_the_sent_request_in_the_same_turn(self):
+        expected = delivery.prompt("request", "gh:a/b#1", None, "question", "質問")
+        turn = {
+            "id": "t",
+            "status": "completed",
+            "items": [
+                {"type": "agentMessage", "phase": "final_answer", "text": "answer"}
+            ],
+        }
+        value = {"thread": {"id": "worker"}, "turns": [turn]}
+        with patch.object(delivery, "call", return_value=response(value)):
+            self.assertEqual(
+                delivery.observe_turn("worker", "t", expected)[0], "stopped"
+            )
+        turn["items"].insert(
+            0, {"type": "userMessage", "content": [{"type": "text", "text": expected}]}
+        )
+        with patch.object(delivery, "call", return_value=response(value)):
+            self.assertEqual(
+                delivery.observe_turn("worker", "t", expected), ("answered", "answer")
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
