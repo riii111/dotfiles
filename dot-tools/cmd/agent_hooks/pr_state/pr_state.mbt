@@ -301,20 +301,8 @@ fn query_args(args : Array[String]) -> (Array[String], Bool) raise Uncertain {
 /// The owner of a merge through `gh api`: `Some("")` when its owner is unknown, `None` when it is no merge.
 fn api_merge_owner(args : ArrayView[String], codex~ : Bool) -> String? {
   // A GET on the merge endpoint only asks whether the pull request is merged.
-  let mut put = false
-  for index, arg in args {
-    let upper = arg.to_upper()
-    if upper == "-XPUT" || upper == "-X=PUT" || upper == "--METHOD=PUT" {
-      put = true
-    }
-    if (arg == "-X" || arg == "--method") &&
-      args.get(index + 1) is Some(verb) &&
-      verb.to_upper() == "PUT" {
-      put = true
-    }
-  }
+  let (put, endpoint) = api_options(args)
   let mut owner = None
-  let endpoint = api_endpoint_index(args)
   for index, arg in args {
     let value = match arg.split_once("=") {
       Some((_, value)) if arg.has_prefix("-") => value.to_owned()
@@ -368,22 +356,51 @@ fn definitely_unrelated_endpoint(path : String) -> Bool {
 }
 
 ///|
-fn api_endpoint_index(args : ArrayView[String]) -> Int32? {
+fn api_options(args : ArrayView[String]) -> (Bool, Int32?) {
   let mut index = 0
+  let mut put = false
+  let mut endpoint = None
   while index < args.length() {
     let arg = args[index]
-    if [
-        "-X", "--method", "-H", "--header", "-f", "--raw-field", "-F", "--field",
-        "--input", "--hostname", "--jq", "-q", "--template", "-t", "--cache",
-      ].contains(arg) {
-      index += 2
-    } else if arg.has_prefix("-") {
+    if arg == "--method" {
+      if args.get(index + 1) is Some(value) && value.to_upper() == "PUT" {
+        put = true
+      }
       index += 1
-    } else {
-      return Some(index)
+    } else if arg.has_prefix("--method=") {
+      if arg.view(start_offset=9).to_owned().to_upper() == "PUT" {
+        put = true
+      }
+    } else if [
+        "--header", "--raw-field", "--field", "--input", "--hostname", "--jq", "--template",
+        "--cache", "--preview",
+      ].contains(arg) {
+      index += 1
+    } else if arg.has_prefix("-") && !arg.has_prefix("--") {
+      let mut offset = 1
+      while offset < arg.length() {
+        let flag = arg.get_char(offset).unwrap()
+        if flag == 'X' || "HfFpqt".contains_char(flag) {
+          let mut value = arg.view(start_offset=offset + 1).to_owned()
+          if value == "" {
+            index += 1
+            value = args.get(index).unwrap_or("")
+          } else if value.has_prefix("=") {
+            value = value.view(start_offset=1).to_owned()
+          }
+          if flag == 'X' && value.to_upper() == "PUT" {
+            put = true
+          }
+          break
+        }
+        offset += 1
+      }
+    } else if !arg.has_prefix("-") && endpoint is None {
+      endpoint = Some(index)
     }
+    index += 1
   }
-  None
+  (put, endpoint)
 }
 
 ///|

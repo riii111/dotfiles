@@ -182,32 +182,43 @@ def execute(request):
             },
         )
     observed = []
-    for target in before["targets"]:
-        repo = graphql(
-            RESULT, {"repo": request["repo"].split("/")[1], "number": target["number"]}
-        )["repository"]
-        if not repo or repo["nameWithOwner"].lower() != request["repo"].lower():
-            raise Refused("request submitted; result verification failed")
-        item = repo["pullRequest"]
-        if (
-            not item
-            or item["number"] != target["number"]
-            or item["baseRepository"]["nameWithOwner"].lower()
-            != request["repo"].lower()
+    verification = "matched"
+    try:
+        for target in before["targets"]:
+            repo = graphql(
+                RESULT,
+                {"repo": request["repo"].split("/")[1], "number": target["number"]},
+            )["repository"]
+            if not repo or repo["nameWithOwner"].lower() != request["repo"].lower():
+                raise Refused("base repository changed")
+            item = repo["pullRequest"]
+            if (
+                not item
+                or item["number"] != target["number"]
+                or item["baseRepository"]["nameWithOwner"].lower()
+                != request["repo"].lower()
+            ):
+                raise Refused("target repository changed")
+            observed.append(
+                {
+                    "number": item["number"],
+                    "head": item["headRefOid"],
+                    "state": item["state"],
+                }
+            )
+        if any(
+            actual["head"] != expected["head"]
+            for actual, expected in zip(observed, before["targets"])
         ):
-            raise Refused("request submitted; result verification failed")
-        observed.append(
-            {
-                "number": item["number"],
-                "head": item["headRefOid"],
-                "state": item["state"],
-            }
-        )
+            verification = "failed: head changed"
+    except (Refused, KeyError, TypeError, OSError, subprocess.TimeoutExpired) as error:
+        verification = f"failed: {error}"
     return {
         "request": outcome,
         "targets": before["targets"],
         "observed": observed,
-        "note": "Submission is not completion. Lower stack heads are not atomically fixed; compare the observed result with all targets.",
+        "verification": verification,
+        "note": "Submission is not completion. Do not resend; inspect GitHub. Lower stack heads are not atomically fixed.",
     }
 
 
@@ -215,7 +226,10 @@ def main():
     if len(sys.argv) != 1:
         raise Refused("pass one JSON request on standard input")
     request = json.load(sys.stdin)
-    print(json.dumps(execute(request)))
+    result = execute(request)
+    print(json.dumps(result))
+    if result["verification"] != "matched":
+        sys.exit(2)
 
 
 if __name__ == "__main__":

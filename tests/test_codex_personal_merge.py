@@ -135,11 +135,55 @@ class PersonalMergeTests(unittest.TestCase):
         ):
             result = merge.execute(request())
         self.assertEqual(result["request"]["status"], "pending")
+        self.assertEqual(result["verification"], "matched")
         self.assertEqual(len(result["observed"]), 2)
         args, payload = api.call_args.args
         self.assertEqual(args[2], "repos/riii111/example/pulls/2/merge-async")
         self.assertEqual(payload["sha"], SHA2)
         self.assertFalse(payload["bypass_rules"])
+
+    def test_changed_head_after_submission_retains_request_and_fails_verification(self):
+        after1 = {
+            "repository": {
+                "nameWithOwner": REPO,
+                "pullRequest": item(1, "c" * 40, "MERGED"),
+            }
+        }
+        after2 = {
+            "repository": {
+                "nameWithOwner": REPO,
+                "pullRequest": item(2, SHA2, "MERGED"),
+            }
+        }
+        with (
+            patch.object(
+                merge, "graphql", side_effect=[response(), response(), after1, after2]
+            ),
+            patch.object(
+                merge, "api", return_value={"status": "pending", "uuid": "request-id"}
+            ),
+        ):
+            result = merge.execute(request())
+        self.assertEqual(result["request"]["uuid"], "request-id")
+        self.assertEqual(result["verification"], "failed: head changed")
+        self.assertEqual(result["observed"][0]["head"], "c" * 40)
+        self.assertIn("Do not resend", result["note"])
+
+    def test_failed_observation_retains_submitted_request(self):
+        with (
+            patch.object(
+                merge,
+                "graphql",
+                side_effect=[response(), response(), merge.Refused("offline")],
+            ),
+            patch.object(
+                merge, "api", return_value={"status": "pending", "uuid": "request-id"}
+            ),
+        ):
+            result = merge.execute(request())
+        self.assertEqual(result["request"]["uuid"], "request-id")
+        self.assertEqual(result["verification"], "failed: offline")
+        self.assertIn("Do not resend", result["note"])
 
     def test_auto_merge_is_a_reservation(self):
         req = {**request(), "operation": "auto"}
