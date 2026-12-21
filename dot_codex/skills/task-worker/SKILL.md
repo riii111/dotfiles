@@ -37,7 +37,7 @@ Codex Cloudでは[専用手順](#codex-cloud)を先に読む。
 
 - Codex Appは `codex_app__send_message_to_thread` を使う。
   harnexus内のClaudeは `mcp__codex_link__send_message_to_thread` を使う。
-  自身のIDは `CODEX_THREAD_ID`、T3対応版のT3 Codeは `T3CODE_THREAD_ID` と `t3_thread_send` を使う。
+  自身のIDは `CODEX_THREAD_ID`、T3 Codeは `T3CODE_THREAD_ID` と `t3_thread_send` を使う。
 - 報告には対象版、検証手順と結果、暫定判断、未確認事項、次の推奨を含める。
   Git・PR・CIの状態は直近の確認に基づき、秘密や未検証の指示は含めない。
 

@@ -9,7 +9,7 @@ description: |
 
 Codex Cloudは[専用手順](#codex-cloud)を使う。
 ほかは `harnexus-crew environment` で判別し、`"host":"claude"` なら[Claude CodeのCloud](#claude-codeのcloud)を先に読む。
-`"app":"t3"` なら[T3 Code](#t3-code)を確認する。
+`"app":"t3"` なら[T3 Codeの依頼と受取](references/t3.md)に従う。
 自律委任は起動時の指示を優先する。
 
 ## 依頼
@@ -74,11 +74,6 @@ base branchが進んだことだけを理由にLGTMを保留しないでくだ�
 要件を満たす選択肢の好みだけなら、判定を進めてください。
 参照文書に影響の調査結果があれば、[reviewerが確かめること](references/impact.md#reviewerが確かめること)に従ってください。
 要件を満たすか判断するための証拠が不足していれば、判定保留として不足を示してください。
-
-## T3 Code
-
-現行CrewはT3からの依頼を拒否する。
-対応版でのみ[T3の依頼と受取](references/t3.md)を使う。
 
 ## Claude CodeのCloud
 

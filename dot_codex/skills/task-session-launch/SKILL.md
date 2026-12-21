@@ -14,7 +14,7 @@ Crew未導入なら停止して報告する。
 ## 手順
 
 1. 対象リポジトリのprojectIdを一度の `list_projects` で選ぶ。
-   CodexはApp、harnexus内のClaudeは `mcp__codex_link__list_projects` を使う。
+   CodexはApp、harnexus内のClaudeは `mcp__codex_link__list_projects`、T3 Codeは `t3_project_list` を使う。
 2. [起動依頼JSON](references/request.md)を保存する。
    [積み先](references/stacking.md)は呼び出し側の決定に従い、head branchとPRのURLを渡す。
 3. `harnexus-crew launch --request <JSONの絶対パス>` を単独で一度だけサンドボックス外で実行する。
@@ -23,7 +23,7 @@ Crew未導入なら停止して報告する。
      世代や結果が不明でも通常起動に切り替えない。
    - 本人の指定時だけ `--model`・`--thinking` を渡す。
      Cursorは `harnexus cursor models --json` にある `cursor-` 付きIDを使い、対応する思考量が明示された場合だけ渡す。
-     T3対応版では思考量を渡さず、作成後にT3 Codeで設定するよう本人に伝える。
+     T3 Codeでは思考量を渡さず、作成後にT3 Codeで設定するよう本人に伝える。
 4. 成功時はthreadId・model・effort、既存ならそのID、失敗確定時は理由を報告して終了する。
    結果不明・モデル不一致では再送せず[送達の確認](#送達の確認)に進む。
    `create_thread`・`t3_thread_launch` は直接呼ばない。
