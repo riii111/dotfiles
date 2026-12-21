@@ -171,6 +171,24 @@ def answer_uncertain_turn(db, request_id, turn, text, decision=None):
         return bool(changed)
 
 
+def conflict(db, request_id, turn):
+    with db:
+        changed = db.execute(
+            "UPDATE consultations SET state='unknown', answer=? WHERE id=? AND turn=? AND state IN ('sent','unknown')",
+            (
+                "依頼番号が一致しないため、元のチャットで回答を確認してください。",
+                request_id,
+                turn,
+            ),
+        ).rowcount
+        if changed:
+            db.execute(
+                "INSERT OR IGNORE INTO drafts(item,body,mode) SELECT item,body,mode FROM consultations WHERE id=?",
+                (request_id,),
+            )
+        return bool(changed)
+
+
 def mark(db, request_id, state):
     transitions = {"read": "unread", "closed": "read"}
     if state not in transitions:

@@ -17,6 +17,12 @@ PR = re.compile(
 SHA = re.compile(r"[0-9a-f]{40}\Z", re.ASCII)
 
 
+class ReviewUnavailable(ValueError):
+    def __init__(self, reviewer=None):
+        self.reviewer = reviewer
+        super().__init__("レビュー工程を取得できません")
+
+
 def command(args, timeout=30):
     result = subprocess.run(
         args, capture_output=True, text=True, timeout=timeout, check=True
@@ -250,23 +256,32 @@ def review_evidence(states, key, worker, pr):
         return {"stage": "レビュー依頼の送達未確認"}
     tool = sent.get("tool")
     correlated_input = False
-    if tool == "create_thread":
-        turn = morning_delivery.created_turn(reviewer, prompt)
-        correlated_input = bool(turn)
-    else:
-        acknowledged_turn = (parsed or {}).get("turnId") or structured.get("turnId")
-        if not isinstance(acknowledged_turn, str) or not acknowledged_turn:
-            acknowledged_turn = None
-        received_turn = morning_delivery.find_delivery(reviewer, "__empty__", prompt)
-        if received_turn and acknowledged_turn and received_turn != acknowledged_turn:
-            return {"stage": "レビュー依頼の対応先が一致しません"}
-        correlated_input = bool(received_turn)
-        turn = received_turn or acknowledged_turn
+    try:
+        if tool == "create_thread":
+            turn = morning_delivery.created_turn(reviewer, prompt)
+            correlated_input = bool(turn)
+        else:
+            acknowledged_turn = (parsed or {}).get("turnId") or structured.get("turnId")
+            if not isinstance(acknowledged_turn, str) or not acknowledged_turn:
+                acknowledged_turn = None
+            received_turn = morning_delivery.find_delivery(
+                reviewer, "__empty__", prompt
+            )
+            if (
+                received_turn
+                and acknowledged_turn
+                and received_turn != acknowledged_turn
+            ):
+                return {"stage": "レビュー依頼の対応先が一致しません"}
+            correlated_input = bool(received_turn)
+            turn = received_turn or acknowledged_turn
+    except morning_delivery.ReadUnavailable as exc:
+        raise ReviewUnavailable(reviewer) from exc
     if not turn:
         return {"stage": "レビュー依頼の受領未確認"}
-    status, text = morning_delivery.observe_turn(
-        reviewer, turn, prompt, correlated=True
-    )
+    status, text = morning_delivery.observe_turn(reviewer, turn)
+    if status == "unavailable":
+        raise ReviewUnavailable(reviewer)
     stage = "レビュー状態未確認"
     if status == "pending" and correlated_input:
         stage = "独立レビュー中 · 次はレビュー担当"
@@ -413,6 +428,24 @@ def pr_snapshot(pr):
                 }
 
 
+def keep_previous_review(previous, current, reviewer=None):
+    old_worker, new_worker = previous.get("worker") or {}, current.get("worker") or {}
+    old_pr, new_pr = previous.get("pr") or {}, current.get("pr") or {}
+    review = previous.get("review") or {}
+    if (
+        not old_worker.get("thread")
+        or old_worker.get("thread") != new_worker.get("thread")
+        or not old_pr.get("url")
+        or any(
+            old_pr.get(field) != new_pr.get(field) for field in ("url", "base", "head")
+        )
+        or (reviewer is not None and review.get("reviewer") != reviewer)
+    ):
+        return
+    current["review"] = previous.get("review")
+    current["reviewChecked"] = previous.get("reviewChecked")
+
+
 def observe(desk, item, previous=None, reviews=None):
     entry, path = ledger(desk, item["key"])
     pr = entry.get("pr") or ""
@@ -428,9 +461,13 @@ def observe(desk, item, previous=None, reviews=None):
         result["worker"] = owner(desk, item["key"], entry, path)
         result["workerChecked"] = dt.datetime.now(dt.timezone.utc).isoformat()
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
-        result["worker"] = dict(previous.get("worker") or {})
+        old_worker = previous.get("worker") or {}
+        same_worker = bool(old_worker.get("thread")) and old_worker.get(
+            "thread"
+        ) == entry.get("worker_thread")
+        result["worker"] = dict(old_worker) if same_worker else {}
         result["worker"].update(sendable=False, reason="担当を取得できません")
-        result["workerChecked"] = previous.get("workerChecked")
+        result["workerChecked"] = previous.get("workerChecked") if same_worker else None
         result["workerError"] = "担当を取得できません"
     if pr:
         try:
@@ -455,22 +492,26 @@ def observe(desk, item, previous=None, reviews=None):
             result["prError"] = "PRまたはCIを取得できません"
     worker = result.get("worker") or {}
     if result.get("workerError") or result.get("prError"):
-        result["review"] = previous.get("review")
-        result["reviewChecked"] = previous.get("reviewChecked")
-        if previous.get("review"):
-            result["reviewError"] = (
-                "担当または対象版が未確認のためレビュー工程を再確認できません"
-            )
+        keep_previous_review(previous, result)
+        result["reviewError"] = (
+            "担当または対象版が未確認のためレビュー工程を再確認できません"
+        )
     elif worker.get("thread") and result.get("pr") and not result.get("prError"):
         try:
             if reviews is None:
-                raise ValueError("Crewのレビュー記録を取得できません")
+                raise ReviewUnavailable()
             result["review"] = review_evidence(
                 reviews, item["key"], worker["thread"], result["pr"]
             )
             result["reviewChecked"] = dt.datetime.now(dt.timezone.utc).isoformat()
-        except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
-            result["review"] = previous.get("review")
-            result["reviewChecked"] = previous.get("reviewChecked")
+        except (
+            OSError,
+            subprocess.SubprocessError,
+            ValueError,
+            KeyError,
+            TypeError,
+        ) as exc:
+            reviewer = exc.reviewer if isinstance(exc, ReviewUnavailable) else None
+            keep_previous_review(previous, result, reviewer)
             result["reviewError"] = "レビュー工程を取得できません"
     return result

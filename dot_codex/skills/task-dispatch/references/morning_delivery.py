@@ -5,6 +5,10 @@ import re
 import subprocess
 
 
+class ReadUnavailable(ValueError):
+    pass
+
+
 def call(tool, arguments):
     try:
         result = subprocess.run(
@@ -95,9 +99,20 @@ def decision(text):
     return matches[0].strip() if len(matches) == 1 else None
 
 
-def has_receipt(text, ident):
+def receipt_state(text, ident):
     lines = text.rstrip().splitlines()
-    return bool(lines and lines[-1].strip() == "朝報の依頼番号: " + ident)
+    markers = [
+        line.strip() for line in lines if re.search(r"朝報の依頼番号\s*[:：]", line)
+    ]
+    if not markers:
+        return "absent"
+    if len(markers) == 1 and lines[-1].strip() == "朝報の依頼番号: " + ident:
+        return "matching"
+    return "conflict"
+
+
+def has_receipt(text, ident):
+    return receipt_state(text, ident) == "matching"
 
 
 def clean_receipt(text, ident):
@@ -154,7 +169,7 @@ def older_items(worker, turn_id, cursor):
         or any(not isinstance(item, dict) for item in value["items"])
         or value.get("nextItemCursor") == cursor
     ):
-        return None
+        raise ReadUnavailable("会話の項目を取得できません")
     return value
 
 
@@ -173,11 +188,11 @@ def created_turn(worker, expected):
         if cursor:
             args["cursor"] = cursor
         value = contents(call("read_thread", args))
-        if (
-            not thread_matches(value, worker)
-            or not isinstance(value["thread"].get("preview"), str)
-            or expected not in value["thread"]["preview"]
+        if not thread_matches(value, worker) or not isinstance(
+            value["thread"].get("preview"), str
         ):
+            raise ReadUnavailable("レビューの会話を取得できません")
+        if expected not in value["thread"]["preview"]:
             return None
         turns, page = value.get("turns"), value.get("page")
         if (
@@ -191,16 +206,16 @@ def created_turn(worker, expected):
                 for turn in turns
             )
         ):
-            return None
+            raise ReadUnavailable("レビューのターンを取得できません")
         if turns:
             oldest = turns[-1]["id"]
         if not page.get("hasMore"):
             return oldest
         cursor = page.get("nextCursor")
         if not isinstance(cursor, str) or not cursor or cursor in seen:
-            return None
+            raise ReadUnavailable("レビューのターンを取得できません")
         seen.add(cursor)
-    return None
+    raise ReadUnavailable("レビューの履歴が長すぎます")
 
 
 def find_delivery(worker, baseline, expected):
@@ -214,7 +229,7 @@ def find_delivery(worker, baseline, expected):
     while True:
         pages += 1
         if pages > 50:
-            return None
+            raise ReadUnavailable("会話の履歴が長すぎます")
         args = {
             "threadId": worker,
             "turnLimit": 10,
@@ -226,26 +241,26 @@ def find_delivery(worker, baseline, expected):
             args["cursor"] = cursor
         value = contents(call("read_thread", args))
         if not thread_matches(value, worker):
-            return None
+            raise ReadUnavailable("会話を取得できません")
         turns = value.get("turns")
         if not isinstance(turns, list):
-            return None
+            raise ReadUnavailable("会話のターンを取得できません")
         for turn in turns:
             if not isinstance(turn, dict):
-                return None
+                raise ReadUnavailable("会話のターンを取得できません")
             ident = turn.get("id")
             if ident == baseline:
                 found_boundary = True
                 break
             if not isinstance(ident, str) or not ident:
-                return None
+                raise ReadUnavailable("会話のターンを取得できません")
             item_seen = set()
             while True:
                 items = turn.get("items", [])
                 if not isinstance(items, list) or any(
                     not isinstance(item, dict) for item in items
                 ):
-                    return None
+                    raise ReadUnavailable("会話の項目を取得できません")
                 for item in items:
                     if item.get("type") != "userMessage":
                         continue
@@ -262,24 +277,24 @@ def find_delivery(worker, baseline, expected):
                 if not item_cursor:
                     break
                 if item_cursor in item_seen:
-                    return None
+                    raise ReadUnavailable("会話の項目を取得できません")
                 item_seen.add(item_cursor)
                 if len(item_seen) > 50:
-                    return None
+                    raise ReadUnavailable("会話の項目が多すぎます")
                 older = older_items(worker, ident, item_cursor)
-                if not older:
-                    return None
                 turn = older
         if found_boundary and baseline != "__empty__":
             break
-        page = value.get("page") or {}
-        if not isinstance(page, dict):
-            return None
+        page = value.get("page")
+        if not isinstance(page, dict) or not isinstance(page.get("hasMore"), bool):
+            raise ReadUnavailable("会話のページを取得できません")
         cursor = page.get("nextCursor") if page.get("hasMore") else None
+        if page.get("hasMore") and not cursor:
+            raise ReadUnavailable("会話のページを取得できません")
         if not cursor:
             break
         if cursor in seen:
-            return None
+            raise ReadUnavailable("会話のページを取得できません")
         seen.add(cursor)
     return matches[0] if found_boundary and len(matches) == 1 else None
 
@@ -347,8 +362,8 @@ def find_receipt(worker, baseline, ident):
                 break
         if reached:
             break
-        page = value.get("page") or {}
-        if not isinstance(page, dict):
+        page = value.get("page")
+        if not isinstance(page, dict) or not isinstance(page.get("hasMore"), bool):
             return None
         if not page.get("hasMore"):
             break
@@ -361,7 +376,7 @@ def find_receipt(worker, baseline, ident):
     return matches[0] if boundary and len(matches) == 1 else None
 
 
-def observe_turn(worker, turn_id, expected, *, correlated=False):
+def observe_turn(worker, turn_id):
     cursor = None
     seen = set()
     while True:
@@ -390,11 +405,11 @@ def observe_turn(worker, turn_id, expected, *, correlated=False):
                     "stopped",
                     "担当の応答が完了しませんでした。元のチャットを確認してください。",
                 )
-            if turn.get("status") != "completed":
+            if turn.get("status") == "inProgress":
                 return "pending", None
+            if turn.get("status") != "completed":
+                return "not_confirmed", None
             item_seen = set()
-            answer_text = None
-            received = correlated
             while True:
                 items = turn.get("items", [])
                 if not isinstance(items, list) or any(
@@ -407,31 +422,10 @@ def observe_turn(worker, turn_id, expected, *, correlated=False):
                     if item.get("type") == "agentMessage"
                     and item.get("phase") == "final_answer"
                 ]
-                if answer_text is None and answers and isinstance(answers[-1], str):
-                    answer_text = answers[-1]
-                for item in items:
-                    content = (
-                        item.get("content", [])
-                        if item.get("type") == "userMessage"
-                        else []
-                    )
-                    if isinstance(content, list) and any(
-                        isinstance(part, dict)
-                        and part.get("type") == "text"
-                        and isinstance(part.get("text"), str)
-                        and expected in part["text"]
-                        for part in content
-                    ):
-                        received = True
-                if received and answer_text:
-                    return "answered", answer_text
+                if answers and isinstance(answers[-1], str) and answers[-1].strip():
+                    return "answered", answers[-1]
                 item_cursor = turn.get("nextItemCursor")
                 if not item_cursor:
-                    if not received:
-                        return (
-                            "stopped",
-                            "この依頼の受領を確認できません。元のチャットを確認してください。",
-                        )
                     return (
                         "stopped",
                         "完了した応答に最終回答が見つかりません。元のチャットを確認してください。",
@@ -439,16 +433,19 @@ def observe_turn(worker, turn_id, expected, *, correlated=False):
                 if item_cursor in item_seen:
                     return "unavailable", None
                 item_seen.add(item_cursor)
-                older = older_items(worker, turn_id, item_cursor)
-                if not older:
+                try:
+                    older = older_items(worker, turn_id, item_cursor)
+                except ReadUnavailable:
                     return "unavailable", None
                 turn = older
-        page = value.get("page") or {}
-        if not isinstance(page, dict):
+        page = value.get("page")
+        if not isinstance(page, dict) or not isinstance(page.get("hasMore"), bool):
             return "unavailable", None
         next_cursor = page.get("nextCursor") if page.get("hasMore") else None
-        if not next_cursor:
+        if page.get("hasMore") and not next_cursor:
             return "unavailable", None
+        if not next_cursor:
+            return "not_found", None
         if next_cursor in seen:
             return "unavailable", None
         seen.add(next_cursor)

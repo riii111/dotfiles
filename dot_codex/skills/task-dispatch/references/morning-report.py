@@ -360,8 +360,16 @@ class App:
                     )
                     if row["turn"]:
                         status, response = delivery.observe_turn(
-                            row["worker"], row["turn"], prompt, correlated=True
+                            row["worker"], row["turn"]
                         )
+                        if (
+                            status == "answered"
+                            and response
+                            and delivery.receipt_state(response, ident) == "conflict"
+                        ):
+                            with self.db() as db:
+                                store.conflict(db, ident, row["turn"])
+                            return
                         if (
                             status == "answered"
                             and response
@@ -379,9 +387,13 @@ class App:
                             return
                         time.sleep(15)
                         continue
-                    receipt = delivery.find_receipt(
-                        row["worker"], row["baseline"], ident
-                    )
+                    try:
+                        receipt = delivery.find_receipt(
+                            row["worker"], row["baseline"], ident
+                        )
+                    except delivery.ReadUnavailable:
+                        time.sleep(15)
+                        continue
                     if receipt:
                         receipt_turn, response = receipt
                         response = delivery.clean_receipt(response, ident)
@@ -394,30 +406,26 @@ class App:
                                 delivery.decision(response),
                             )
                         return
-                    turn = delivery.find_delivery(
-                        row["worker"], row["baseline"], prompt
-                    )
+                    try:
+                        turn = delivery.find_delivery(
+                            row["worker"], row["baseline"], prompt
+                        )
+                    except delivery.ReadUnavailable:
+                        time.sleep(15)
+                        continue
                     if turn:
                         with self.db() as db:
                             store.reconciled(db, ident, turn)
                         continue
                     time.sleep(15)
                     continue
-                expected = delivery.prompt(
-                    row["id"],
-                    row["item"],
-                    row["head"],
-                    row["body"],
-                    row["mode"],
-                    row["pr"],
-                    row["base"],
-                )
-                status, answer = delivery.observe_turn(
-                    row["worker"], row["turn"], expected, correlated=True
-                )
+                status, answer = delivery.observe_turn(row["worker"], row["turn"])
                 if status in ("answered", "stopped") and answer:
                     with self.db() as db:
                         if status == "answered":
+                            if delivery.receipt_state(answer, ident) == "conflict":
+                                store.conflict(db, ident, row["turn"])
+                                return
                             answer = delivery.clean_receipt(answer, ident)
                             store.answer(
                                 db,

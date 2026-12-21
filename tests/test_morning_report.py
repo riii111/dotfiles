@@ -225,6 +225,57 @@ class MorningReportTest(unittest.TestCase):
                 db.execute("SELECT body FROM drafts WHERE item=?", (KEY,)).fetchone()
             )
 
+    def test_distinct_turn_rejects_conflicting_receipt_but_accepts_missing_or_matching(
+        self,
+    ):
+        for suffix, marker, expected_state in (
+            ("missing", "", "unread"),
+            ("matching", "matching", "unread"),
+            ("different", "different", "unknown"),
+        ):
+            ident = str(uuid.uuid4())
+            item = KEY + suffix
+            with self.app.db() as db:
+                store.save_draft(db, item, "question")
+                store.reserve(
+                    db,
+                    ident,
+                    item,
+                    "worker-" + suffix,
+                    HEAD,
+                    "question",
+                    "質問",
+                    "before",
+                    PR,
+                    BASE,
+                )
+                store.delivery(db, ident, "sent", "turn-" + suffix)
+            answer = "answer"
+            if marker:
+                answer += "\n朝報の依頼番号: " + (
+                    ident if marker == "matching" else str(uuid.uuid4())
+                )
+            with patch.object(
+                report.delivery, "observe_turn", return_value=("answered", answer)
+            ):
+                self.app._poll(ident)
+            with self.app.db() as db:
+                row = db.execute(
+                    "SELECT * FROM consultations WHERE id=?", (ident,)
+                ).fetchone()
+                self.assertEqual(row["state"], expected_state)
+                if expected_state == "unread":
+                    self.assertEqual(row["answer"], "answer")
+                else:
+                    self.assertNotEqual(row["answer"], answer)
+                    self.assertIn("一致しない", row["answer"])
+                    self.assertEqual(
+                        db.execute(
+                            "SELECT body FROM drafts WHERE item=?", (item,)
+                        ).fetchone()[0],
+                        "question",
+                    )
+
     def test_team_selection_is_fixed_and_unique_pending_can_be_read(self):
         ident = str(uuid.uuid4())
         with self.app.db() as db:
@@ -320,8 +371,7 @@ class MorningReportTest(unittest.TestCase):
         def owner(_desk, key, _entry, _path):
             return {"thread": "worker" if key == KEY else "worker-b", "sendable": True}
 
-        def read_turn(worker, turn, _expected, *, correlated=False):
-            self.assertTrue(correlated)
+        def read_turn(worker, turn):
             if worker == "worker":
                 release_a.wait(3)
             return "answered", "answer " + worker
@@ -798,6 +848,183 @@ class MorningObservationTest(unittest.TestCase):
             )
         self.assertEqual(changed["pr"]["ci"], "CI未取得")
         self.assertNotIn("ciChecked", changed["pr"])
+
+    def test_failed_review_read_preserves_only_matching_previous_evidence(self):
+        entry = {"worker_thread": "worker", "pr": PR, "status": "running"}
+        old = {
+            "worker": {"thread": "worker", "sendable": True},
+            "pr": {"url": PR, "head": HEAD, "base": BASE},
+            "review": {"stage": "独立レビュー中", "reviewer": "reviewer"},
+            "reviewChecked": "earlier",
+        }
+        with (
+            patch.object(observe, "ledger", return_value=(entry, Path("item.yaml"))),
+            patch.object(
+                observe, "owner", return_value={"thread": "worker", "sendable": True}
+            ),
+            patch.object(
+                observe,
+                "pr_snapshot",
+                return_value={"url": PR, "head": HEAD, "base": BASE},
+            ),
+            patch.object(
+                observe,
+                "review_evidence",
+                side_effect=observe.ReviewUnavailable("reviewer"),
+            ),
+        ):
+            same = observe.observe(Path("/tmp"), {"key": KEY}, previous=old, reviews={})
+        self.assertEqual(
+            (same["review"]["stage"], same["reviewChecked"], same["reviewError"]),
+            ("独立レビュー中", "earlier", "レビュー工程を取得できません"),
+        )
+        with (
+            patch.object(observe, "ledger", return_value=(entry, Path("item.yaml"))),
+            patch.object(
+                observe, "owner", return_value={"thread": "worker", "sendable": True}
+            ),
+            patch.object(
+                observe,
+                "pr_snapshot",
+                return_value={"url": PR, "head": "b" * 40, "base": BASE},
+            ),
+            patch.object(
+                observe,
+                "review_evidence",
+                side_effect=observe.ReviewUnavailable("reviewer"),
+            ),
+        ):
+            new_head = observe.observe(
+                Path("/tmp"), {"key": KEY}, previous=old, reviews={}
+            )
+        self.assertNotIn("review", new_head)
+        self.assertNotIn("reviewChecked", new_head)
+        with (
+            patch.object(observe, "ledger", return_value=(entry, Path("item.yaml"))),
+            patch.object(
+                observe, "owner", return_value={"thread": "worker", "sendable": True}
+            ),
+            patch.object(
+                observe,
+                "pr_snapshot",
+                return_value={"url": PR, "head": HEAD, "base": BASE},
+            ),
+            patch.object(
+                observe,
+                "review_evidence",
+                side_effect=observe.ReviewUnavailable("other-reviewer"),
+            ),
+        ):
+            new_reviewer = observe.observe(
+                Path("/tmp"), {"key": KEY}, previous=old, reviews={}
+            )
+        self.assertNotIn("review", new_reviewer)
+        with (
+            patch.object(
+                observe,
+                "ledger",
+                return_value=(
+                    {**entry, "worker_thread": "new-worker"},
+                    Path("item.yaml"),
+                ),
+            ),
+            patch.object(
+                observe,
+                "owner",
+                return_value={"thread": "new-worker", "sendable": True},
+            ),
+            patch.object(
+                observe,
+                "pr_snapshot",
+                return_value={"url": PR, "head": HEAD, "base": BASE},
+            ),
+            patch.object(
+                observe,
+                "review_evidence",
+                side_effect=observe.ReviewUnavailable("reviewer"),
+            ),
+        ):
+            new_worker = observe.observe(
+                Path("/tmp"), {"key": KEY}, previous=old, reviews={}
+            )
+        self.assertNotIn("review", new_worker)
+
+    def test_review_read_failure_is_not_the_same_as_no_match(self):
+        prompt = "worker " + BASE + " " + HEAD
+        record = {
+            "candidate": {
+                "taskId": "example/repo#1",
+                "workerChatId": "worker",
+                "head": HEAD,
+                "base": BASE,
+                "prUrl": PR,
+            },
+            "reviewer": "reviewer",
+            "sent": {
+                "tool": "create_thread",
+                "prompt": prompt,
+                "answer": {
+                    "outcome": "done",
+                    "threadId": "reviewer",
+                    "result": {"content": []},
+                },
+            },
+        }
+        states = {"/review/one/state.json": record}
+        with patch.object(
+            observe.morning_delivery, "call", return_value={"outcome": "unknown"}
+        ):
+            with self.assertRaises(observe.ReviewUnavailable):
+                observe.review_evidence(
+                    states, KEY, "worker", {"url": PR, "head": HEAD}
+                )
+        unmatched = {
+            "outcome": "done",
+            "result": {
+                "content": [
+                    {
+                        "type": "text",
+                        "text": json.dumps(
+                            {
+                                "thread": {
+                                    "id": "reviewer",
+                                    "preview": "different request",
+                                },
+                                "turns": [],
+                                "page": {"order": "newest_first", "hasMore": False},
+                            }
+                        ),
+                    }
+                ]
+            },
+        }
+        with patch.object(observe.morning_delivery, "call", return_value=unmatched):
+            self.assertEqual(
+                observe.review_evidence(
+                    states, KEY, "worker", {"url": PR, "head": HEAD}
+                )["stage"],
+                "レビュー依頼の受領未確認",
+            )
+        with (
+            patch.object(observe.morning_delivery, "created_turn", return_value="turn"),
+            patch.object(
+                observe.morning_delivery,
+                "observe_turn",
+                return_value=("unavailable", None),
+            ),
+        ):
+            with self.assertRaises(observe.ReviewUnavailable):
+                observe.review_evidence(
+                    states, KEY, "worker", {"url": PR, "head": HEAD}
+                )
+        record["sent"]["tool"] = "send_message_to_thread"
+        with patch.object(
+            observe.morning_delivery, "call", return_value={"outcome": "unknown"}
+        ):
+            with self.assertRaises(observe.ReviewUnavailable):
+                observe.review_evidence(
+                    states, KEY, "worker", {"url": PR, "head": HEAD}
+                )
 
 
 if __name__ == "__main__":
