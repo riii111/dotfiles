@@ -52,8 +52,16 @@ python3 ~/.codex/skills/task-dispatch/references/dispatch-state.py ~/agent-desk/
 
 ## 起動
 
-[確認・委任一覧の再取得・依頼作成](launch.md#起動の手順)を済ませ、`prepare_launch` に `checks_passed: true` と `autonomy_clear: true` を渡す。
-引き継ぎは `handoff: true` を加える。
+[確認・委任一覧の再取得](launch.md#起動の手順)後、`prepare_launch` に `checks_passed: true`、`autonomy_clear: true` と次の観測を渡す。
+
+- `project_id` は確認5の結果、`display_name` は子Issueの題名か手動依頼の要約。
+- `umbrella` は設定の親Issue（`owner/repo#番号`）、なければ空文字。
+- 承認した積み先か引き継ぐPRがあれば、実装先のhead branchを `starting_branch` に渡す。
+  `gh pr view <番号> --repo <owner>/<repo> --json headRefName` で取得する。
+  引き継ぎは `handoff: true` も加える。
+
+手動依頼の参照先がなければ[決定メモ](launch.md#決めたことのメモ)に依頼内容を残す。
+`prepare_launch` が台帳と同名の `requests/<file>.json` に[起動依頼](../../task-session-launch/references/request.md)を保存する。
 終了コード0かつ `result` が `prepared` のときだけ起動する。
 
 サンドボックス外での起動が拒否されたら、`launch_denied` の `facts.requested_at` に直前の `prepare_launch` の `now` を渡す。
@@ -62,7 +70,7 @@ python3 ~/.codex/skills/task-dispatch/references/dispatch-state.py ~/agent-desk/
 
 ## 続行
 
-[続行の理由](continue.md)ごとに `reason`、`ref`、`max_continues`、`last_kind`（`research` / `implementation`）を渡す。
+[続行の理由](continue.md)ごとに `reason`、`ref`、`max_continues` を渡す。
 `turn` は `active` か `finished`、後者は終了時刻 `turn_ended_at` も渡す。
 
 - `preview_continue` は予定用の判定だけを返す。

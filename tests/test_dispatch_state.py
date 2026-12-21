@@ -9,13 +9,30 @@ SCRIPT = (
     / "dot_codex/skills/task-dispatch/references/dispatch-state.py"
 )
 NOW = "2026-12-18T08:00:00+09:00"
+LAUNCH = {
+    "checks_passed": True,
+    "autonomy_clear": True,
+    "project_id": "project",
+    "display_name": "Sample",
+    "umbrella": "",
+}
 
 
 class DispatchState(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.path = Path(self.tmp.name) / "item.yaml"
+        root = Path(self.tmp.name)
+        self.path = root / "items/item.yaml"
+        self.path.parent.mkdir()
+        self.request = root / "requests/item.json"
+        self.request.parent.mkdir()
+        self.memo = root / "decisions/item.md"
+        self.memo.parent.mkdir()
+        self.memo.write_text("sample")
+        self.request.write_text(
+            json.dumps({"taskId": "manual/sample", "documentRefs": [str(self.memo)]})
+        )
         self.item = {
             "key": "manual:sample",
             "status": "running",
@@ -93,15 +110,20 @@ class DispatchState(unittest.TestCase):
         self.item.update(
             status="review_ready",
             worker_thread="",
-            pr="example",
+            pr="https://github.com/org/app/pull/4",
             attempts=[
                 {"result": "planned", "note": "launch 指定 引き継ぎ"},
                 {"result": "approved"},
             ],
         )
         self.save()
-        facts = {"autonomy_clear": True, "checks_passed": True, "handoff": True}
+        facts = {**LAUNCH, "handoff": True, "starting_branch": "feature"}
         self.assertEqual(self.invoke("prepare_launch", facts).returncode, 0)
+        data = json.loads(self.request.read_text())
+        self.assertEqual(data["documentRefs"], [self.item["pr"], str(self.memo)])
+        self.assertEqual(data["startingBranch"], "feature")
+        self.assertEqual(data["taskId"], "manual/sample")
+        self.assertEqual(data["completionTarget"], "draft_pr")
         self.assertEqual(self.read()["attempts"][-1]["result"], "launch_requested")
         self.assertNotEqual(self.invoke("prepare_launch", facts).returncode, 0)
         self.item["attempts"].append(
@@ -117,7 +139,6 @@ class DispatchState(unittest.TestCase):
             "turn": "finished",
             "turn_ended_at": "2026-12-18T07:00:00+09:00",
             "max_continues": 2,
-            "last_kind": "implementation",
         }
         facts = {"autonomy_clear": True, "eligible": True, "reasons": [reason]}
         self.assertEqual(self.invoke("prepare_continue", facts).returncode, 0)
@@ -142,7 +163,6 @@ class DispatchState(unittest.TestCase):
             "turn": "finished",
             "turn_ended_at": "2026-12-18T07:00:00+09:00",
             "max_continues": 1,
-            "last_kind": "implementation",
             "detail": "繰り返し停止",
         }
         self.assertEqual(
@@ -163,7 +183,10 @@ class DispatchState(unittest.TestCase):
         self.save()
         before = self.path.read_bytes()
         self.assertNotEqual(
-            self.invoke("prepare_launch", {"checks_passed": True}).returncode, 0
+            self.invoke(
+                "prepare_launch", {**LAUNCH, "autonomy_clear": False}
+            ).returncode,
+            0,
         )
         self.assertEqual(self.path.read_bytes(), before)
 
@@ -174,8 +197,7 @@ class DispatchState(unittest.TestCase):
             attempts=[{"result": "planned"}, {"result": "approved"}],
         )
         self.save()
-        checks = {"autonomy_clear": True, "checks_passed": True}
-        self.assertEqual(self.invoke("prepare_launch", checks).returncode, 0)
+        self.assertEqual(self.invoke("prepare_launch", LAUNCH).returncode, 0)
         denial = {"requested_at": NOW}
         self.assertEqual(self.invoke("launch_denied", denial).returncode, 0)
         item = self.read()
@@ -209,8 +231,7 @@ class DispatchState(unittest.TestCase):
             ],
         )
         self.save()
-        checks = {"autonomy_clear": True, "checks_passed": True}
-        self.assertEqual(self.invoke("prepare_launch", checks).returncode, 0)
+        self.assertEqual(self.invoke("prepare_launch", LAUNCH).returncode, 0)
         denial = self.invoke("launch_denied", {"requested_at": NOW})
         self.assertEqual(denial.returncode, 0, denial.stderr)
         self.assertTrue(self.read()["question"])
@@ -294,6 +315,116 @@ class DispatchState(unittest.TestCase):
                 }
                 self.assertNotEqual(self.invoke("handoff", incomplete).returncode, 0)
 
+    def test_research_stack_uses_implementation_repo_and_preserves_reference_order(
+        self,
+    ):
+        self.item.update(
+            key="gh:org/issues#3",
+            status="ready",
+            worker_thread="",
+            kind="research",
+            implementation_repo="org/app",
+            attempts=[
+                {"result": "planned", "note": "launch 積み先=#12"},
+                {"result": "approved"},
+            ],
+        )
+        self.save()
+        facts = {**LAUNCH, "umbrella": "org/issues#1"}
+        before = self.path.read_bytes(), self.request.read_bytes()
+        self.assertNotEqual(self.invoke("prepare_launch", facts).returncode, 0)
+        self.assertEqual((self.path.read_bytes(), self.request.read_bytes()), before)
+        result = self.invoke("prepare_launch", {**facts, "starting_branch": "topic"})
+        self.assertEqual(json.loads(result.stdout)["request"], str(self.request))
+        data = json.loads(self.request.read_text())
+        self.assertEqual(
+            data,
+            {
+                "taskId": "org/issues#3",
+                "projectId": "project",
+                "displayName": "Sample",
+                "completionTarget": "implementation",
+                "startingBranch": "topic",
+                "documentRefs": [
+                    "https://github.com/org/issues/issues/3",
+                    "https://github.com/org/issues/issues/1",
+                    "https://github.com/org/app/pull/12",
+                    str(self.memo),
+                    str(SCRIPT.parents[2] / "task-worker/references/research.md"),
+                ],
+            },
+        )
+        self.item = self.read()
+        self.item.update(kind="implementation", worker_thread="t")
+        self.item["attempts"].append({"result": "launched", "date": NOW})
+        self.save()
+        result = self.invoke(
+            "preview_continue",
+            {
+                "reason": "resume",
+                "ref": "change",
+                "turn": "finished",
+                "max_continues": 2,
+            },
+        )
+        self.assertEqual(
+            json.loads(result.stdout), {"result": "send", "last_kind": "research"}
+        )
+
+    def test_external_worker_without_a_request_can_resume(self):
+        self.path = self.path.with_name("external.yaml")
+        self.save()
+        reason = {
+            "reason": "resume",
+            "ref": "handoff",
+            "turn": "finished",
+            "max_continues": 2,
+        }
+        result = self.invoke(
+            "prepare_continue",
+            {"autonomy_clear": True, "eligible": True, "reasons": [reason]},
+        )
+        self.assertEqual(
+            json.loads(result.stdout),
+            {"result": ["send"], "last_kind": "implementation"},
+        )
+
+    def test_reconciliation_failure_does_not_undo_delivered_kind(self):
+        self.item["attempts"] = [
+            {
+                "date": NOW,
+                "result": "continue_sent",
+                "note": "resume ref=a 種類=research",
+            },
+            {"date": NOW, "result": "failed", "note": "照合：PRを取得できない"},
+        ]
+        self.save()
+        result = self.invoke(
+            "preview_continue",
+            {"reason": "resume", "ref": "b", "turn": "finished", "max_continues": 2},
+        )
+        self.assertEqual(
+            json.loads(result.stdout), {"result": "send", "last_kind": "research"}
+        )
+
+    def test_unrelated_request_cannot_authorize_a_kind_change(self):
+        self.request.write_text(
+            json.dumps({"taskId": "manual/other", "documentRefs": ["/tmp/note.md"]})
+        )
+        reason = {
+            "reason": "stopped",
+            "ref": "",
+            "turn": "finished",
+            "max_continues": 2,
+            "last_kind": "research",
+        }
+        result = self.invoke(
+            "prepare_continue",
+            {"autonomy_clear": True, "eligible": True, "reasons": [reason]},
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.read(), self.item)
+
     def test_multiple_reasons_after_kind_change_cannot_be_resent(self):
         self.item["kind"] = "research"
         self.save()
@@ -301,7 +432,6 @@ class DispatchState(unittest.TestCase):
             "turn": "finished",
             "turn_ended_at": "2026-12-18T07:00:00+09:00",
             "max_continues": 2,
-            "last_kind": "implementation",
         }
         reasons = [
             {**common, "reason": "resume", "ref": "one"},
@@ -322,9 +452,19 @@ class DispatchState(unittest.TestCase):
             json.loads(repeated.stdout)["result"],
             ["confirm_delivery", "confirm_delivery"],
         )
-        reasons[0]["last_kind"] = "research"
         result = self.invoke("preview_continue", reasons[0])
-        self.assertEqual(json.loads(result.stdout)["result"], "confirm_delivery")
+        self.assertEqual(
+            json.loads(result.stdout),
+            {"result": "confirm_delivery", "last_kind": "research"},
+        )
+        self.item = self.read()
+        self.item["attempts"].append({"result": "failed", "date": NOW})
+        self.save()
+        result = self.invoke("preview_continue", reasons[0])
+        self.assertEqual(
+            json.loads(result.stdout),
+            {"result": "confirm_delivery", "last_kind": "implementation"},
+        )
 
 
 if __name__ == "__main__":
