@@ -52,7 +52,8 @@ harnexus autonomy list | python3 ~/.codex/skills/task-orchestration/references/d
 起動や受領は履歴に残し、本人には方針を変える発見、重要な成果、重大な問題、本人に残る判断だけを許可された経路でまとめて伝える。
 workerから同じ判断を重ねて求めない。
 長引くときは合意に従い成果と次の確認を短く伝え、終了条件を満たしたら停止済みであることも添える。
-マージ・Draft解除・人の指摘反映やApprove後のpushは既存の留保に従う。
+マージ・Draft解除・人の指摘反映や人の有効なApprove後のpushは既存の留保に従う。
+承認状態を確認できない場合もpushを保留する。
 
 ## 試行と評価
 
