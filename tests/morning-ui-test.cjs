@@ -212,7 +212,7 @@ function testColumnsAndRepository() {
   probe.setState(state);
   assert.equal(probe.column(item), "ci");
   item.error = "unavailable";
-  assert.equal(probe.column(item), "unknown");
+  assert.equal(probe.column(item), "stopped");
   delete item.error;
   item.observation.worker = {status: "active"};
   assert.equal(probe.column(item), "work");
@@ -229,7 +229,7 @@ function testFailedObservationAndExclusion() {
   state.items = [item];
   probe.setState(state);
   assert.equal(probe.done(item), false);
-  assert.equal(probe.column(item), "unknown");
+  assert.equal(probe.column(item), "stopped");
   probe.select(item.key);
   probe.render();
   assert.equal(elements.get("#total").children[0].textContent, "残り 1件");
@@ -252,7 +252,7 @@ function testSixOutcomesAndSeparateSignals() {
   state.items[0].observation.questionKind = "decision";
   assert.equal(probe.priorityStatus(state.items[0])[0], "判断待ち");
   state.items[1].error = "取得失敗";
-  assert.equal(probe.column(state.items[1]), "unknown");
+  assert.equal(probe.column(state.items[1]), "stopped");
   state.items[4].observation.pr = {state: "OPEN", ci: "CI失敗", merge: "DIRTY", url: "https://github.com/acme/app/pull/2", head: "a".repeat(40)};
   assert.equal(probe.column(state.items[4]), "stopped");
   assert.equal(probe.priorityStatus(state.items[4])[0], "停止");
@@ -265,7 +265,7 @@ function testActionAndClosedConsultation() {
   assert.equal(probe.column(item), "self");
   assert.equal(probe.priorityStatus(item)[0], "操作依頼");
   state.dismissedQuestions.a = {question:"Appで起動結果を確認する", worker:null, turn:null};
-  assert.equal(probe.column(item), "unknown");
+  assert.equal(probe.column(item), "stopped");
   item.observation = {question:"方針を選ぶ", questionKind:"decision", completion:"verified", worker:{thread:"w", turnId:"t", status:"idle"}};
   state.consultations = [{item:"a", worker:"w", turn:"t", decision:"方針を選ぶ", state:"closed"}];
   assert.equal(probe.column(item), "done");
@@ -294,6 +294,26 @@ function testComparisonLinks() {
   request.pr = item.observation.pr.url;
   probe.render();
   assert.equal(compare().href, "https://github.com/acme/app/compare/" + "a".repeat(40) + ".." + "b".repeat(40));
+}
+
+function testLinksAndHandoff() {
+  const state = emptyState();
+  const item = {key: "gh:example/repo#1", group: "x", title: "Task", observation: {
+    prUrl: "https://github.com/example/repo/pull/7", question: null,
+    worker: {thread: "w", turnId: "t", status: "idle", report: "[関連](https://github.com/example/repo/issues/2) https://github.com.evil.test/x"},
+    handoff: {state: "sent"}
+  }};
+  state.items = [item]; probe.setState(state);
+  assert.equal(probe.column(item), "work");
+  probe.select(item.key); probe.render();
+  const board = elements.get("#board"), detail = elements.get("#detail");
+  assert.equal(find(board, e => e.textContent === "PR #7 ↗").href, item.observation.prUrl);
+  assert.equal(find(board, e => e.textContent === "Issue #1 ↗"), undefined);
+  assert.equal(find(detail, e => e.textContent === "Issue #1 ↗").href, "https://github.com/example/repo/issues/1");
+  assert.equal(find(detail, e => e.textContent === "関連").href, "https://github.com/example/repo/issues/2");
+  assert.equal(find(detail, e => e.href && e.href.includes("evil.test")), undefined);
+  item.observation.handoff = {state: "delivery_unknown", reason: "送達を確認して再開"};
+  assert.equal(probe.column(item), "stopped");
 }
 
 function testHiddenDoneCount() {
@@ -331,6 +351,7 @@ function testCompletedResearch() {
   testActionAndClosedConsultation();
   testFailedObservationAndExclusion();
   testComparisonLinks();
+  testLinksAndHandoff();
   testHiddenDoneCount();
 })().catch((error) => {
   console.error(error);

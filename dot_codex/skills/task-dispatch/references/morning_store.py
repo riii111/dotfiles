@@ -34,6 +34,11 @@ def connect(path):
             item TEXT NOT NULL, worker TEXT NOT NULL, turn TEXT NOT NULL, data TEXT NOT NULL,
             PRIMARY KEY (item, worker, turn)
         );
+        CREATE TABLE IF NOT EXISTS reconciliation (
+            item TEXT NOT NULL, worker TEXT NOT NULL, turn TEXT NOT NULL,
+            state TEXT NOT NULL, reason TEXT, request TEXT NOT NULL,
+            PRIMARY KEY (item, worker, turn)
+        );
         CREATE TABLE IF NOT EXISTS team_requests (
             id TEXT PRIMARY KEY, report_thread TEXT NOT NULL, targets TEXT NOT NULL,
             body TEXT NOT NULL, state TEXT NOT NULL, answer TEXT, created REAL NOT NULL,
