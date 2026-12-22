@@ -3,11 +3,13 @@
 import argparse
 import concurrent.futures
 import contextlib
+import datetime as dt
 import fcntl
 import json
 import os
 import re
 import secrets
+import shlex
 import sqlite3
 import subprocess
 import sys
@@ -57,6 +59,37 @@ def text(value, maximum=16000):
     return value
 
 
+def reconciliation_target(item, row):
+    if not row:
+        return None
+    observation = json.loads(row["data"])
+    worker = observation.get("worker") or {}
+    if worker.get("status") in ("active", "inProgress") and not (
+        row["error"] or observation.get("workerError")
+    ):
+        return None
+    question_known = "question" in observation or bool(
+        item.get("workerThread")
+        and item.get("workerTurn")
+        and item["workerThread"] == worker.get("thread")
+        and item["workerTurn"] == worker.get("turnId")
+    )
+    if not (
+        row["error"]
+        or observation.get("workerError")
+        or observation.get("completion") == "unknown"
+        or (
+            worker.get("turn") == "completed"
+            and (
+                not question_known
+                or (not observation.get("pr") and not observation.get("completion"))
+            )
+        )
+    ):
+        return None
+    return worker.get("thread") or "", worker.get("turnId") or ""
+
+
 class App:
     def __init__(self, desk, report_path, thread):
         self.desk = Path(desk)
@@ -69,6 +102,9 @@ class App:
         with self.db() as db:
             db.execute(
                 "UPDATE consultations SET state='unknown' WHERE state='reserved'"
+            )
+            db.execute(
+                "UPDATE reconciliation SET state='delivery_unknown', reason='統括役への送達を確認できないため、送達を確認してから照合を再開する' WHERE state='reserved'"
             )
             rows = db.execute(
                 "SELECT id FROM consultations WHERE state IN ('sent', 'unknown')"
@@ -125,12 +161,35 @@ class App:
                 row["key"]: json.loads(row["value"])
                 for row in db.execute("SELECT * FROM settings")
             }
+            handoffs = {
+                (row["item"], row["worker"], row["turn"]): dict(row)
+                for row in db.execute("SELECT * FROM reconciliation")
+            }
         items = []
         for source in report["items"]:
             item = dict(source)
+            item["reportRecordedAt"] = dt.datetime.fromtimestamp(
+                self.report_path.stat().st_mtime, dt.timezone.utc
+            ).isoformat()
             snap = snapshots.get(item["key"])
             if snap:
                 observation = json.loads(snap["data"])
+                worker = observation.get("worker") or {}
+                handoff = handoffs.get(
+                    (
+                        item["key"],
+                        worker.get("thread") or "",
+                        worker.get("turnId") or "",
+                    )
+                )
+                if handoff and handoff["state"] not in (
+                    "resolved",
+                    "superseded_unknown",
+                ):
+                    observation["handoff"] = {
+                        "state": handoff["state"],
+                        "reason": handoff["reason"],
+                    }
                 item["observation"] = observation
                 item["checked"] = snap["checked"]
                 errors = [
@@ -158,12 +217,14 @@ class App:
             "refreshing": self.refresh_lock.locked(),
         }
 
-    def refresh(self):
+    def refresh(self, initial=False):
         if not self.refresh_lock.acquire(blocking=False):
             return
-        threading.Thread(target=self._refresh, daemon=True).start()
+        with self.db() as db:
+            store.setting(db, "refreshing", True)
+        threading.Thread(target=self._refresh, args=(initial,), daemon=True).start()
 
-    def _refresh(self):
+    def _refresh(self, initial=False):
         try:
             items = self.report()["items"]
             merged = []
@@ -198,20 +259,23 @@ class App:
                     old_pr, new_pr = old.get("pr") or {}, value.get("pr") or {}
                     if old:
                         labels = []
-                        if old.get("completion") != value.get("completion"):
+                        if (
+                            "completion" in old
+                            or (old.get("worker") or {}).get("turn") != "completed"
+                        ) and old.get("completion") != value.get("completion"):
                             labels.append(
                                 {"verified": "到達を確認", "stopped": "停止"}.get(
                                     value.get("completion"), "到達点の確認状況"
                                 )
                             )
                         if (
-                            "question" in old,
-                            old.get("question"),
-                            old.get("questionKind"),
-                        ) != (
-                            "question" in value,
-                            value.get("question"),
-                            value.get("questionKind"),
+                            (
+                                "question" in old
+                                or (old.get("worker") or {}).get("turn") != "completed"
+                            )
+                            and "question" in value
+                            and (old.get("question"), old.get("questionKind"))
+                            != (value.get("question"), value.get("questionKind"))
                         ):
                             labels.append("確認事項")
                         old_worker, new_worker = (
@@ -223,8 +287,17 @@ class App:
                             and new_worker.get("report")
                             and (
                                 old_worker.get("turn") != "completed"
-                                or old_worker.get("turnId") != new_worker.get("turnId")
                                 or old_worker.get("report") != new_worker.get("report")
+                                or (
+                                    old_worker.get("turnId")
+                                    and new_worker.get("turnId")
+                                    and old_worker["turnId"] != new_worker["turnId"]
+                                )
+                                or (
+                                    old_worker.get("reportAt")
+                                    and new_worker.get("reportAt")
+                                    and old_worker["reportAt"] != new_worker["reportAt"]
+                                )
                             )
                         ):
                             labels.append("新しい回答")
@@ -253,8 +326,72 @@ class App:
             with self.db() as db:
                 store.setting(db, "recentMerged", merged)
                 store.setting(db, "recentChanges", changes)
+            self.reconcile(items, notify=not initial)
         finally:
+            with self.db() as db:
+                store.setting(db, "refreshing", False)
             self.refresh_lock.release()
+
+    def reconcile(self, items, notify=True):
+        request = str(uuid.uuid4())
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            for item in items:
+                row = db.execute(
+                    "SELECT data,error FROM snapshots WHERE item=?", (item["key"],)
+                ).fetchone()
+                target = reconciliation_target(item, row)
+                db.execute(
+                    "UPDATE reconciliation SET reason=NULL, state=CASE WHEN state IN ('delivery_unknown','reserved','superseded_unknown') THEN 'superseded_unknown' ELSE 'resolved' END WHERE item=? AND (worker != ? OR turn != ? OR ? = 0)",
+                    (item["key"], *(target or ("", "")), int(target is not None)),
+                )
+                if target is None:
+                    continue
+                db.execute(
+                    "INSERT INTO reconciliation VALUES (?, ?, ?, 'pending', NULL, ?) ON CONFLICT(item,worker,turn) DO UPDATE SET state=CASE WHEN state='resolved' THEN 'pending' WHEN state='superseded_unknown' THEN 'delivery_unknown' ELSE state END",
+                    (item["key"], *target, request),
+                )
+            if not notify:
+                return
+            db.execute(
+                "UPDATE reconciliation SET state='reserved', request=? WHERE state='pending'",
+                (request,),
+            )
+            rows = db.execute(
+                "SELECT item FROM reconciliation WHERE request=?", (request,)
+            ).fetchall()
+        if not rows:
+            return
+        command = (
+            "python3 "
+            + shlex.quote(str(Path(__file__).resolve()))
+            + " --desk "
+            + shlex.quote(str(self.desk))
+            + " --report "
+            + shlex.quote(str(self.report_path))
+        )
+        prompt = (
+            "朝報の自動照合で保留になった案件を統括役として引き取ってください。対象: "
+            + ", ".join(row["item"] for row in rows)
+            + "\n担当の最新報告、対象コミット、検証結果と依頼範囲を照合し、"
+            + "朝報画面の手順に従って reconcile-claim で引き取りを記録し、assess か reconcile-stop で結果を保存してください。"
+            + "本人の判断が必要なときだけ具体的な問いを保存し、GitHubへの投稿やマージはしないでください。"
+            + "\n対象と状態: "
+            + command
+            + " reconcile-list"
+        )
+        outcome, _ = delivery.send(self.thread, prompt)
+        with self.db() as db:
+            db.execute(
+                "UPDATE reconciliation SET state=?, reason=? WHERE request=? AND state='reserved'",
+                (
+                    "sent" if outcome == "sent" else "delivery_unknown",
+                    None
+                    if outcome == "sent"
+                    else "統括役への送達を確認できないため、送達を確認してから照合を再開する",
+                    request,
+                ),
+            )
 
     def send(self, data):
         key = text(data.get("item"), 512)
@@ -725,7 +862,7 @@ def serve(desk, report_path):
                 },
                 output,
             )
-        app.refresh()
+        app.refresh(initial=True)
         print(url, flush=True)
         server.serve_forever()
 
@@ -747,6 +884,16 @@ def main():
     assessment.add_argument("key")
     assessment.add_argument("worker")
     assessment.add_argument("turn")
+    sub.add_parser("reconcile-list")
+    stopped = sub.add_parser("reconcile-stop")
+    stopped.add_argument("key")
+    stopped.add_argument("worker")
+    stopped.add_argument("turn")
+    stopped.add_argument("reason")
+    claim = sub.add_parser("reconcile-claim")
+    claim.add_argument("key")
+    claim.add_argument("worker")
+    claim.add_argument("turn")
     args = parser.parse_args()
     report = report_at(args.report)
     thread = report_thread(report)
@@ -793,20 +940,29 @@ def main():
             raise ValueError("判定の形式が不正です")
         with store.connect(database(args.desk, thread)) as db:
             db.execute("BEGIN IMMEDIATE")
+            snapshot = db.execute(
+                "SELECT data,error FROM snapshots WHERE item=?", (args.key,)
+            ).fetchone()
+            previous = json.loads(snapshot["data"]) if snapshot else {}
             old = db.execute(
                 "SELECT data FROM assessments WHERE item=? AND worker=? AND turn=?",
                 (args.key, args.worker, args.turn),
             ).fetchone()
-            merged = {**(json.loads(old["data"]) if old else {}), **record}
+            merged = {
+                **(observe.result_record(worker.get("report")) or {}),
+                **(json.loads(old["data"]) if old else {}),
+                **record,
+            }
             if not observe.result_record(
                 "朝報結果: " + json.dumps(merged, ensure_ascii=False)
             ):
                 raise ValueError("判定の形式が不正です")
             worker["completionTarget"] = observe.completion_scope(entry, worker, merged)
-            assessed = observe.assess(entry, args.key, worker, merged)
+            assessed = observe.assess(entry, args.key, worker, merged, previous)
             if not assessed or (
                 merged.get("outcome") == "completed"
-                and assessed["completion"] != "verified"
+                and not entry.get("pr")
+                and assessed.get("completion") != "verified"
             ):
                 raise ValueError("到達の根拠を照合できません")
             db.execute(
@@ -818,7 +974,85 @@ def main():
                     json.dumps(merged, ensure_ascii=False),
                 ),
             )
+            if (
+                snapshot
+                and (previous.get("worker") or {}).get("thread") == args.worker
+                and (previous.get("worker") or {}).get("turnId") == args.turn
+            ):
+                if entry.get("pr") and previous.get("completion") == "unknown":
+                    previous.pop("completion")
+                    previous.pop("completionReason", None)
+                previous.update(assessed)
+                if not reconciliation_target(
+                    item, {"data": json.dumps(previous), "error": snapshot["error"]}
+                ):
+                    db.execute(
+                        "UPDATE reconciliation SET state='resolved', reason=NULL WHERE item=? AND worker=? AND turn=?",
+                        (args.key, args.worker, args.turn),
+                    )
+                db.execute(
+                    "UPDATE snapshots SET data=? WHERE item=?",
+                    (json.dumps(previous, ensure_ascii=False), args.key),
+                )
         print(json.dumps(assessed, ensure_ascii=False))
+    elif args.operation == "reconcile-list":
+        with store.connect(database(args.desk, thread)) as db:
+            refreshing = db.execute(
+                "SELECT value FROM settings WHERE key='refreshing'"
+            ).fetchone()
+            if refreshing and json.loads(refreshing["value"]):
+                raise ValueError("一覧を取得中です。取得後に再実行してください")
+            items = {item["key"]: item for item in report["items"]}
+            rows = []
+            for row in db.execute(
+                "SELECT r.item,r.worker,r.turn,r.state,r.reason,s.data,s.error FROM reconciliation r JOIN snapshots s ON s.item=r.item WHERE r.state NOT IN ('resolved','superseded_unknown') ORDER BY r.rowid"
+            ):
+                item = items.get(row["item"])
+                if item and reconciliation_target(item, row) == (
+                    row["worker"],
+                    row["turn"],
+                ):
+                    rows.append(
+                        {
+                            key: row[key]
+                            for key in ("item", "worker", "turn", "state", "reason")
+                        }
+                    )
+        print(json.dumps(rows, ensure_ascii=False))
+    elif args.operation == "reconcile-claim":
+        if not any(item["key"] == args.key for item in report["items"]):
+            raise ValueError("報告対象ではありません")
+        with store.connect(database(args.desk, thread)) as db:
+            item = next(item for item in report["items"] if item["key"] == args.key)
+            snapshot = db.execute(
+                "SELECT data,error FROM snapshots WHERE item=?", (args.key,)
+            ).fetchone()
+            if reconciliation_target(item, snapshot) != (args.worker, args.turn):
+                raise ValueError("照合対象が更新されました")
+            changed = db.execute(
+                "UPDATE reconciliation SET state='claimed', reason=NULL WHERE item=? AND worker=? AND turn=? AND state IN ('pending','sent','delivery_unknown','stopped')",
+                (args.key, args.worker, args.turn),
+            ).rowcount
+            if not changed:
+                raise ValueError("照合対象が一致しません")
+        print(json.dumps({"state": "claimed"}))
+    elif args.operation == "reconcile-stop":
+        if (
+            not any(item["key"] == args.key for item in report["items"])
+            or not args.reason.strip()
+            or len(args.reason) > 1000
+        ):
+            raise ValueError("停止理由が不正です")
+        with store.connect(database(args.desk, thread)) as db:
+            changed = db.execute(
+                "UPDATE reconciliation SET state='stopped', reason=? WHERE item=? AND worker=? AND turn=? AND state IN ('sent','delivery_unknown','claimed')",
+                (args.reason, args.key, args.worker, args.turn),
+            ).rowcount
+            if not changed:
+                raise ValueError("照合対象が一致しません")
+        print(
+            json.dumps({"state": "stopped", "reason": args.reason}, ensure_ascii=False)
+        )
     elif args.operation == "worker-info":
         if not any(item["key"] == args.key for item in report["items"]):
             raise ValueError("報告対象ではありません")

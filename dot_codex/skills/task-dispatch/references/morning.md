@@ -9,16 +9,21 @@
 1. 通常の朝報を記録し、`runs/morning/` を作ってから `runs/morning/<報告スレッドID>-report.json` を作る。
    `reportThread` には実行環境の `CODEX_THREAD_ID` を使う。
    各行は本人の依頼に含まれた台帳の `key` と、報告で確認済みの情報だけを使う。
+   `group` は作業内容を表す案件名にし、繰り越した時期や集計区分を含めない。
    詳細には本人の判断に必要な差分・制約・根拠を要約する。
    `question` は本人宛ての未解決の問いがある場合だけ指定する。
+   判断理由が朝報にしかない場合は `questionReason` に必要な一文を指定する。
    `workerThread` と `workerTurn` はその問いを確認した担当とターンのIDを指定する。
    `questionKind` は判断なら `decision`、操作なら `action` を指定する。
    `dependencies` は明示的に確認できた依存先のうち、この報告に含まれる項目の `key` だけを先行順に入れる。
    項目がなければ空配列にする。
-2. 次のコマンドをサンドボックス外で実行し、出力されたURLをこのチャットのCodex内ブラウザで開く。
-   一覧の初回取得が終わるまで前回値を表示する。
-   未取得があれば画面とチャットに示す。
-3. 報告スレッドには対象件数と、画面を開いたことを短く伝える。
+2. 次のコマンドをサンドボックス外で実行し、出力されたURLを控える。
+3. 初回取得後に `reconcile-list` を実行し、保留の照合をこの統括役が引き取る。
+   自動通知の送達が不明でも直接引き取る。
+   各案件を `reconcile-claim` で記録し、担当の報告・コミット・検証結果を依頼範囲と照合して `assess` または `reconcile-stop` に結果を保存する。
+   取得中と返った場合は初回取得が終わってから再実行する。
+   照合後にURLをこのチャットのCodex内ブラウザで開き、未取得があれば画面とチャットに示す。
+   報告スレッドには対象件数と、画面を開いたことを短く伝える。
    画面を閉じても下書き・送信記録・未読と除外は残る。
 
 ```sh
@@ -46,8 +51,8 @@ python3 ~/.codex/skills/task-dispatch/references/morning-report.py \
 }
 ```
 
-`detail`・`question`・`workerThread`・`workerTurn`・`questionKind`・`dependencies` は省略できる。
-確認時の担当ターンと一致しない朝報時の問いは、詳細の記録に残し、現在の問いとして表示しない。
+`detail`・`question`・`questionReason`・`workerThread`・`workerTurn`・`questionKind`・`dependencies` は省略できる。
+確認時の担当ターンと一致しない朝報時の問いは、現在の問いとして表示しない。
 同じ台帳項目は一度だけ登録し、PRは台帳から取得する。
 画面の更新は初回と本人の「更新」で行う。
 回答は画面を開いている間に反映される。
@@ -96,11 +101,25 @@ python3 ~/.codex/skills/task-dispatch/references/morning-report.py \
 
 ## 旧形式の回答の補完
 
+更新時の自動照合が失敗した案件は `reconcile-list` に残る。
+統括役への通知は一度だけ試み、送達が不明でも自動再送しない。
+通知を受けた統括役は `reconcile-claim` で引き取りを記録してから調べる。
+通知を受けられない場合も、報告スレッドの統括役は `reconcile-list` を直接確認して引き取れる。
+対象の `worker`・`turn` は一覧に表示された値をそのまま渡す（空文字も含む）。
+照合できない場合は、阻害要因・次の担当・再開条件を `reconcile-stop` に保存する。
+
+```sh
+python3 ~/.codex/skills/task-dispatch/references/morning-report.py --report "$HOME/agent-desk/runs/morning/$CODEX_THREAD_ID-report.json" reconcile-list
+python3 ~/.codex/skills/task-dispatch/references/morning-report.py --report "$HOME/agent-desk/runs/morning/$CODEX_THREAD_ID-report.json" reconcile-claim '<key>' '<worker>' '<turn>'
+python3 ~/.codex/skills/task-dispatch/references/morning-report.py --report "$HOME/agent-desk/runs/morning/$CODEX_THREAD_ID-report.json" reconcile-stop '<key>' '<worker>' '<turn>' '対象テストの結果がないため、担当が再実行すると再開できる'
+```
+
 結果形式がない回答は、担当とターンを `worker-info` で確認し、報告と到達の根拠を照合してから補完する。
 問いと到達点は別々に確認・保存できる。
 続行後に依頼範囲が起動時と異なる場合は、同じ担当・ターンの依頼本文で範囲を確認し、`scope` の `kind`・`target`・`evidence` に結果と根拠を保存する。
 照合できない場合は未確認のままにする。
-`completed` ではコミットを実際の担当worktreeのHEAD・作業状態・リポジトリと照合する。
+`completed` ではコミットを実際の担当worktreeのHEAD・作業状態・リポジトリと照合し、依頼範囲のテスト成功とその根拠を `tests` に記録する。
+コミットの一致だけからテスト成功を推定しない。
 補完後に画面を更新すると、同じ担当・ターンだけに反映する。
 
 ```sh

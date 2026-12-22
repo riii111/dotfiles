@@ -61,6 +61,7 @@ def validate_report(report):
             "workerTurn",
             "workerThread",
             "questionKind",
+            "questionReason",
         ):
             if field in item and not isinstance(item[field], str):
                 raise ValueError("報告項目が不正")
@@ -127,7 +128,7 @@ def owner(desk, key, entry, path):
             "read_thread",
             {
                 "threadId": worker,
-                "turnLimit": 1,
+                "turnLimit": 2,
                 "itemLimit": 100,
                 "includeOutputs": False,
                 "maxOutputCharsPerItem": 20000,
@@ -179,6 +180,23 @@ def owner(desk, key, entry, path):
         message = latest_message(worker, turn)
         if message:
             result["report"] = message
+        page = value.get("page") or {}
+        if len(turns) > 1 and page.get("order") == "newest_first":
+            previous = turns[1]
+            if (
+                isinstance(previous, dict)
+                and previous.get("status") == "completed"
+                and previous.get("id")
+                and previous.get("id") != turn.get("id")
+            ):
+                previous_report = latest_message(worker, previous)
+                if previous_report:
+                    result["previousTurn"] = {
+                        "id": previous["id"],
+                        "startedAt": previous.get("startedAt"),
+                        "completedAt": previous.get("completedAt"),
+                        "report": previous_report,
+                    }
     return result
 
 
@@ -344,6 +362,8 @@ def completion_evidence(entry, key, worker, commit):
             f"https://github.com/{repo}.git",
             f"git@github.com:{repo}",
             f"git@github.com:{repo}.git",
+            f"ssh://git@github.com/{repo}",
+            f"ssh://git@github.com/{repo}.git",
         )
         if (
             origin not in allowed
@@ -441,6 +461,14 @@ def result_record(report):
         return None
     if value.get("questionKind") not in (None, "decision", "action"):
         return None
+    tests = value.get("tests")
+    if tests is not None and (
+        not isinstance(tests, dict)
+        or tests.get("status") not in ("passed", "failed", "not_run")
+        or not isinstance(tests.get("evidence"), str)
+        or not tests["evidence"].strip()
+    ):
+        return None
     if value.get("outcome") == "stopped" and (
         not isinstance(value.get("reason"), str) or not value["reason"].strip()
     ):
@@ -448,7 +476,7 @@ def result_record(report):
     return value
 
 
-def assess(entry, key, worker, record):
+def assess(entry, key, worker, record, previous=None):
     if (
         worker.get("turn") != "completed"
         or worker.get("status") in ("active", "inProgress")
@@ -461,6 +489,8 @@ def assess(entry, key, worker, record):
         if "question" in record
         else {}
     )
+    if entry.get("pr") and record.get("outcome") != "stopped":
+        return question
     if record.get("outcome") in (None, "unknown"):
         return {
             "completion": "unknown",
@@ -474,16 +504,65 @@ def assess(entry, key, worker, record):
             **question,
         }
     proof = completion_evidence(entry, key, worker, record.get("commit"))
+    previous_turn = worker.get("previousTurn") or {}
+    previous_report = previous_turn.get("report") or ""
+    commit = record.get("commit")
+    if (
+        not proof
+        and isinstance(commit, str)
+        and SHA.fullmatch(commit)
+        and any(
+            commit.startswith(part)
+            for part in re.findall(
+                r"(?<![0-9a-fA-F])[0-9a-f]{7,40}(?![0-9a-fA-F])", previous_report
+            )
+        )
+    ):
+        proof = completion_evidence(
+            entry,
+            key,
+            {
+                **worker,
+                "turnId": previous_turn.get("id"),
+                "turnStartedAt": previous_turn.get("startedAt"),
+                "reportAt": previous_turn.get("completedAt"),
+            },
+            commit,
+        )
+    prior = (previous or {}).get("evidence") or {}
+    if not proof and (
+        prior.get("worker") == worker.get("thread")
+        and prior.get("commit") == record.get("commit")
+        and isinstance(worker.get("cwd"), str)
+        and prior.get("checkout") == str(Path(worker["cwd"]).resolve())
+        and worker.get("completionTarget") == "implementation"
+    ):
+        proof_worker = {
+            **worker,
+            "turnId": prior.get("turn"),
+            "turnStartedAt": prior.get("turnStartedAt"),
+            "reportAt": prior.get("reportAt"),
+        }
+        proof = completion_evidence(entry, key, proof_worker, record.get("commit"))
     if not proof:
         return {
             "completion": "unknown",
             "completionReason": "コミットの到達を照合できません",
             **question,
         }
+    tests = record.get("tests") or {}
+    if tests.get("status") != "passed":
+        return {
+            "completion": "unknown",
+            "completionReason": "コミット済み・テスト結果の根拠を確認できません",
+            "evidence": proof,
+            **question,
+        }
     return {
         "completion": "verified",
         "completionReason": "コミット確認済み " + proof["commit"][:12],
         "evidence": proof,
+        "testEvidence": tests["evidence"],
         **question,
     }
 
@@ -789,6 +868,9 @@ def observe(desk, item, previous=None, reviews=None, assessments=None):
         "status": entry.get("status", "unknown"),
         "next": entry.get("next_action", ""),
         "pr": None,
+        "prUrl": pr or None,
+        "prRequired": entry.get("kind", "implementation") == "implementation"
+        and entry.get("completion_target", "draft_pr") == "draft_pr",
         "checked": now,
     }
     try:
@@ -839,27 +921,7 @@ def observe(desk, item, previous=None, reviews=None, assessments=None):
                         + json.dumps({**(record or {}), **manual}, ensure_ascii=False)
                     )
         worker["completionTarget"] = completion_scope(entry, worker, manual)
-        if not pr:
-            assessment = assess(entry, item["key"], worker, record)
-        elif (
-            record
-            and worker.get("turn") == "completed"
-            and worker.get("status") not in ("active", "inProgress")
-        ):
-            assessment = (
-                {
-                    "question": record["question"],
-                    "questionKind": record.get("questionKind"),
-                }
-                if "question" in record
-                else {}
-            )
-            if record.get("outcome") == "stopped":
-                assessment.update(
-                    completion="stopped", completionReason=record["reason"]
-                )
-        else:
-            assessment = None
+        assessment = assess(entry, item["key"], worker, record, previous)
         if assessment:
             result.update(assessment)
         elif worker.get("turn") == "completed":
@@ -868,6 +930,7 @@ def observe(desk, item, previous=None, reviews=None, assessments=None):
             prior = previous.get("evidence") or {}
             if (
                 previous.get("completion") == "verified"
+                and previous.get("testEvidence")
                 and prior.get("worker") == worker.get("thread")
                 and isinstance(worker.get("cwd"), str)
                 and prior.get("checkout") == str(Path(worker["cwd"]).resolve())
@@ -891,6 +954,7 @@ def observe(desk, item, previous=None, reviews=None, assessments=None):
                         completion="verified",
                         completionReason="コミット確認済み " + proof["commit"][:12],
                         evidence=proof,
+                        testEvidence=previous["testEvidence"],
                     )
         if (
             not record

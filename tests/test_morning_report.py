@@ -1,6 +1,8 @@
 import http.client
+import contextlib
 import importlib
 import importlib.util
+import io
 import json
 import concurrent.futures
 import os
@@ -56,6 +58,9 @@ class MorningReportTest(unittest.TestCase):
             )
         )
         self.app = report.App(self.desk, self.path, "thread")
+        self.reconcile_patch = patch.object(report.App, "reconcile", autospec=True)
+        self.reconcile_patch.start()
+        self.addCleanup(self.reconcile_patch.stop)
         observation = {
             "worker": {"thread": "worker", "sendable": True},
             "pr": {"url": PR, "head": HEAD, "base": BASE},
@@ -102,7 +107,12 @@ class MorningReportTest(unittest.TestCase):
                 "question": "設定を変更するか" if number == 1 else None,
             }
             record.update(
-                {"commit": HEAD} if number <= 4 else {"reason": "環境を準備できない"}
+                {
+                    "commit": HEAD,
+                    "tests": {"status": "passed", "evidence": "対象テスト成功"},
+                }
+                if number <= 4
+                else {"reason": "環境を準備できない"}
             )
             return {
                 "thread": key,
@@ -152,6 +162,239 @@ class MorningReportTest(unittest.TestCase):
         self.assertIn("到達を確認", first_labels)
         self.assertNotIn("完了", first_labels)
         self.assertTrue(all(i["summary"] == "朝報時点で進行中" for i in after["items"]))
+
+    def test_legacy_seventeen_survive_refresh_and_restart(self):
+        items = [
+            {
+                "key": f"gh:example/repo#{n}",
+                "group": "project",
+                "title": str(n),
+                "summary": "朝の記録",
+            }
+            for n in range(1, 18)
+        ]
+        self.path.write_text(json.dumps({"reportThread": "thread", "items": items}))
+        with self.app.db() as db:
+            for item in items:
+                n = int(item["key"].split("#")[1])
+                store.snapshot(
+                    db,
+                    item["key"],
+                    {
+                        "worker": {
+                            "thread": item["key"],
+                            "turn": "completed",
+                            "report": f"旧回答 {n}",
+                        },
+                        "checked": "2026-01-01T00:00:00Z",
+                    },
+                    "2026-01-01T00:00:00Z",
+                )
+
+        def ledger(_desk, key):
+            return {"worker_thread": key, "completion_target": "implementation"}, Path(
+                "item"
+            )
+
+        def owner(_desk, key, _entry, _path):
+            n = int(key.split("#")[1])
+            return {
+                "thread": key,
+                "turnId": f"turn-{n}",
+                "turn": "completed",
+                "status": "idle",
+                "report": f"旧回答 {n}",
+            }
+
+        with (
+            patch.object(observe, "ledger", side_effect=ledger),
+            patch.object(observe, "owner", side_effect=owner),
+            patch.object(observe, "crew_states", return_value={}),
+            patch.object(observe, "completion_evidence", return_value={"commit": HEAD}),
+        ):
+            self.app.refresh_lock.acquire()
+            self.app._refresh(initial=True)
+            self.assertEqual(self.app.state()["recentChanges"], [])
+            with self.app.db() as db:
+                for n, item in enumerate(items, 1):
+                    record = (
+                        {"question": "方針を選ぶ"}
+                        if n <= 6
+                        else {
+                            "outcome": "stopped",
+                            "reason": "環境待ち",
+                            "question": None,
+                        }
+                        if n <= 10
+                        else {
+                            "outcome": "completed",
+                            "commit": HEAD,
+                            "tests": {"status": "passed", "evidence": "対象テスト成功"},
+                            "question": None,
+                        }
+                    )
+                    db.execute(
+                        "INSERT INTO assessments VALUES (?, ?, ?, ?)",
+                        (
+                            item["key"],
+                            item["key"],
+                            f"turn-{n}",
+                            json.dumps(record, ensure_ascii=False),
+                        ),
+                    )
+            for app in (self.app, report.App(self.desk, self.path, "thread")):
+                app.refresh_lock.acquire()
+                app._refresh(initial=True)
+                observations = [item["observation"] for item in app.state()["items"]]
+                self.assertEqual(sum(bool(o.get("question")) for o in observations), 6)
+                self.assertEqual(
+                    sum(o.get("completion") == "stopped" for o in observations), 4
+                )
+                self.assertEqual(
+                    sum(o.get("completion") == "verified" for o in observations), 7
+                )
+
+    def test_reconciliation_reserves_once_and_survives_uncertain_delivery(self):
+        self.reconcile_patch.stop()
+        observation = {
+            "worker": {
+                "thread": "worker",
+                "turnId": "turn",
+                "turn": "completed",
+                "status": "idle",
+            },
+            "completion": "unknown",
+            "checked": "2026-01-01T00:00:00Z",
+        }
+        with self.app.db() as db:
+            store.snapshot(db, KEY, observation, observation["checked"])
+        with patch.object(
+            report.delivery, "send", return_value=("unknown", None)
+        ) as send:
+            self.app.reconcile(self.app.report()["items"], notify=False)
+            self.assertEqual(send.call_count, 0)
+            self.app.reconcile(self.app.report()["items"])
+            self.app.reconcile(self.app.report()["items"])
+            self.assertEqual(send.call_count, 1)
+        restarted = report.App(self.desk, self.path, "thread")
+        self.assertEqual(
+            restarted.state()["items"][0]["observation"]["handoff"]["state"],
+            "delivery_unknown",
+        )
+
+    def test_question_assessment_and_reconciliation_follow_current_snapshot(self):
+        self.reconcile_patch.stop()
+        entry = {"worker_thread": "worker", "completion_target": "implementation"}
+        worker = {
+            "thread": "worker",
+            "turnId": "turn",
+            "turn": "completed",
+            "status": "idle",
+            "report": '朝報結果: {"outcome":"completed","commit":"'
+            + HEAD
+            + '","tests":{"status":"passed","evidence":"対象テスト成功"}}',
+        }
+        args = [
+            "morning-report.py",
+            "--desk",
+            str(self.desk),
+            "--report",
+            str(self.path),
+        ]
+        with (
+            patch.object(observe, "ledger", return_value=(entry, Path("item"))),
+            patch.object(observe, "owner", return_value=worker),
+            patch.object(observe, "crew_states", return_value={}),
+            patch.object(
+                observe, "completion_evidence", return_value={"commit": HEAD}
+            ) as proof,
+            patch.object(
+                report.delivery, "send", return_value=("sent", "notice")
+            ) as send,
+            patch.dict(os.environ, {"CODEX_THREAD_ID": "thread"}),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            self.app.refresh_lock.acquire()
+            self.app._refresh(initial=True)
+            with self.app.db() as db:
+                self.assertEqual(
+                    db.execute("SELECT state FROM reconciliation").fetchone()[0],
+                    "pending",
+                )
+            with patch.object(
+                sys, "argv", args + ["reconcile-claim", KEY, "worker", "turn"]
+            ):
+                report.main()
+            with (
+                patch.object(sys, "argv", args + ["assess", KEY, "worker", "turn"]),
+                patch.object(sys, "stdin", io.StringIO('{"question":null}')),
+            ):
+                report.main()
+            self.app.refresh_lock.acquire()
+            self.app._refresh()
+            self.assertEqual(send.call_count, 0)
+            self.assertEqual(
+                self.app.state()["items"][0]["observation"]["completion"], "verified"
+            )
+            proof.return_value = None
+            self.app.refresh_lock.acquire()
+            self.app._refresh(initial=True)
+            with self.app.db() as db:
+                self.assertEqual(
+                    db.execute("SELECT state FROM reconciliation").fetchone()[0],
+                    "pending",
+                )
+            worker["turnId"] = "next-turn"
+            worker["report"] = worker["report"][:-1] + ',"question":null}'
+            proof.return_value = {"commit": HEAD}
+            self.app.refresh_lock.acquire()
+            self.app._refresh()
+            self.assertEqual(send.call_count, 0)
+            with self.app.db() as db:
+                self.assertEqual(
+                    db.execute(
+                        "SELECT count(*) FROM reconciliation WHERE state != 'resolved'"
+                    ).fetchone()[0],
+                    0,
+                )
+
+            entry.pop("completion_target")
+            entry["pr"] = PR
+            worker.update(turnId="legacy", report="確認しました")
+            with patch.object(
+                observe,
+                "pr_snapshot",
+                return_value={
+                    "url": PR,
+                    "head": HEAD,
+                    "base": BASE,
+                    "state": "OPEN",
+                    "draft": False,
+                },
+            ):
+                self.app.refresh_lock.acquire()
+                self.app._refresh(initial=True)
+                with patch.object(
+                    sys, "argv", args + ["reconcile-claim", KEY, "worker", "legacy"]
+                ):
+                    report.main()
+                with (
+                    patch.object(
+                        sys, "argv", args + ["assess", KEY, "worker", "legacy"]
+                    ),
+                    patch.object(sys, "stdin", io.StringIO('{"question":null}')),
+                ):
+                    report.main()
+                for refresh in (False, True):
+                    if refresh:
+                        self.app.refresh_lock.acquire()
+                        self.app._refresh()
+                    obs = self.app.state()["items"][0]["observation"]
+                    self.assertTrue(obs["prRequired"])
+                    self.assertIsNone(obs["question"])
+                    self.assertNotIn("completion", obs)
+                    self.assertNotIn("handoff", obs)
+                send.assert_not_called()
 
     def test_completion_evidence_uses_worktree_creation_not_current_remote_head(self):
         home = self.desk / "home"
@@ -207,6 +450,59 @@ class MorningReportTest(unittest.TestCase):
         with patch.object(Path, "home", return_value=home):
             proof = observe.completion_evidence({}, KEY, worker, head)
             self.assertEqual((proof["base"], proof["commit"]), (base, head))
+            git(
+                repo,
+                "remote",
+                "set-url",
+                "origin",
+                "ssh://git@github.com/example/repo.git",
+            )
+            self.assertIsNotNone(observe.completion_evidence({}, KEY, worker, head))
+            resumed = {
+                **worker,
+                "turnId": "continuation",
+                "turnStartedAt": time.time() + 10,
+                "reportAt": time.time() + 20,
+                "previousTurn": {
+                    "id": "work-turn",
+                    "startedAt": created,
+                    "completedAt": time.time(),
+                    "report": "コミット " + head,
+                },
+            }
+            record = {
+                "outcome": "completed",
+                "commit": head,
+                "question": None,
+                "tests": {"status": "passed", "evidence": "対象テスト成功"},
+            }
+            self.assertEqual(
+                observe.assess({}, KEY, resumed, record)["completion"], "verified"
+            )
+            self.assertEqual(
+                observe.assess(
+                    {},
+                    KEY,
+                    {
+                        **resumed,
+                        "previousTurn": {
+                            **resumed["previousTurn"],
+                            "report": "別の作業",
+                        },
+                    },
+                    record,
+                )["completion"],
+                "unknown",
+            )
+            self.assertEqual(
+                observe.assess(
+                    {},
+                    KEY,
+                    resumed,
+                    {**record, "tests": {"status": "not_run", "evidence": "未実施"}},
+                )["completion"],
+                "unknown",
+            )
             self.assertIsNone(
                 observe.completion_evidence(
                     {}, KEY, {**worker, "createdAt": created + 1000}, head
@@ -232,7 +528,12 @@ class MorningReportTest(unittest.TestCase):
                 **worker,
                 "report": "朝報結果: "
                 + json.dumps(
-                    {"outcome": "completed", "commit": head, "question": None}
+                    {
+                        "outcome": "completed",
+                        "commit": head,
+                        "question": None,
+                        "tests": {"status": "passed", "evidence": "対象テスト成功"},
+                    }
                 ),
             }
             next_worker = {
@@ -415,6 +716,12 @@ class MorningReportTest(unittest.TestCase):
         with patch.object(
             observe, "completion_evidence", return_value={"commit": HEAD}
         ):
+            assessed = observe.assess({}, KEY, worker, completion_only)
+            self.assertEqual(assessed["completion"], "unknown")
+            completion_only["tests"] = {
+                "status": "passed",
+                "evidence": "対象テスト成功",
+            }
             assessed = observe.assess({}, KEY, worker, completion_only)
         self.assertEqual(assessed["completion"], "verified")
         self.assertNotIn("question", assessed)

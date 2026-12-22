@@ -447,7 +447,6 @@
       padding: 12px 0;
       font-size: 0.94rem;
     }
-    .line:hover,
     .node:hover {
       background: var(--soft);
       text-decoration: none;
@@ -605,9 +604,6 @@
     }
     .line {
       grid-template-columns: 10px 58px 1fr auto 14px;
-    }
-    .line .openrow {
-      display: contents;
     }
     .openrow strong {
       text-align: left;
@@ -776,7 +772,9 @@
     .column h2 { padding: 4px 5px; }
     .column article { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 9px; }
     .column article.selected { border-color: var(--accent); }
-    .column article:hover, .column article:focus-visible { outline: 2px solid var(--accent); cursor: pointer; }
+    .column article:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); cursor: pointer; }
+    .column article.selected:hover { border-color: var(--accent); }
+    .column article:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .column .line { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 8px; padding: 0; }
     .line .card-group { color: var(--subtle); font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .line .openrow { grid-column: 1 / -1; font-size: 1rem; font-weight: 650; }
@@ -791,6 +789,11 @@
     .conversation > a { display: inline-flex; margin-right: 12px; }
     .conversation .actions { margin: 8px 0; }
     .conversation .links { display: flex; gap: 5px 12px; flex-wrap: wrap; }
+    .workspace, .workspace.show-detail { display: block; position: relative; overflow: hidden; }
+    #board { width: 100%; }
+    .workspace.show-detail #board { width: calc(60% - 9px); }
+    #detail { display: block; position: absolute; top: 0; right: 0; bottom: 0; width: 40%; visibility: hidden; transform: translateX(100%); overflow-y: auto; padding: 0 16px; border-left: 1px solid var(--line); transition: transform 180ms ease, visibility 180ms; }
+    .workspace.show-detail #detail { visibility: visible; transform: translateX(0); }
     @media (max-width: 600px) {
       #filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
       #board { display: block; }
@@ -806,11 +809,12 @@
       body { padding: 15px 10px; }
       .workspace, .workspace.show-detail { display: block; height: max(280px, calc(100dvh - 225px)); }
       #board { height: 100%; }
-      #detail { display: none; border: 0; padding: 0 10px; }
-      .workspace.show-detail #board { visibility: hidden; }
-      .workspace.show-detail #detail { display: block; }
+      .workspace.show-detail #board { width: 100%; }
+      #detail { display: block; position: fixed; width: 100%; border: 0; padding: 0 10px; transform: translateX(100%); transition: transform 180ms ease, visibility 180ms; }
+      .workspace.show-detail #detail { transform: translateX(0); border: 0; }
       #back { display: inline-flex; }
     }
+    @media (prefers-reduced-motion: reduce) { .workspace, #detail { transition: none; } }
   </style>
   <header>
     <div class="bar">
@@ -987,19 +991,13 @@
         else if (p.draft) parts.push("Draft PR");
         if (p.merge === "DIRTY") parts.push("競合");
         if (p.ci) parts.push((p.ciStale ? "前回確認: " : "") + p.ci);
-      } else parts.push("PRなし");
+      } else if (obs.prRequired && !obs.prUrl) parts.push("PR未作成");
       if (w.status === "active" || w.status === "inProgress")
         parts.push(obs.workerError ? "前回確認: 担当が対応中" : "担当が対応中");
-      else if (w.turn === "completed" && w.report)
-        parts.push(
-          (obs.workerError ? "前回確認: " : "") +
-            "担当の報告あり",
-        );
       if (requests(item).some((r) => ["reserved", "unknown"].includes(r.state))) parts.push("相談の送達を確認中");
       else if (requests(item).some((r) => r.state === "sent")) parts.push("相談の回答待ち");
       if (obs.review?.stage)
         parts.push((obs.reviewError ? "前回確認: " : "") + obs.review.stage);
-      if (item.error) parts.push("取得できません");
       return parts.join(" · ");
     }
     function priorityStatus(item) {
@@ -1009,7 +1007,7 @@
       const pull = item.observation?.pr;
       if (!["self", "stopped"].includes(column(item)) && pull?.merge === "DIRTY") return ["競合", true];
       if (!["self", "stopped"].includes(column(item)) && pull?.ci?.includes("CI失敗")) return [(pull.ciStale ? "前回確認: " : "") + "CI失敗", true];
-      const labels = {self: selfLabel, work: "対応中", stopped: "停止", ci: "CI・マージ待ち", done: "完了", unknown: "状態未確認"};
+      const labels = {self: selfLabel, work: "対応中", stopped: "停止", ci: "CI・マージ待ち", done: "完了"};
       return [labels[column(item)], column(item) === "stopped"];
     }
     function repository(pr) {
@@ -1028,25 +1026,48 @@
       a.rel = "noopener noreferrer";
       return a;
     }
-    const columns = [["self", "自分の番"], ["work", "担当が対応中"], ["stopped", "停止"], ["ci", "CI・マージ待ち"], ["done", "完了"], ["unknown", "状態未確認"]];
+    function linkedText(text) {
+      text = text || "";
+      const p = node("p", undefined, "msg");
+      const pattern = /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"']+)/g;
+      let cursor = 0, match;
+      while ((match = pattern.exec(text))) {
+        let raw = match[2] || match[3], suffix = "";
+        if (match[3]) {
+          const trimmed = raw.replace(/[.,;:!?）)]+$/, "");
+          suffix = raw.slice(trimmed.length);
+          raw = trimmed;
+        }
+        let allowed = false;
+        try {
+          const url = new URL(raw);
+          allowed = url.protocol === "https:" && url.hostname === "github.com" && !url.username && !url.password && !url.port;
+        } catch {}
+        if (!allowed) continue;
+        p.append(document.createTextNode(text.slice(cursor, match.index)), link(raw, match[1] || raw), document.createTextNode(suffix));
+        cursor = pattern.lastIndex;
+      }
+      p.append(document.createTextNode(text.slice(cursor)));
+      return p;
+    }
+    const columns = [["self", "自分の番"], ["work", "対応中"], ["stopped", "停止"], ["ci", "CI・マージ待ち"], ["done", "完了"]];
     function column(item) {
       if (waiting(item)) return "self";
       const obs = item.observation || {}, p = obs.pr;
-      if (obs.workerError || (!obs.worker && item.error)) return "unknown";
-      if (active(item)) return "work";
+      if (!obs.workerError && active(item)) return "work";
       if (done(item)) return "done";
       if (obs.completion === "stopped") return "stopped";
-      if (item.error || obs.reviewError) return "unknown";
-      if (!questionKnown(item)) return "unknown";
+      if (["sent", "claimed"].includes(obs.handoff?.state)) return "work";
+      if (item.error || obs.reviewError || !questionKnown(item)) return "stopped";
       if (p?.state === "OPEN" && !p.draft && p.ci && !p.ciStale && !/未取得|未確認|未完了|キャンセル|失敗/.test(p.ci) && p.merge !== "DIRTY") return "ci";
-      return "unknown";
+      return "stopped";
     }
     function boardItems(key) {
       return state.items.filter((i) => !state.excluded.includes(i.group) && column(i) === key && (!state.hideDone || key !== "done"));
     }
     function head() {
       const all = state.items.filter((i) => !state.excluded.includes(i.group));
-      const shortNames = {self: "自分の番", work: "対応中", stopped: "停止", ci: "CI待ち", done: "完了", unknown: "未確認"};
+      const shortNames = {self: "自分の番", work: "対応中", stopped: "停止", ci: "CI待ち", done: "完了"};
       const filters = columns.map(([key]) => [key, shortNames[key], boardItems(key).length]).filter(([, , count]) => count);
       if (!filters.some(([key]) => key === activeColumn) && filters.length) activeColumn = filters[0][0];
       $("#filters").replaceChildren(
@@ -1084,11 +1105,17 @@
                 .join("\n")
             : "未取得の項目はありません",
         );
-      const merged = all.filter((i) =>
-        (state.recentMerged || []).includes(i.key),
-      ).length;
       const changed = (state.recentChanges || []).filter((change) => change && typeof change === "object" && all.some((i) => i.key === change.key));
-      $("#notice").textContent = [merged ? "マージ済み " + merged + "件" : "", changed.length ? "更新: " + changed.map((change) => all.find((i) => i.key === change.key).title + "（" + change.labels.join("・") + "）").join("、") : ""].filter(Boolean).join(" · ");
+      const updates = new Map(changed.map((change) => [change.key, [...change.labels]]));
+      for (const key of state.recentMerged || []) if (all.some((i) => i.key === key)) updates.set(key, [...(updates.get(key) || []), "マージ済み"]);
+      const notice = $("#notice");
+      notice.replaceChildren();
+      if (updates.size) {
+        const details = node("details");
+        details.append(node("summary", "更新 " + updates.size + "件"));
+        for (const [key, labels] of updates) details.append(node("p", all.find((i) => i.key === key).title + "（" + labels.join("・") + "）"));
+        notice.append(details);
+      }
       $("#total").replaceChildren(
         node(
           "b",
@@ -1119,7 +1146,7 @@
       for (const r of requests(item)) {
         const box = node("div", undefined, "conversation"),
           question = node("div", undefined, "message user");
-        question.append(node("b", "自分 · " + r.mode), timeLabel(r.created * 1000), node("p", r.body));
+        question.append(node("b", "自分 · " + r.mode), timeLabel(r.created * 1000), linkedText(r.body));
         box.append(question);
         if (r.head) {
           box.append(node("small", "依頼時の対象版 " + r.head.slice(0, 12)));
@@ -1152,7 +1179,7 @@
         }
         const names = {
           reserved: "送信結果を確認中",
-          unknown: "送達・回答の対応を確認中・自動再送しません",
+          unknown: "送信状況を確認中です。自動で再送はしません",
           not_sent: "送信できませんでした",
           sent: "送信済み · 回答待ち",
           stopped: "応答を確認できません",
@@ -1163,7 +1190,7 @@
         box.append(node("small", names[r.state] || r.state));
         if (r.answer) {
           const answer = node("div", undefined, "message answer");
-          answer.append(node("b", "担当"), node("p", r.answer));
+          answer.append(node("b", "担当"), linkedText(r.answer));
           box.append(answer);
         }
         if (["unread", "read"].includes(r.state)) {
@@ -1291,23 +1318,19 @@
       const row = node("div", undefined, "line");
       row.append(node("span", item.group, "card-group"), node("span", unread(item) ? "●" : "", "purple"));
       const p = item.observation?.pr,
+        prUrl = p?.url || item.observation?.prUrl,
         issue = item.key.startsWith("gh:")
           ? "https://github.com/" + item.key.slice(3).replace("#", "/issues/")
           : "";
-      row.append(
-        p
-          ? link(p.url, "#" + p.url.split("/").pop() + " ↗")
-          : issue
-            ? link(issue, "#" + item.key.split("#").pop() + " ↗")
-            : node("small", "調査"),
-      );
+      if (prUrl) row.append(link(prUrl, "PR #" + prUrl.split("/").pop() + " ↗"));
+      else if (item.observation?.prRequired) row.append(node("small", "PR未作成"));
       const open = () => {
         if (selected && showingDetail) detailPositions.set(selected, $("#detail").scrollTop);
         const position = selected === item.key && showingDetail ? $("#detail").scrollTop : detailPositions.get(item.key) || 0;
         selected = item.key;
         showingDetail = true;
         interacting = false;
-        render();
+        render(true);
         $("#detail").scrollTop = position;
       };
       const title = node("span", item.title, "openrow");
@@ -1322,13 +1345,14 @@
       }
       const [label, error] = priorityStatus(item);
       row.append(title, node("span", label, error ? "stage error" : "stage " + (["判断待ち", "操作依頼", "確認事項"].includes(label) ? "wait" : label === "対応中" ? "work" : "")));
-      if (item.error) row.append(node("small", "情報未取得", "warn"));
+      if (item.error) row.append(node("small", "更新できない情報あり", "warn"));
       if (["self", "stopped"].includes(column(item)) && p?.merge === "DIRTY") row.append(node("small", "競合", "warn"));
       if (["self", "stopped"].includes(column(item)) && p?.ci?.includes("CI失敗")) row.append(node("small", (p.ciStale ? "前回確認: " : "") + "CI失敗", "warn"));
-      if (selected === item.key) article.className = "selected";
+      if (showingDetail && selected === item.key) article.className = "selected";
       article.append(row);
       const decisions = requests(item).filter((r) => r.decision && r.state !== "closed");
-      const summary = decisions[0]?.decision || (reportQuestion(item) && questionText(item)) || (column(item) === "work" ? item.observation?.review?.stage : column(item) === "stopped" ? item.observation?.completionReason : column(item) === "unknown" ? item.error || (item.observation?.pr?.merge === "DIRTY" ? "競合を解消する必要があります" : item.observation?.pr?.ci?.includes("CI失敗") ? item.observation.pr.ci : "") || item.observation?.completionReason || "到達点を確認できません" : column(item) === "ci" ? item.observation?.pr?.ci : "");
+      const handoff = item.observation?.handoff;
+      const summary = decisions[0]?.decision || (reportQuestion(item) && questionText(item)) || (column(item) === "work" ? (handoff?.state === "claimed" ? "統括役が報告・コミット・検証結果を照合" : handoff?.state === "sent" ? "統括役が報告・コミット・検証結果を照合予定" : item.observation?.review?.stage) : column(item) === "stopped" ? (handoff?.reason || (item.observation?.completion === "stopped" && item.observation.completionReason) || "統括役への引き取りが未開始") : column(item) === "ci" ? item.observation?.pr?.ci : "");
       if (summary) article.append(node("p", summary, "hint excerpt"));
 
       if (detailOnly) {
@@ -1338,13 +1362,17 @@
         const back = button("← 一覧に戻る", () => { closeDetail(); }, "link");
         back.id = "back";
         heading.append(back, node("h2", item.title));
+        if (prUrl) heading.append(link(prUrl, "PR #" + prUrl.split("/").pop() + " ↗"));
+        if (issue) heading.append(link(issue, "Issue #" + item.key.split("#").pop() + " ↗"));
         article.append(heading);
         const body = node("div", undefined, "body");
         if (item.observation?.completionReason) body.append(node("p", item.observation.completionReason, "hint"));
         body.append(node("p", status(item), "hint"));
         if (reportQuestion(item)) {
           const question = node("div", undefined, "hint wait");
-          question.append(node("p", questionText(item)), button("この問いを解決済みにする", async () => {
+          question.append(node("p", questionText(item)));
+          if (item.questionReason && item.question === questionText(item) && item.workerThread === item.observation?.worker?.thread && item.workerTurn === item.observation?.worker?.turnId) question.append(node("p", item.questionReason));
+          question.append(button("解決済みにする", async () => {
             await post("dismiss-question", { item: item.key, question: questionText(item), worker: item.observation?.worker?.thread, turn: item.observation?.worker?.turnId });
             await load();
           }));
@@ -1354,26 +1382,17 @@
         if (item.dependencies?.length) body.append(node("p", "依存関係: " + item.dependencies.map((key) => state.items.find((i) => i.key === key)?.title || key).join("、"), "hint"));
 
         if (item.error)
-          body.append(node("p", "取得失敗：" + item.error, "warn"));
+          body.append(node("p", item.error, "warn"));
         if (p) {
           const line = node("div", undefined, "bar");
           const version = node("small", "対象版 " + p.head.slice(0, 12));
-          if (p.checked) version.append(document.createTextNode(" · PR確認 "), timeLabel(p.checked));
           line.append(version, link(p.url + "/files", "差分を見る ↗"));
           body.append(line);
-          if (p.ciChecked)
-            body.append(
-              checkedLabel("CI確認", p.ciChecked),
-            );
         }
-        if (item.observation?.workerChecked)
-          body.append(
-            checkedLabel("担当確認", item.observation.workerChecked),
-          );
-        if (item.observation?.reviewChecked)
-          body.append(
-            checkedLabel("レビュー確認", item.observation.reviewChecked),
-          );
+        const times = node("details", undefined, "thread");
+        times.append(node("summary", "確認日時"));
+        for (const [name, value] of [["PR確認", p?.checked], ["CI確認", p?.ciChecked], ["担当確認", item.observation?.workerChecked], ["レビュー確認", item.observation?.reviewChecked]]) if (value) times.append(checkedLabel(name, value));
+        if (times.children.length > 1) body.append(times);
         if (item.observation?.worker?.report) {
           const report = node("details", undefined, "thread");
           report.open = !closedReports.has(item.key);
@@ -1382,23 +1401,22 @@
             report.open ? closedReports.delete(item.key) : closedReports.add(item.key);
           };
           report.append(
-            node("summary", "担当の最新報告（取得分）"),
-            node("p", item.observation.worker.report.replace(/^朝報結果: [^\r\n]*\r?\n?/gm, "").trim(), "msg"),
+            node("summary", item.observation.workerError && item.observation.workerChecked ? "更新できなかったため、" + shortTime(item.observation.workerChecked) + "の報告を表示中" : "担当の報告"),
+            linkedText(item.observation.worker.report.replace(/^朝報結果: [^\r\n]*\r?\n?/gm, "").trim()),
           );
           body.append(report);
         }
-        const original = node("details", undefined, "thread");
-        original.append(node("summary", "朝報作成時の記録"), node("p", item.summary || "", "msg"));
-        if (item.question) original.append(node("p", "朝報時の確認事項：" + item.question, "msg"));
-        if (item.detail) original.append(node("p", item.detail, "msg"));
-        if (item.observation?.next) original.append(node("p", "台帳の着手指示：" + item.observation.next, "msg"));
-        body.append(original);
+        if (!item.observation?.worker?.report && item.summary) {
+          const fallback = node("div", undefined, "thread");
+          fallback.append(node("small", item.reportRecordedAt ? "朝報ファイルの更新 " + shortTime(item.reportRecordedAt) : "朝報の記録時刻は不明"), linkedText(item.summary));
+          body.append(fallback);
+        }
         editor(item, body);
         article.append(body);
       }
       return article;
     }
-    function render() {
+    function render(force = false) {
       head();
       const board = $("#board"), detail = $("#detail"),
         focus = document.activeElement;
@@ -1407,7 +1425,7 @@
         selected = null;
         showingDetail = false;
       }
-      if (selected && (interacting || sending.size || (focus?.tagName === "TEXTAREA" && detail.contains(focus)))) {
+      if (!force && selected && (interacting || sending.size || (focus?.tagName === "TEXTAREA" && detail.contains(focus)))) {
         lastState = "";
         return;
       }
@@ -1641,9 +1659,8 @@
     function closeDetail() {
       if (selected) detailPositions.set(selected, $("#detail").scrollTop);
       showingDetail = false;
-      selected = null;
       interacting = false;
-      render();
+      render(true);
     }
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && showingDetail && !$("#modal").open) closeDetail();
@@ -1651,7 +1668,7 @@
     document.addEventListener("click", (event) => {
       if (showingDetail && !$("#modal").open && !event.target.closest("#detail, #modal, article, button, a")) closeDetail();
     });
-    $("#detail").onpointerdown = () => { interacting = true; };
+    document.addEventListener("pointerdown", () => { interacting = true; }, true);
     document.addEventListener("click", () => { interacting = false; }, true);
     document.addEventListener("pointerup", () => { setTimeout(() => { interacting = false; }, 0); });
     document.addEventListener("pointercancel", () => { interacting = false; });
