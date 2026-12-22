@@ -3,6 +3,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -164,14 +165,14 @@ class SyncCheckoutsTest(unittest.TestCase):
     def sync(self, targets, failing=None, pull_moves=False, force=False):
         self.calls = []
 
-        def run_command(args, cwd):
+        def run_command(target, args, cwd):
             self.calls.append(args)
             if args[:2] == ["git", "pull"] and pull_moves:
                 self.commit(cwd)
-            return subprocess.CompletedProcess(args, 1 if args == failing else 0)
+            return args != failing
 
         with (
-            mock.patch.object(cli, "run_command", run_command),
+            mock.patch.object(cli, "run_sync_command", run_command),
             mock.patch("sys.stdout") as stdout,
             mock.patch("sys.stderr"),
         ):
@@ -186,7 +187,7 @@ class SyncCheckoutsTest(unittest.TestCase):
             self.sync([self.target("first"), self.target("second")])
         self.assertEqual(self.calls, [])
 
-    def test_stops_at_the_first_failing_step(self):
+    def test_other_targets_finish_after_a_failing_step(self):
         self.init(self.root / "first")
         self.init(self.root / "second")
         code, printed = self.sync(
@@ -197,8 +198,90 @@ class SyncCheckoutsTest(unittest.TestCase):
             failing=["build"],
         )
         self.assertEqual(code, 1)
-        self.assertEqual(self.calls, [["git", "pull", "--ff-only"], ["build"]])
-        self.assertRegex(printed, r"^first: \w+ \(unchanged\), failed\n$")
+        self.assertEqual(self.calls.count(["git", "pull", "--ff-only"]), 2)
+        self.assertIn(["build"], self.calls)
+        self.assertNotIn(["link"], self.calls)
+        self.assertIn(["install"], self.calls)
+        self.assertRegex(printed, r"first: \w+ \(unchanged\), failed")
+        self.assertRegex(printed, r"second: \w+ \(unchanged\)")
+
+    def test_missing_checkouts_are_cloned_concurrently_before_branch_check(self):
+        targets = [
+            self.target(name)._replace(repo=name) for name in ("first", "second")
+        ]
+        clones = threading.Barrier(2, timeout=5)
+
+        def run(target, args, cwd):
+            if args[:2] == ["ghq", "get"]:
+                clones.wait()
+                self.init(target.path)
+            return True
+
+        with mock.patch.object(cli, "run_sync_command", run), mock.patch("sys.stdout"):
+            self.assertEqual(cli.sync_checkouts(targets), 0)
+
+    def test_sync_output_keeps_failure_details_and_dotfiles_attached(self):
+        target = self.target("other")
+        failed = subprocess.CompletedProcess(
+            ["install"], 1, stdout="output", stderr="reason"
+        )
+        with (
+            mock.patch.object(cli.subprocess, "run", return_value=failed) as run,
+            mock.patch("sys.stderr") as stderr,
+        ):
+            self.assertFalse(cli.run_sync_command(target, ["install"], self.root))
+        self.assertIn("reason", "".join(c.args[0] for c in stderr.write.call_args_list))
+        self.assertTrue(run.call_args.kwargs["capture_output"])
+        done = subprocess.CompletedProcess(["chezmoi", "apply"], 0)
+        with mock.patch.object(cli.subprocess, "run", return_value=done) as run:
+            self.assertTrue(
+                cli.run_sync_command(
+                    self.target("dotfiles"), ["chezmoi", "apply"], self.root
+                )
+            )
+        self.assertFalse(run.call_args.kwargs["capture_output"])
+
+    def test_pulls_and_setups_run_concurrently_with_dotfiles_dependency(self):
+        targets = [self.target(name) for name in ("dotfiles", "harnexus-crew", "other")]
+        for target in targets:
+            self.init(target.path)
+        pulls = threading.Barrier(3, timeout=5)
+        other_started = threading.Event()
+        dotfiles_done = threading.Event()
+
+        def run(target, args, cwd):
+            if args[:2] == ["git", "pull"]:
+                pulls.wait()
+            elif target.name == "dotfiles":
+                self.assertTrue(other_started.wait(5))
+                dotfiles_done.set()
+            elif target.name == "harnexus-crew":
+                self.assertTrue(dotfiles_done.is_set())
+            else:
+                other_started.set()
+            return True
+
+        with mock.patch.object(cli, "run_sync_command", run), mock.patch("sys.stdout"):
+            self.assertEqual(cli.sync_checkouts(targets), 0)
+
+    def test_dotfiles_failure_skips_crew_but_other_setup_finishes(self):
+        targets = [self.target(name) for name in ("dotfiles", "harnexus-crew", "other")]
+        for target in targets:
+            self.init(target.path)
+        calls = []
+
+        def run(target, args, cwd):
+            calls.append((target.name, args))
+            return not (target.name == "dotfiles" and args == ["install"])
+
+        with (
+            mock.patch.object(cli, "run_sync_command", run),
+            mock.patch("sys.stdout"),
+            mock.patch("sys.stderr"),
+        ):
+            self.assertEqual(cli.sync_checkouts(targets), 1)
+        self.assertNotIn(("harnexus-crew", ["install"]), calls)
+        self.assertIn(("other", ["install"]), calls)
 
     def setup_runs(self, target, **options):
         code, _ = self.sync([target], **options)
