@@ -68,3 +68,18 @@ export function prGraphRelations(entries: PrGraphEntry[]) {
   );
   return { byUrl, parents, cyclic, dependencies };
 }
+
+export function prGraphView(entries: PrGraphEntry[], visible: PrGraphEntry[]) {
+  const relations = prGraphRelations(entries);
+  const shown = new Set(visible.map((entry) => entry.url.toLowerCase()));
+  return {
+    ...relations,
+    shown,
+    visibleParents: [...relations.parents].filter(
+      ([child, parent]) => shown.has(child) && shown.has(parent),
+    ),
+    visibleDependencies: relations.dependencies.filter(
+      ({ from, to }) => shown.has(from) && shown.has(to),
+    ),
+  };
+}

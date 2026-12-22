@@ -138,6 +138,8 @@ test("live page uses isolated server data and preserves drafts", async ({ page }
     await page.getByLabel("検索").fill("依存PR");
     await expect(page.locator(".prnode")).toHaveCount(1);
     await page.locator(".prnode").click();
+    await expect(page.locator(".graph-detail")).toContainText("親: PR #1");
+    await expect(page.locator(".graph-detail")).toContainText("PR #1待ち");
     await page.getByRole("button", { name: "案件詳細: 架空の案件B" }).click();
     await expect(detail).toContainText("架空の案件B");
     await page.keyboard.press("Escape");

@@ -30,7 +30,7 @@ import {
 } from "lucide-react";
 import { Button } from "./button";
 import { graphPositions } from "./graph-layout";
-import { prGraphRelations, type PrGraphEntry } from "./pr-graph";
+import { prGraphView, type PrGraphEntry } from "./pr-graph";
 import "@xyflow/react/dist/style.css";
 import "./style.css";
 
@@ -179,10 +179,12 @@ const graphEdgeTypes = { dependency: DependencyWire };
 
 function PrGraph({
   entries,
+  allEntries,
   items,
   open,
 }: {
   entries: PrGraphEntry[];
+  allEntries: PrGraphEntry[];
   items: Row[];
   open: (key: string) => void;
 }) {
@@ -195,7 +197,10 @@ function PrGraph({
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [selected]);
-  const { byUrl, parents, cyclic, dependencies } = prGraphRelations(entries);
+  const { byUrl, parents, cyclic, shown, visibleParents, visibleDependencies } = prGraphView(
+    allEntries,
+    entries,
+  );
   const positions = graphPositions(
     entries.map((entry) => {
       const id = entry.url.toLowerCase();
@@ -218,14 +223,14 @@ function PrGraph({
   let dependencyLane = 282;
   for (const [x] of positions.values()) dependencyLane = Math.max(dependencyLane, x + 282);
   const edges = [
-    ...[...parents].map(([to, from]) => ({
+    ...visibleParents.map(([to, from]) => ({
       id: `branch:${from}:${to}`,
       source: from,
       target: to,
       sourceHandle: "bottom",
       markerEnd: { type: MarkerType.ArrowClosed },
     })),
-    ...dependencies.map(({ from, to }) => ({
+    ...visibleDependencies.map(({ from, to }) => ({
       id: `dependency:${from}:${to}`,
       source: from,
       target: to,
@@ -236,7 +241,7 @@ function PrGraph({
       markerEnd: { type: MarkerType.ArrowClosed },
     })),
   ];
-  const chosen = selected && byUrl.get(selected);
+  const chosen = selected && shown.has(selected) && byUrl.get(selected);
   const associated = chosen
     ? items.filter(
         ({ item }) =>
@@ -551,7 +556,12 @@ function App() {
           </div>
           {snapshot.failure && <p role="alert">{snapshot.failure}</p>}
           {map ? (
-            <PrGraph entries={graph} items={eligible} open={morningLive.open} />
+            <PrGraph
+              entries={graph}
+              allEntries={snapshot.state.prGraph || []}
+              items={eligible}
+              open={morningLive.open}
+            />
           ) : (
             <LayoutGroup>
               <div className="board">
