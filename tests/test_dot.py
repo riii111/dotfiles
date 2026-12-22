@@ -241,6 +241,61 @@ class SyncCheckoutsTest(unittest.TestCase):
             )
         self.assertFalse(run.call_args.kwargs["capture_output"])
 
+    def test_invalid_output_bytes_preserve_failure_and_other_summary(self):
+        failed = self.target(
+            "failed",
+            setup=(
+                (
+                    sys.executable,
+                    "-c",
+                    "import os; os.write(2, b'reason: \\xff'); exit(1)",
+                ),
+            ),
+        )
+        other = self.target("other", setup=((sys.executable, "-c", "print('done')"),))
+        for target in (failed, other):
+            self.init(target.path)
+        run = cli.run_sync_step
+
+        def run_step(target, step):
+            return True if step[0] == "git" else run(target, step)
+
+        with (
+            mock.patch.object(cli, "run_sync_step", run_step),
+            mock.patch("sys.stdout") as stdout,
+            mock.patch("sys.stderr") as stderr,
+        ):
+            self.assertEqual(cli.sync_checkouts([failed, other]), 1)
+        output = "".join(call.args[0] for call in stdout.write.call_args_list)
+        errors = "".join(call.args[0] for call in stderr.write.call_args_list)
+        self.assertIn("reason:", errors)
+        self.assertIn("failed:", output)
+        self.assertIn("other:", output)
+        self.assertIn("done", output)
+
+    def test_setup_git_error_reports_stderr(self):
+        target = self.target("app", follows_commit=True)
+        self.init(target.path)
+        capture = cli.run_capture
+
+        def run_capture(*args, **kwargs):
+            if "--git-path" in args:
+                raise subprocess.CalledProcessError(
+                    128, args, stderr="git error detail"
+                )
+            return capture(*args, **kwargs)
+
+        with (
+            mock.patch.object(cli, "run_capture", run_capture),
+            mock.patch.object(cli, "run_sync_step", return_value=True),
+            mock.patch("sys.stdout"),
+            mock.patch("sys.stderr") as stderr,
+        ):
+            self.assertEqual(cli.sync_checkouts([target]), 1)
+        self.assertIn(
+            "git error detail", "".join(c.args[0] for c in stderr.write.call_args_list)
+        )
+
     def test_pulls_and_setups_run_concurrently_with_dotfiles_dependency(self):
         targets = [self.target(name) for name in ("dotfiles", "harnexus-crew", "other")]
         for target in targets:

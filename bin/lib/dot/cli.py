@@ -114,6 +114,7 @@ def run_capture(*args: str, cwd: Path | None = None) -> str:
         check=True,
         cwd=cwd,
         text=True,
+        errors="replace",
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     ).stdout.strip()
@@ -694,6 +695,7 @@ def run_sync_command(target: SyncTarget, command: list[str], cwd: Path) -> bool:
             cwd=cwd,
             check=False,
             text=True,
+            errors="replace",
             capture_output=target.name != "dotfiles",
         )
     except OSError as exc:
@@ -837,7 +839,12 @@ def sync_checkouts(targets: list[SyncTarget], force: bool = False) -> int:
         try:
             return set_up_after_pull(target, force)
         except (OSError, subprocess.CalledProcessError) as exc:
+            detail = (
+                exc.stderr if isinstance(exc, subprocess.CalledProcessError) else None
+            )
             print(f"{target.name}: setup failed: {exc}", file=sys.stderr)
+            if detail:
+                print(detail.rstrip(), file=sys.stderr)
             return False
 
     with ThreadPoolExecutor(max_workers=max(1, len(targets))) as pool:
