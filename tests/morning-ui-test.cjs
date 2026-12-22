@@ -11,6 +11,8 @@ class Element {
     this.textContent = "";
     this.open = false;
     this.disabled = false;
+    this.classList = { toggle() {} };
+    this.scrollTop = 0;
   }
   append(...items) {
     this.children.push(...items);
@@ -22,6 +24,7 @@ class Element {
     return this.children;
   }
   setAttribute() {}
+  contains() { return false; }
   querySelectorAll() {
     return [];
   }
@@ -36,6 +39,7 @@ class Element {
 const elements = new Map();
 const document = {
   activeElement: null,
+  addEventListener() {},
   documentElement: { style: {} },
   querySelector(selector) {
     if (!elements.has(selector)) elements.set(selector, new Element("div"));
@@ -76,6 +80,7 @@ const context = vm.createContext({
   matchMedia: () => ({ matches: false }),
   console,
   Date,
+  URL,
   JSON,
   Map,
   Set,
@@ -85,7 +90,7 @@ let script = html.split("<script>")[1].split("</script>")[0];
 script = script.replace("    load();\n    setInterval(load, 2000);", "");
 vm.runInContext(
   script +
-    "\nglobalThis.probe = { setState: (value) => { state = value; lastState = ''; }, getState: () => state, saveDraft, flushDraft, draft, load, done, team };",
+    "\nglobalThis.probe = { setState: (value) => { state = value; lastState = ''; }, getState: () => state, saveDraft, flushDraft, draft, load, done, team, column, repository };",
   context,
 );
 const probe = context.probe;
@@ -199,6 +204,21 @@ async function testTeamSelectionAndRetry() {
   await Promise.all([first, second]);
 }
 
+function testColumnsAndRepository() {
+  const state = emptyState();
+  const item = {key: "a", group: "x", observation: {pr: {state: "OPEN", ci: "CI成功", merge: "CLEAN"}}};
+  state.items = [item];
+  probe.setState(state);
+  assert.equal(probe.column(item), "ci");
+  item.error = "unavailable";
+  assert.equal(probe.column(item), "self");
+  state.consultations = [{item: "a", state: "unread"}];
+  item.observation.worker = {status: "active"};
+  assert.equal(probe.column(item), "self");
+  assert.equal(probe.repository("https://github.com/acme/app/pull/2"), "https://github.com/acme/app");
+  assert.equal(probe.repository("https://github.com.evil.test/acme/app/pull/2"), null);
+}
+
 function testCompletedResearch() {
   const state = emptyState();
   const item = {
@@ -217,6 +237,7 @@ function testCompletedResearch() {
   await testDraftSurvivesOldFetch();
   await testTeamSelectionAndRetry();
   testCompletedResearch();
+  testColumnsAndRepository();
 })().catch((error) => {
   console.error(error);
   process.exitCode = 1;

@@ -39,14 +39,15 @@ class MorningStoreTest(unittest.TestCase):
             self.assertTrue(store.answer(db, "2", "turn B", "answer B"))
             self.assertTrue(store.answer(db, "1", "turn A", "answer A"))
             self.assertFalse(store.answer(db, "1", "turn A", "duplicate"))
-            self.assertFalse(store.mark(db, "1", "closed"))
-            self.assertTrue(store.mark(db, "1", "read"))
             self.assertTrue(store.mark(db, "1", "closed"))
+            self.assertFalse(store.mark(db, "1", "read"))
+            self.assertTrue(store.mark(db, "2", "read"))
+            self.assertTrue(store.mark(db, "2", "closed"))
             self.assertEqual(
                 db.execute("SELECT state FROM consultations WHERE id='2'").fetchone()[
                     0
                 ],
-                "unread",
+                "closed",
             )
             db.close()
 
