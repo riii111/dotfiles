@@ -1,0 +1,15 @@
+body > header, body > nav, body > .bar, body > footer, #failure, #board {
+  display: none !important;
+}
+body { margin: 0; padding: 0; max-width: none; }
+.workspace { position: static; height: 0; overflow: visible; }
+.workspace::before { display: none; }
+#detail { position: fixed; z-index: 20; width: min(465px, 100%); padding: 24px 28px; }
+#detail .detail-head { padding: 0 0 15px; }
+#detail .detail-head h2 { font-size: 21px; line-height: 1.4; }
+#detail .thread { margin: 22px 0 0; padding: 20px 0 0; border: 0; border-top: 1px solid var(--line); background: transparent; }
+#detail .hint.wait { border-radius: 9px; }
+#detail .question-options label { padding: 10px; border: 1px solid var(--line); border-radius: 9px; }
+#detail .question-options label:has(:checked) { border-color: var(--accent); background: var(--soft); }
+#detail textarea { border-radius: 9px; }
+#detail .body { padding-bottom: 28px; }

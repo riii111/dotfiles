@@ -9,6 +9,7 @@ import {
   type Node,
 } from "@xyflow/react";
 import { PrLegend, PrMark } from "./pr-mark";
+import { graphPositions } from "./graph-layout";
 import type { Task } from "./data";
 import "@xyflow/react/dist/style.css";
 type Pr = Node<{ task: Task; open: () => void; active: boolean }, "pr">;
@@ -35,20 +36,6 @@ function PrNode({ data: { task: t, open, active } }: NodeProps<Pr>) {
   );
 }
 const types = { pr: PrNode };
-const positions: Record<number, [number, number]> = {
-  406: [139, 0],
-  409: [693, 0],
-  410: [1247, 0],
-  412: [0, 198],
-  416: [277, 198],
-  417: [554, 198],
-  414: [831, 198],
-  418: [1108, 198],
-  419: [1385, 198],
-  421: [277, 396],
-  422: [831, 396],
-  423: [1247, 396],
-};
 export function Graph({
   items,
   open,
@@ -60,8 +47,14 @@ export function Graph({
   selected?: number;
   dark: boolean;
 }) {
+  const positions = graphPositions(
+    items.map((item) => ({
+      id: item.id,
+      parents: [item.parent, item.depends].filter((id): id is number => id !== undefined),
+    })),
+  );
   const nodes: Pr[] = items.map((task) => {
-    const [x, y] = positions[task.id];
+    const [x, y] = positions.get(task.id)!;
     return {
       id: String(task.id),
       type: "pr",
