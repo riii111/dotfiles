@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { LayoutGroup, MotionConfig, motion } from "motion/react";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -213,10 +213,8 @@ function App() {
   const [drafts, setDrafts] = useState<Record<number, Draft>>({});
   const [fresh, refresh] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
-  const opener = useRef<HTMLElement | null>(null);
   const restoreFocus = useRef(false);
-  const open = (id: number, event: MouseEvent<HTMLButtonElement>) => {
-    opener.current = event.currentTarget;
+  const open = (id: number) => {
     restoreFocus.current = false;
     select(id);
   };
@@ -354,8 +352,9 @@ function App() {
                           layoutId={"task" + t.id}
                           transition={{ type: "spring", stiffness: 340, damping: 34 }}
                           className={"card " + (selected === t.id ? "selected" : "")}
+                          data-task-id={t.id}
                           key={t.id}
-                          onClick={(event) => open(t.id, event)}
+                          onClick={() => open(t.id)}
                         >
                           <div className="meta flex items-center gap-1.5">
                             <PrMark task={t} compact />
@@ -404,7 +403,13 @@ function App() {
           onOpenChange={(value) => {
             if (!value) {
               select(undefined);
-              if (restoreFocus.current) requestAnimationFrame(() => opener.current?.focus());
+              if (restoreFocus.current) {
+                requestAnimationFrame(() =>
+                  document
+                    .querySelector<HTMLButtonElement>(`[data-task-id="${selected}"]`)
+                    ?.focus(),
+                );
+              }
             }
           }}
         >

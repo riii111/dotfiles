@@ -85,6 +85,17 @@ test("local preview: board, independent actions, graph and reset", async ({
     await expect(card).toContainText("担当が再開");
     await page.keyboard.press("Escape");
     await page.getByText("初期状態に戻す").click();
+    const movingCard = page.locator(".card").filter({ hasText: "#417" });
+    await movingCard.focus();
+    await page.keyboard.press("Enter");
+    await page.getByText("対応した").focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
+    await expect(movingCard).toBeFocused();
+    await expect(
+      page.getByRole("region", { name: "対応中" }).locator(".card").filter({ hasText: "#417" }),
+    ).toBeFocused();
+    await page.getByText("初期状態に戻す").click();
     await page.getByRole("button", { name: "更新", exact: true }).click();
     await expect(
       page.locator(".card").filter({ hasText: "#422" }).locator(".pr-mark.Merged"),

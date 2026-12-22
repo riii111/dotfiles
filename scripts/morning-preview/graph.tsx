@@ -8,17 +8,13 @@ import {
   type NodeProps,
   type Node,
 } from "@xyflow/react";
-import type { MouseEvent } from "react";
 import { PrLegend, PrMark } from "./pr-mark";
 import type { Task } from "./data";
 import "@xyflow/react/dist/style.css";
-type Pr = Node<
-  { task: Task; open: (event: MouseEvent<HTMLButtonElement>) => void; active: boolean },
-  "pr"
->;
+type Pr = Node<{ task: Task; open: () => void; active: boolean }, "pr">;
 function PrNode({ data: { task: t, open, active } }: NodeProps<Pr>) {
   return (
-    <button className={"prnode " + (active ? "active" : "")} onClick={open}>
+    <button className={"prnode " + (active ? "active" : "")} data-task-id={t.id} onClick={open}>
       <Handle type="target" position={Position.Top} />
       <Handle type="source" id="bottom" position={Position.Bottom} />
       <Handle type="source" id="right" position={Position.Right} />
@@ -60,7 +56,7 @@ export function Graph({
   dark,
 }: {
   items: Task[];
-  open: (n: number, event: MouseEvent<HTMLButtonElement>) => void;
+  open: (n: number) => void;
   selected?: number;
   dark: boolean;
 }) {
@@ -70,7 +66,7 @@ export function Graph({
       id: String(task.id),
       type: "pr",
       position: { x, y },
-      data: { task, open: (event) => open(task.id, event), active: selected === task.id },
+      data: { task, open: () => open(task.id), active: selected === task.id },
     };
   });
   const edges = items.flatMap((t) =>
