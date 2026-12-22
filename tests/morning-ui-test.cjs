@@ -518,6 +518,27 @@ function testCompletedResearch() {
   assert.equal(probe.done(item), true);
 }
 
+function testDraftCardsShowLinksAndDistinctBlockingReasons() {
+  const state = emptyState();
+  const url = "https://github.com/example/repo/pull/23";
+  const make = (key, completion, reason) => ({key, group: "x", title: key, observation: {
+    question: null, completion, completionReason: reason,
+    worker: {thread: "w-" + key, status: "idle"},
+    pr: {url, state: "OPEN", draft: true, ci: "必須CI通過", merge: "CLEAN"},
+  }});
+  state.items = [make("draft-done", "verified", "到達を確認"), make("missing-proof", "unknown", "現行headの検証結果を確認できません"), make("unresolved", "unknown", "PRの指摘が未解決です")];
+  probe.setState(state); probe.render();
+  const board = elements.get("#board");
+  assert.ok(find(board, e => e.textContent === "Draft"));
+  assert.equal(find(board, e => e.textContent === "PR #23 ↗").href, url);
+  assert.ok(find(board, e => e.textContent === "現行headの検証結果を確認できません"));
+  assert.ok(find(board, e => e.textContent === "PRの指摘が未解決です"));
+  probe.select("draft-done"); probe.render();
+  const detail = elements.get("#detail");
+  assert.ok(find(detail, e => e.textContent === "Draft"));
+  assert.equal(find(detail, e => e.textContent === "PR #23 ↗").href, url);
+}
+
 async function testDetailAndFailedDraft() {
   const state = emptyState();
   const report = "## 結果\n- `test` 成功\n[根拠](https://github.com/example/repo/issues/1)";
@@ -623,6 +644,7 @@ function testStaleWorkerWithoutReport() {
   await testDraftSurvivesOldFetch();
   await testTeamSelectionAndRetry();
   testCompletedResearch();
+  testDraftCardsShowLinksAndDistinctBlockingReasons();
   testColumnsAndRepository();
   testPrGraphShowsCurrentEdgesAndStaleStages();
   testPrGraphAvoidsIntermediateCardsAndShowsCiUncertainty();

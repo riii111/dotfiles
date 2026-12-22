@@ -1455,6 +1455,7 @@
           : "";
       if (prUrl) row.append(link(prUrl, "PR #" + prUrl.split("/").pop() + " ↗"));
       else if (item.observation?.prRequired) row.append(node("small", "PR未作成"));
+      if (p?.state === "OPEN" && p.draft) row.append(node("small", "Draft"));
       const open = () => {
         if (selected && showingDetail) detailPositions.set(selected, $("#detail").scrollTop);
         const position = selected === item.key && showingDetail ? $("#detail").scrollTop : detailPositions.get(item.key) || 0;
@@ -1485,7 +1486,7 @@
       article.append(row);
       const decisions = requests(item).filter((r) => r.decision && r.state !== "closed");
       const handoff = item.observation?.handoff;
-      const summary = openQuestions(item).find(q => q.data.recipient !== "coordinator")?.data.text || (openQuestions(item).length ? "統括役の振り分け待ち" : "") || decisions[0]?.decision || (!questionRows(item).length && reportQuestion(item) && questionText(item)) || (column(item) === "work" ? (handoff?.state === "claimed" ? "統括役が報告・コミット・検証結果を照合" : handoff?.state === "sent" ? "統括役が報告・コミット・検証結果を照合予定" : item.observation?.review?.stage) : column(item) === "stopped" ? (item.observation?.review?.status === "failed" ? item.observation.review.stage : handoff?.reason || (item.observation?.completion === "stopped" && item.observation.completionReason) || "統括役への引き取りが未開始") : column(item) === "ci" ? item.observation?.pr?.ci : "");
+      const summary = openQuestions(item).find(q => q.data.recipient !== "coordinator")?.data.text || (openQuestions(item).length ? "統括役の振り分け待ち" : "") || decisions[0]?.decision || (!questionRows(item).length && reportQuestion(item) && questionText(item)) || (column(item) === "work" ? (handoff?.state === "claimed" ? "統括役が報告・コミット・検証結果を照合" : handoff?.state === "sent" ? "統括役が報告・コミット・検証結果を照合予定" : item.observation?.review?.stage) : column(item) === "stopped" ? (item.observation?.review?.status === "failed" ? item.observation.review.stage : handoff?.reason || item.observation?.completionReason || "統括役への引き取りが未開始") : column(item) === "ci" ? item.observation?.pr?.ci : "");
       if (summary) article.append(node("p", summary, "hint excerpt"));
 
       if (detailOnly) {
@@ -1496,6 +1497,7 @@
         back.id = "back";
         heading.append(back);
         if (prUrl) heading.append(link(prUrl, "PR #" + prUrl.split("/").pop() + " ↗"));
+        if (p?.state === "OPEN" && p.draft) heading.append(node("small", "Draft"));
         if (issue) heading.append(link(issue, "Issue #" + item.key.split("#").pop() + " ↗"));
         heading.append(node("h2", item.title));
         article.append(heading);
