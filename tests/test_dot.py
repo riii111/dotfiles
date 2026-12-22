@@ -390,7 +390,11 @@ class SyncCheckoutsTest(unittest.TestCase):
             return (0, header + f"{pid}\t0\t{label}\n")
 
         cases = (
-            ("changed", [listing(123), listing(456)], "PID changed from 123 to 456"),
+            (
+                "changed",
+                [listing(123), listing("-"), listing(456)],
+                "PID changed from 123 to 456",
+            ),
             (
                 "unchanged",
                 [listing(123), listing(123), (1, "")],
