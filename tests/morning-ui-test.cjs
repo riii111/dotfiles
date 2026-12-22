@@ -11,6 +11,8 @@ class Element {
     this.textContent = "";
     this.open = false;
     this.disabled = false;
+    this.classList = { toggle() {} };
+    this.scrollTop = 0;
   }
   append(...items) {
     this.children.push(...items);
@@ -22,6 +24,7 @@ class Element {
     return this.children;
   }
   setAttribute() {}
+  contains() { return false; }
   querySelectorAll() {
     return [];
   }
@@ -36,6 +39,7 @@ class Element {
 const elements = new Map();
 const document = {
   activeElement: null,
+  addEventListener() {},
   documentElement: { style: {} },
   querySelector(selector) {
     if (!elements.has(selector)) elements.set(selector, new Element("div"));
@@ -76,6 +80,7 @@ const context = vm.createContext({
   matchMedia: () => ({ matches: false }),
   console,
   Date,
+  URL,
   JSON,
   Map,
   Set,
@@ -85,7 +90,7 @@ let script = html.split("<script>")[1].split("</script>")[0];
 script = script.replace("    load();\n    setInterval(load, 2000);", "");
 vm.runInContext(
   script +
-    "\nglobalThis.probe = { setState: (value) => { state = value; lastState = ''; }, getState: () => state, saveDraft, flushDraft, draft, load, done, team };",
+    "\nglobalThis.probe = { setState: (value) => { state = value; lastState = ''; }, getState: () => state, saveDraft, flushDraft, draft, load, done, team, column, repository, render, select: (key) => { selected = key; showingDetail = true; }, selection: () => selected };",
   context,
 );
 const probe = context.probe;
@@ -199,6 +204,71 @@ async function testTeamSelectionAndRetry() {
   await Promise.all([first, second]);
 }
 
+function testColumnsAndRepository() {
+  const state = emptyState();
+  const item = {key: "a", group: "x", observation: {pr: {state: "OPEN", ci: "CI成功", merge: "CLEAN"}}};
+  state.items = [item];
+  probe.setState(state);
+  assert.equal(probe.column(item), "ci");
+  item.error = "unavailable";
+  assert.equal(probe.column(item), "self");
+  delete item.error;
+  item.observation.worker = {status: "active"};
+  assert.equal(probe.column(item), "work");
+  state.consultations = [{item: "a", state: "unread"}];
+  assert.equal(probe.column(item), "self");
+  assert.equal(probe.repository("https://github.com/acme/app/pull/2"), "https://github.com/acme/app");
+  assert.equal(probe.repository("https://github.com.evil.test/acme/app/pull/2"), null);
+}
+
+function testFailedObservationAndExclusion() {
+  const state = emptyState();
+  const item = { key: "gh:acme/app#2", group: "x", title: "Task", error: "failed",
+    observation: {workerError: "failed", pr: {state: "MERGED", url: "https://github.com/acme/app/pull/2", head: "a".repeat(40)}} };
+  state.items = [item];
+  probe.setState(state);
+  assert.equal(probe.done(item), false);
+  assert.equal(probe.column(item), "self");
+  probe.select(item.key);
+  probe.render();
+  assert.equal(elements.get("#total").children[0].textContent, "残り 1件");
+  state.excluded = ["x"];
+  probe.render();
+  assert.equal(probe.selection(), null);
+  assert.equal(elements.get("#detail").children[0].textContent, "一覧から項目を選んでください。");
+}
+
+function testComparisonLinks() {
+  const state = emptyState();
+  const item = {key: "a", group: "x", title: "Task", observation: {pr: {
+    url: "https://github.com/acme/app/pull/2", head: "b".repeat(40), state: "OPEN"
+  }}};
+  state.items = [item];
+  const request = {item: "a", id: "r", pr: "https://github.com/acme/app/pull/3", head: "a".repeat(40), created: 1};
+  state.consultations = [request];
+  probe.setState(state);
+  probe.select(item.key);
+  probe.render();
+  const compare = () => find(elements.get("#detail"), (e) => e.textContent === "依頼後の変更を見る ↗");
+  assert.equal(compare(), undefined);
+  request.pr = item.observation.pr.url;
+  probe.render();
+  assert.equal(compare().href, "https://github.com/acme/app/compare/" + "a".repeat(40) + ".." + "b".repeat(40));
+}
+
+function testHiddenDoneCount() {
+  const state = emptyState();
+  state.items = [{key: "hidden-done", group: "x", title: "Done", observation: {status: "done"}}];
+  state.hideDone = true;
+  probe.setState(state);
+  probe.render();
+  assert.equal(elements.get("#filters").children[3].children[1].textContent, "0");
+  assert.equal(elements.get("#board").children[0].children[3].children[1].textContent, "項目はありません");
+  state.hideDone = false;
+  probe.render();
+  assert.equal(elements.get("#filters").children[3].children[1].textContent, "1");
+}
+
 function testCompletedResearch() {
   const state = emptyState();
   const item = {
@@ -217,6 +287,10 @@ function testCompletedResearch() {
   await testDraftSurvivesOldFetch();
   await testTeamSelectionAndRetry();
   testCompletedResearch();
+  testColumnsAndRepository();
+  testFailedObservationAndExclusion();
+  testComparisonLinks();
+  testHiddenDoneCount();
 })().catch((error) => {
   console.error(error);
   process.exitCode = 1;

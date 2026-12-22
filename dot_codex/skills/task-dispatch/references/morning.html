@@ -723,28 +723,115 @@
     #failure {
       color: var(--error);
     }
+    .primary:disabled {
+      opacity: 1;
+      background: var(--line);
+      color: light-dark(#45475a, #cdd6f4);
+    }
+    .line {
+      grid-template-columns: 10px 58px minmax(0, 1fr) minmax(0, 35%);
+    }
+    .line .openrow { min-width: 0; }
+    .excerpt {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    body { max-width: 90rem; }
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(19rem, 38%) minmax(0, 1fr);
+      height: max(320px, calc(100dvh - 230px));
+      gap: 18px;
+    }
+    #board, #detail { overflow-y: auto; min-width: 0; }
+    #detail { padding: 0 16px; border-left: 1px solid var(--line); }
+    #detail article { border: 0; }
+    #detail .body { padding-bottom: 24px; }
+    .group { border: 0; border-radius: 0; margin: 0; padding: 0 10px; }
+    .group + .group { margin-top: 10px; }
+    .line { grid-template-columns: 10px 58px minmax(0, 1fr); }
+    .line .stage { grid-column: 3; }
+    .stage { padding: 2px 7px; border-radius: 5px; background: var(--bg); }
+    .stage.wait { color: var(--orange); }
+    .stage.work { color: var(--blue); }
+    .selected { background: var(--soft); }
+    .detail-head { display: flex; align-items: center; gap: 12px; padding: 12px 0; }
+    .detail-head h2 { flex: 1; }
+    #back { display: none; }
+    .thread { border-radius: 4px; }
+    .workspace { display: block; position: relative; }
+    #board { display: grid; grid-template-columns: repeat(4, minmax(14rem, 1fr)); gap: 12px; height: 100%; overflow: auto; }
+    .column { min-width: 0; overflow-y: auto; padding: 10px; background: var(--panel); }
+    .column h2 { font-size: .9rem; margin-bottom: 8px; }
+    .column article { border-top: 1px solid var(--line); padding: 4px; }
+    #detail { display: none; position: absolute; inset: 0 0 0 auto; width: min(42rem, 65%); background: var(--panel); box-shadow: -8px 0 20px #11111b22; z-index: 2; }
+    .workspace.show-detail #detail { display: block; }
+    #back { display: inline-flex; }
+    #filters { display: none; }
+    #board { gap: 12px; }
+    .column { background: transparent; padding: 4px; }
+    .column h2 { padding: 4px 5px; }
+    .column article { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 9px; }
+    .column article.selected { border-color: var(--accent); }
+    .column .line { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 8px; padding: 0; }
+    .line .card-group { color: var(--subtle); font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .line .openrow { grid-column: 1 / -1; font-size: 1rem; font-weight: 650; }
+    .line .stage { grid-column: 1 / -1; justify-self: start; width: max-content; max-width: 100%; font-size: .78rem; }
+    .column .hint { margin: 6px 0 0; }
+    .conversation { margin: 14px 0; padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 9px; }
+    .conversation .message { padding: 9px 11px; border-radius: 8px; margin: 7px 0; }
+    .conversation .message.user { background: var(--soft); margin-left: 12%; }
+    .conversation .message.answer { background: var(--bg); margin-right: 12%; }
+    .conversation .message p { margin: 3px 0; }
+    .conversation .message time { margin-left: 8px; }
+    .conversation > a { display: inline-flex; margin-right: 12px; }
+    .conversation .actions { margin: 8px 0; }
+    .conversation .links { display: flex; gap: 5px 12px; flex-wrap: wrap; }
+    @media (max-width: 760px) {
+      #filters { display: flex; }
+      #board { display: block; }
+      .column { display: none; height: 100%; }
+      .column.current { display: block; }
+      .column h2 { display: none; }
+      #filters button { min-width: 0; white-space: nowrap; }
+      #filters span { font-size: .75rem; }
+      #filters strong { padding: 1px 4px; }
+      #detail { position: fixed; inset: 0; width: 100%; height: 100dvh; box-shadow: none; z-index: 4; }
+    }
+    @media (max-width: 760px) {
+      body { padding: 15px 10px; }
+      .workspace { display: block; height: max(280px, calc(100dvh - 225px)); }
+      #board { height: 100%; }
+      #detail { display: none; border: 0; padding: 0 10px; }
+      .workspace.show-detail #board { visibility: hidden; }
+      .workspace.show-detail #detail { display: block; }
+      #back { display: inline-flex; }
+    }
   </style>
   <header>
     <div class="bar">
-      <span class="date">朝の報告</span
-      ><button class="icon" id="theme" aria-label="配色を切り替える">◐</button>
-    </div>
-    <div class="bar">
       <h1>今日の状況</h1>
       <div class="row">
-        <small id="stamp"></small
-        ><button class="secondary" id="refresh">更新</button>
+        <small id="stamp"></small>
+        <button class="secondary" id="refresh">更新</button>
+        <button class="icon" id="theme" aria-label="配色を切り替える">◐</button>
       </div>
     </div>
   </header>
   <nav id="filters" aria-label="表示の切り替え"></nav>
   <div class="bar">
-    <button id="scope" class="muted">フィルター</button
-    ><button id="missing" class="warn"></button>
+    <button id="scope" class="muted">フィルター</button>
+    <button id="next-unread" class="link">次の未読</button>
+    <button id="missing" class="warn"></button>
   </div>
   <p id="notice" class="notice" aria-live="polite"></p>
   <p id="failure" role="alert"></p>
-  <main id="board"></main>
+  <main class="workspace" id="workspace">
+    <div id="board"></div>
+    <div id="detail"></div>
+  </main>
   <footer class="bar">
     <div id="total"></div>
     <button class="primary" id="team">統括役に相談</button>
@@ -792,21 +879,23 @@
         excluded: [],
         refreshing: false,
       },
-      filter = "all";
-    const expanded = new Set(),
-      openGroups = new Set(),
-      graphGroups = new Set(),
+      selected = null,
+      showingDetail = false,
+      activeColumn = "self";
+    const openReports = new Set(),
+      columnScroll = new Map(),
+      sending = new Set(),
       dirty = new Map(),
       timers = new Map(),
       chains = new Map(),
       savedDrafts = new Map();
     let lastStamp = "",
       theme = "",
-      initialized = false,
       lastState = "",
       saveVersion = 0,
       loadVersion = 0,
-      appliedLoad = 0;
+      appliedLoad = 0,
+      interacting = false;
     function notify(error) {
       $("#failure").textContent = error?.message || String(error || "");
     }
@@ -870,6 +959,7 @@
           i.observation?.pr?.state !== "MERGED",
       );
     const done = (item) =>
+      !item.error && !item.observation?.workerError && !item.observation?.reviewError &&
       (item.observation?.pr?.state === "MERGED" ||
         (!item.observation?.pr &&
           item.observation?.status === "done" &&
@@ -879,15 +969,6 @@
       !active(item) &&
       !draft(item.key).body &&
       !hasSuccessor(item);
-    const visible = (item) =>
-      !state.excluded.includes(item.group) &&
-      (filter === "all"
-        ? !state.hideDone || !done(item)
-        : filter === "new"
-          ? unread(item)
-          : filter === "wait"
-            ? waiting(item)
-            : active(item));
     function status(item) {
       const obs = item.observation || {},
         p = obs.pr,
@@ -905,12 +986,32 @@
       else if (w.turn === "completed" && w.report)
         parts.push(
           (obs.workerError ? "前回確認: " : "") +
-            "担当の報告あり · 次の担当未確認",
+            "担当の報告あり",
         );
       if (obs.review?.stage)
         parts.push((obs.reviewError ? "前回確認: " : "") + obs.review.stage);
       if (item.error) parts.push("取得できません");
       return parts.join(" · ");
+    }
+    function priorityStatus(item) {
+      const p = item.observation?.pr;
+      if (p?.merge === "DIRTY") return ["競合", true];
+      if (p?.ci?.includes("CI失敗")) return [(p.ciStale ? "前回確認: " : "") + "CI失敗", true];
+      if (unread(item)) return ["未読の回答", false];
+      if (waiting(item)) return ["判断待ち", false];
+      if (active(item)) return ["対応中", false];
+      if (done(item)) return ["完了", false];
+      if (column(item) === "ci") return ["CI・マージ待ち", false];
+      return ["要確認", false];
+    }
+    function repository(pr) {
+      try {
+        const u = new URL(pr);
+        const match = /^\/([^/]+)\/([^/]+)\/pull\/\d+\/?$/.exec(u.pathname);
+        return u.protocol === "https:" && u.hostname === "github.com" && match
+          ? u.origin + "/" + match[1] + "/" + match[2]
+          : null;
+      } catch { return null; }
     }
     function link(url, label) {
       const a = node("a", label);
@@ -919,25 +1020,35 @@
       a.rel = "noopener noreferrer";
       return a;
     }
+    const columns = [["self", "自分の番"], ["work", "担当が対応中"], ["ci", "CI・マージ待ち"], ["done", "完了"]];
+    function column(item) {
+      if (unread(item) || waiting(item)) return "self";
+      const obs = item.observation || {}, p = obs.pr;
+      if (item.error || obs.workerError || obs.reviewError) return "self";
+      if (active(item)) return "work";
+      if (done(item)) return "done";
+      if (!p || p.state !== "OPEN" || p.draft || !p.ci || p.ciStale || /未取得|未確認|未完了|キャンセル|失敗/.test(p.ci) || p.merge === "DIRTY") return "self";
+      if (/CI実行中|CI実行待ち/.test(p.ci)) return "ci";
+      return ["CLEAN", "BLOCKED", "BEHIND", "UNSTABLE", "HAS_HOOKS"].includes(p.merge) ? "ci" : "self";
+    }
+    function boardItems(key) {
+      return state.items.filter((i) => !state.excluded.includes(i.group) && column(i) === key && (!state.hideDone || key !== "done"));
+    }
     function head() {
       const all = state.items.filter((i) => !state.excluded.includes(i.group));
-      const filters = [
-        ["all", "すべて", all.length],
-        ["new", "未読", all.filter(unread).length],
-        ["wait", "判断待ち", all.filter(waiting).length],
-        ["work", "対応中", all.filter(active).length],
-      ];
+      const shortNames = {self: "自分の番", work: "対応中", ci: "CI待ち", done: "完了"};
+      const filters = columns.map(([key]) => [key, shortNames[key], boardItems(key).length]);
       $("#filters").replaceChildren(
         ...filters.map(([key, name, count]) => {
           const b = button(
             "",
             () => {
-              filter = key;
+              activeColumn = key;
               render();
             },
             "",
           );
-          b.setAttribute("aria-pressed", String(filter === key));
+          b.setAttribute("aria-pressed", String(activeColumn === key));
           b.append(node("span", name), node("strong", String(count)));
           return b;
         }),
@@ -945,8 +1056,9 @@
       $("#stamp").textContent = state.refreshing
         ? "更新中"
         : lastStamp
-          ? "一覧更新 " + new Date(lastStamp).toLocaleString()
+          ? "一覧更新 " + shortTime(lastStamp)
           : "未確認";
+      $("#stamp").title = lastStamp ? new Date(lastStamp).toLocaleString() : "";
       $("#refresh").disabled = state.refreshing;
       const errors = all.filter((i) => i.error).length;
       $("#missing").textContent = errors ? "未取得 " + errors + "件" : "";
@@ -978,16 +1090,26 @@
         ? "統括役から回答"
         : "統括役に相談";
     }
-    function history(item, container) {
+    function shortTime(value) {
+      return new Date(value).toLocaleString(undefined, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    }
+    function timeLabel(value) {
+      const d = new Date(value), label = node("time", shortTime(value));
+      label.title = d.toLocaleString();
+      label.dateTime = d.toISOString();
+      return label;
+    }
+    function checkedLabel(name, value) {
+      const label = node("small", name + " ");
+      label.append(timeLabel(value));
+      return label;
+    }
+    function history(item, container, compose) {
       for (const r of requests(item)) {
-        const box = node("div", undefined, "msg");
-        box.append(
-          node(
-            "small",
-            r.mode + " · " + new Date(r.created * 1000).toLocaleString(),
-          ),
-          node("p", r.body),
-        );
+        const box = node("div", undefined, "conversation"),
+          question = node("div", undefined, "message user");
+        question.append(node("b", "自分 · " + r.mode), timeLabel(r.created * 1000), node("p", r.body));
+        box.append(question);
         if (r.head) {
           box.append(node("small", "依頼時の対象版 " + r.head.slice(0, 12)));
           if (
@@ -1002,6 +1124,14 @@
                 "依頼時の差分を見る ↗",
               ),
             );
+          const current = item.observation?.pr;
+          const repo = repository(r.pr);
+          if (repo && repo === repository(current?.url) &&
+              r.pr.replace(/\/$/, "") === current.url.replace(/\/$/, "") &&
+              /^[0-9a-f]{40}$/.test(r.head) && /^[0-9a-f]{40}$/.test(current.head) &&
+              r.head !== current.head)
+            box.append(link(repo + "/compare/" + r.head + ".." + current.head,
+              "依頼後の変更を見る ↗"));
           if (
             item.observation?.pr &&
             (item.observation.pr.head !== r.head ||
@@ -1020,11 +1150,22 @@
           closed: "確認終了",
         };
         box.append(node("small", names[r.state] || r.state));
-        if (r.answer) box.append(node("p", r.answer));
-        if (r.state === "unread")
-          box.append(button("既読にする", () => transition(r.id, "read")));
-        if (r.state === "read")
-          box.append(button("確認を終える", () => transition(r.id, "closed")));
+        if (r.answer) {
+          const answer = node("div", undefined, "message answer");
+          answer.append(node("b", "担当"), node("p", r.answer));
+          box.append(answer);
+        }
+        if (["unread", "read"].includes(r.state)) {
+          const actions = node("div", undefined, "row actions");
+          actions.append(
+            button("追加で質問", () => compose("質問")),
+            button("修正を依頼", () => compose("修正依頼")),
+            button("確認を終える", () => transition(r.id, "closed")),
+          );
+          if (r.state === "unread")
+            actions.append(button("既読にする", () => transition(r.id, "read"), "link"));
+          box.append(actions);
+        }
         container.append(box);
       }
     }
@@ -1063,8 +1204,14 @@
         );
         thread.append(name);
       }
-      history(item, thread);
-      if (worker.reason) thread.append(node("p", worker.reason, "warn"));
+      history(item, thread, (name) => {
+        mode = name;
+        pendingSubmission = null;
+        saveDraft(item.key, textarea.value, mode);
+        for (const b of choices.children)
+          b.className = b.textContent === mode ? "secondary" : "muted";
+        textarea.focus();
+      });
       const d = draft(item.key),
         choices = node("div", undefined, "choices"),
         textarea = node("textarea");
@@ -1093,7 +1240,8 @@
       const send = button(
         "送る",
         async () => {
-          if (send.disabled) return;
+          if (send.disabled || sending.has(item.key)) return;
+          sending.add(item.key);
           send.disabled = true;
           textarea.disabled = true;
           if (!pendingSubmission)
@@ -1116,7 +1264,9 @@
           } catch {
           } finally {
             textarea.disabled = false;
+            sending.delete(item.key);
             send.disabled = !worker.sendable || busy || !textarea.value.trim();
+            render();
           }
         },
         "primary",
@@ -1135,9 +1285,10 @@
       };
       textarea.onblur = () => {
         flushDraft(item.key).catch(() => {});
-        setTimeout(render, 0);
       };
       tools.append(saved, send);
+      if (busy) thread.append(node("p", "同じ担当への依頼が回答待ちです。下書きは保存できます。", "warn"));
+      else if (!worker.sendable) thread.append(node("p", worker.reason || "担当に送信できません。", "warn"));
       if (!worker.sendable)
         tools.append(
           button("質問をコピー", () => copyText(textarea.value), "link"),
@@ -1145,11 +1296,11 @@
       thread.append(tools);
       container.append(thread);
     }
-    function card(item) {
+    function card(item, detailOnly = false) {
       const article = node("article");
       article.dataset.key = item.key;
       const row = node("div", undefined, "line");
-      row.append(node("span", unread(item) ? "●" : "", "purple"));
+      row.append(node("span", item.group, "card-group"), node("span", unread(item) ? "●" : "", "purple"));
       const p = item.observation?.pr,
         issue = item.key.startsWith("gh:")
           ? "https://github.com/" + item.key.slice(3).replace("#", "/issues/")
@@ -1164,25 +1315,44 @@
       const title = button(
         item.title,
         () => {
-          expanded.has(item.key)
-            ? expanded.delete(item.key)
-            : expanded.add(item.key);
+          if (selected !== item.key) $("#detail").scrollTop = 0;
+          selected = item.key;
+          showingDetail = true;
           render();
         },
         "openrow",
       );
-      title.setAttribute("aria-expanded", String(expanded.has(item.key)));
-      row.append(title, node("span", status(item), "stage"));
+      title.setAttribute("aria-current", String(selected === item.key));
+      const [label, error] = priorityStatus(item);
+      row.append(title, node("span", label, error ? "stage error" : "stage " + (label === "判断待ち" ? "wait" : label === "対応中" ? "work" : "")));
+      if (selected === item.key) article.className = "selected";
       article.append(row);
-      article.append(node("p", item.summary, "hint"));
-      if (reportQuestion(item))
-        article.append(node("p", item.question, "hint wait"));
-      for (const r of requests(item).filter(
-        (r) => r.decision && r.state !== "closed",
-      ))
-        article.append(node("p", r.decision, "hint wait"));
-      if (expanded.has(item.key)) {
+      const decisions = requests(item).filter((r) => r.decision && r.state !== "closed");
+      const summary = decisions[0]?.decision || (reportQuestion(item) && item.question) || item.summary;
+      if (summary) article.append(node("p", summary, "hint excerpt"));
+      for (const r of requests(item).filter((r) => r.state === "unread" && r.answer))
+        article.append(node("p", "未読の回答: " + r.answer, "hint excerpt"));
+      if (detailOnly) {
+        article.replaceChildren();
+        article.className = "";
+        const heading = node("div", undefined, "detail-head");
+        const back = button("← 一覧に戻る", () => { showingDetail = false; render(); }, "link");
+        back.id = "back";
+        heading.append(back, node("h2", item.title));
+        article.append(heading);
         const body = node("div", undefined, "body");
+        body.append(node("p", status(item), "hint"));
+        if (item.summary) body.append(node("p", item.summary, "hint"));
+        if (reportQuestion(item)) {
+          const question = node("div", undefined, "hint wait");
+          question.append(node("p", item.question), button("この問いを解決済みにする", async () => {
+            await post("dismiss-question", { item: item.key });
+            await load();
+          }));
+          body.append(question);
+        }
+        for (const r of decisions) body.append(node("p", r.decision, "hint wait"));
+        if (item.dependencies?.length) body.append(node("p", "依存関係: " + item.dependencies.map((key) => state.items.find((i) => i.key === key)?.title || key).join("、"), "hint"));
         if (item.observation?.next)
           body.append(node("p", "次の対応：" + item.observation.next, "desc"));
         if (item.detail) body.append(node("p", item.detail, "desc"));
@@ -1190,54 +1360,36 @@
           body.append(node("p", "取得失敗：" + item.error, "warn"));
         if (p) {
           const line = node("div", undefined, "bar");
-          line.append(
-            node(
-              "small",
-              "対象版 " +
-                p.head.slice(0, 12) +
-                (p.checked
-                  ? " · PR確認 " + new Date(p.checked).toLocaleString()
-                  : ""),
-            ),
-            link(p.url + "/files", "差分を見る ↗"),
-          );
+          const version = node("small", "対象版 " + p.head.slice(0, 12));
+          if (p.checked) version.append(document.createTextNode(" · PR確認 "), timeLabel(p.checked));
+          line.append(version, link(p.url + "/files", "差分を見る ↗"));
           body.append(line);
           if (p.ciChecked)
             body.append(
-              node("small", "CI確認 " + new Date(p.ciChecked).toLocaleString()),
+              checkedLabel("CI確認", p.ciChecked),
             );
         }
         if (item.observation?.workerChecked)
           body.append(
-            node(
-              "small",
-              "担当確認 " +
-                new Date(item.observation.workerChecked).toLocaleString(),
-            ),
+            checkedLabel("担当確認", item.observation.workerChecked),
           );
         if (item.observation?.reviewChecked)
           body.append(
-            node(
-              "small",
-              "レビュー確認 " +
-                new Date(item.observation.reviewChecked).toLocaleString(),
-            ),
+            checkedLabel("レビュー確認", item.observation.reviewChecked),
           );
         if (item.observation?.worker?.report) {
           const report = node("details", undefined, "thread");
+          report.open = openReports.has(item.key);
+          report.ontoggle = () => {
+            if (!report.isConnected) return;
+            report.open ? openReports.add(item.key) : openReports.delete(item.key);
+          };
           report.append(
             node("summary", "担当の最新報告（取得分）"),
             node("p", item.observation.worker.report, "msg"),
           );
           body.append(report);
         }
-        if (reportQuestion(item))
-          body.append(
-            button("確認を終える", async () => {
-              await post("dismiss-question", { item: item.key });
-              await load();
-            }),
-          );
         editor(item, body);
         article.append(body);
       }
@@ -1245,74 +1397,36 @@
     }
     function render() {
       head();
-      const board = $("#board"),
-        focus = document.activeElement,
-        focused = focus?.closest("article");
-      if (focused && focus.tagName === "TEXTAREA") {
-        for (const old of board.querySelectorAll("article")) {
-          if (old === focused) continue;
-          const item = state.items.find((i) => i.key === old.dataset.key);
-          if (item) old.replaceWith(card(item));
-        }
+      const board = $("#board"), detail = $("#detail"),
+        focus = document.activeElement;
+      const selectedItem = state.items.find((i) => i.key === selected);
+      if (selectedItem && state.excluded.includes(selectedItem.group)) {
+        selected = null;
+        showingDetail = false;
+      }
+      if (selected && (interacting || sending.size || (focus?.tagName === "TEXTAREA" && detail.contains(focus)))) {
+        lastState = "";
         return;
       }
-      const groups = [...new Set(state.items.map((i) => i.group))],
-        fragment = document.createDocumentFragment();
-      for (const group of groups) {
-        const items = state.items.filter(
-          (i) => i.group === group && visible(i),
-        );
-        if (!items.length) continue;
-        const details = node("details", undefined, "group");
-        details.open = openGroups.has(group);
-        details.ontoggle = () =>
-          details.open ? openGroups.add(group) : openGroups.delete(group);
-        const summary = node("summary");
-        summary.append(
-          node("span", "›", "arrow"),
-          node("h2", group),
-          node("span", items.length + "件", "count"),
-        );
-        details.append(summary);
-        const edges = items.filter((i) => i.dependencies?.length);
-        if (edges.length) {
-          const toggle = button(
-            "依存関係",
-            () => {
-              graphGroups.has(group)
-                ? graphGroups.delete(group)
-                : graphGroups.add(group);
-              render();
-            },
-            "dep",
-          );
-          toggle.setAttribute("aria-pressed", String(graphGroups.has(group)));
-          details.append(toggle);
-          if (graphGroups.has(group)) {
-            const chain = node("div", undefined, "chain");
-            for (const item of edges)
-              chain.append(
-                node(
-                  "span",
-                  item.dependencies
-                    .map(
-                      (k) => state.items.find((x) => x.key === k)?.title || k,
-                    )
-                    .join("、") +
-                    " → " +
-                    item.title,
-                  "node",
-                ),
-              );
-            details.append(chain);
-          }
-        }
-        for (const item of items) details.append(card(item));
-        fragment.append(details);
+      const boardScroll = board.scrollTop, detailScroll = detail.scrollTop;
+      for (const section of board.querySelectorAll(".column")) columnScroll.set(section.dataset.column, section.scrollTop);
+      $("#workspace").classList.toggle("show-detail", showingDetail);
+      const fragment = document.createDocumentFragment();
+      for (const [key, name] of columns) {
+        const items = boardItems(key);
+        const section = node("section", undefined, "column" + (activeColumn === key ? " current" : ""));
+        section.dataset.column = key;
+        section.append(node("h2", name + " · " + items.length + "件"));
+        for (const item of items) section.append(card(item));
+        if (!items.length) section.append(node("p", "項目はありません", "muted"));
+        fragment.append(section);
       }
-      if (!fragment.childNodes.length)
-        fragment.append(node("div", "該当する項目はありません。", "empty"));
       board.replaceChildren(fragment);
+      board.scrollTop = boardScroll;
+      for (const section of board.querySelectorAll(".column")) section.scrollTop = columnScroll.get(section.dataset.column) || 0;
+      const chosen = state.items.find((i) => i.key === selected);
+      detail.replaceChildren(chosen ? card(chosen, true) : node("p", "一覧から項目を選んでください。", "muted"));
+      detail.scrollTop = detailScroll;
     }
     function showDialog(title) {
       const d = $("#modal");
@@ -1516,15 +1630,25 @@
           .filter(Boolean)
           .sort();
         lastStamp = checks.at(-1) || "";
-        if (!initialized) {
-          for (const item of state.items) openGroups.add(item.group);
-          initialized = true;
-        }
         render();
       } catch (e) {
         notify(e);
       }
     }
+    $("#detail").onpointerdown = () => { interacting = true; };
+    document.addEventListener("click", () => { interacting = false; }, true);
+    document.addEventListener("pointerup", () => { setTimeout(() => { interacting = false; }, 0); });
+    document.addEventListener("pointercancel", () => { interacting = false; });
+    $("#next-unread").onclick = () => {
+      const items = state.items.filter((i) => !state.excluded.includes(i.group) && unread(i));
+      if (!items.length) return;
+      const index = items.findIndex((i) => i.key === selected);
+      $("#detail").scrollTop = 0;
+      selected = items[(index + 1) % items.length].key;
+      activeColumn = column(items[(index + 1) % items.length]);
+      showingDetail = true;
+      render();
+    };
     $("#scope").onclick = scope;
     $("#team").onclick = team;
     $("#refresh").onclick = async () => {

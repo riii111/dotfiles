@@ -190,14 +190,14 @@ def conflict(db, request_id, turn):
 
 
 def mark(db, request_id, state):
-    transitions = {"read": "unread", "closed": "read"}
+    transitions = {"read": ("unread",), "closed": ("unread", "read")}
     if state not in transitions:
         raise ValueError("invalid transition")
     with db:
         return bool(
             db.execute(
-                "UPDATE consultations SET state=? WHERE id=? AND state=?",
-                (state, request_id, transitions[state]),
+                "UPDATE consultations SET state=? WHERE id=? AND state IN (?, ?)",
+                (state, request_id, transitions[state][0], transitions[state][-1]),
             ).rowcount
         )
 
