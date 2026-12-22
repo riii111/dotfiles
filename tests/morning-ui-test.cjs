@@ -430,8 +430,10 @@ async function testStaleDetailsAndDraftAfterSend() {
   const detail = elements.get("#detail");
   const body = find(detail, e => e.className === "body");
   const texts = body.children.map(e => e.textContent);
-  assert.ok(texts.indexOf("権限不足") < texts.indexOf("再開に必要な操作が分からない場合は統括役に相談してください。"));
-  assert.ok(body.children.findIndex(e => e.textContent.includes("統括役に相談してください")) < body.children.findIndex(e => e.className === "thread"));
+  const reasonIndex = texts.indexOf("権限不足");
+  const guidanceIndex = texts.indexOf("再開に必要な操作が分からない場合は統括役に相談してください。");
+  const editorIndex = body.children.findIndex(e => find(e, child => child.textContent === "担当との相談"));
+  assert.ok(reasonIndex >= 0 && guidanceIndex > reasonIndex && editorIndex > guidanceIndex);
   const status = find(detail, e => e.textContent.includes("時点のPRの状態"));
   assert.ok(status.textContent.includes("時点のCI結果") && status.textContent.includes("時点のレビュー"));
   delete item.observation.prError;
@@ -458,6 +460,16 @@ async function testStaleDetailsAndDraftAfterSend() {
   assert.ok(find(detail, e => e.textContent === "下書きを保存できませんでした"));
 }
 
+function testStaleWorkerWithoutReport() {
+  const state = emptyState();
+  state.items = [{key: "worker-stale", group: "x", title: "Task", error: "担当を取得できません", observation: {
+    question: null, workerError: "担当を取得できません", workerChecked: "2026-12-22T05:30:00Z",
+    worker: {thread: "w", status: "active"}
+  }}];
+  probe.setState(state); probe.select("worker-stale"); probe.render();
+  assert.ok(find(elements.get("#detail"), e => e.textContent.includes("時点の担当の状態: 担当が対応中")));
+}
+
 (async () => {
   await testDraftSurvivesOldFetch();
   await testTeamSelectionAndRetry();
@@ -473,6 +485,7 @@ async function testStaleDetailsAndDraftAfterSend() {
   await testDetailAndFailedDraft();
   testCompletedReportPreservesEvidence();
   await testStaleDetailsAndDraftAfterSend();
+  testStaleWorkerWithoutReport();
 })().catch((error) => {
   console.error(error);
   process.exitCode = 1;

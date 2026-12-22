@@ -1020,7 +1020,7 @@
         if (p.ci) parts.push((p.ciStale || obs.prError ? staleLabel("CI結果", p.ciChecked) : "") + p.ci);
       } else if (obs.prRequired && !obs.prUrl) parts.push("PR未作成");
       if (w.status === "active" || w.status === "inProgress")
-        parts.push(obs.workerError ? "前回確認: 担当が対応中" : "担当が対応中");
+        parts.push((obs.workerError ? staleLabel("担当の状態", obs.workerChecked) : "") + "担当が対応中");
       if (requests(item).some((r) => ["reserved", "unknown"].includes(r.state))) parts.push("相談の送達を確認中");
       else if (requests(item).some((r) => r.state === "sent")) parts.push("相談の回答待ち");
       if (obs.review?.stage)
