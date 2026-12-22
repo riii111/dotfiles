@@ -362,23 +362,26 @@ class App:
                 )
         entries = report.get("prGraph")
         if entries is None:
-            entries = []
-            seen = set()
+            grouped = {}
             for item in report["items"]:
                 url = item_urls.get(item["key"])
-                if not url or url.lower() in seen:
+                if not url:
                     continue
-                seen.add(url.lower())
-                entries.append(
-                    {
-                        "url": url,
-                        "dependsOn": [
-                            item_urls[d]
-                            for d in item.get("dependencies", [])
-                            if d in item_urls and item_urls[d].lower() != url.lower()
-                        ],
-                    }
-                )
+                entry = grouped.setdefault(url.lower(), {"url": url, "dependsOn": []})
+                for dep in item.get("dependencies", []):
+                    target = item_urls.get(dep)
+                    if (
+                        target
+                        and target.lower() != url.lower()
+                        and target.lower()
+                        not in {v.lower() for v in entry["dependsOn"]}
+                    ):
+                        entry["dependsOn"].append(target)
+            entries = list(grouped.values())
+        entries = [
+            {key: entry[key] for key in ("url", "dependsOn", "stage") if key in entry}
+            for entry in entries
+        ]
         if len(entries) < 2:
             with self.db() as db:
                 store.setting(db, "prGraph", entries)

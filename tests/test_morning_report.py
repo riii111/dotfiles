@@ -1211,6 +1211,39 @@ class MorningReportTest(unittest.TestCase):
         fetch.assert_not_called()
         branches.assert_not_called()
 
+    def test_pr_graph_combines_dependencies_for_duplicate_pr(self):
+        other = "https://github.com/example/repo/pull/6"
+        third = "gh:example/repo#3"
+        second = "gh:example/repo#2"
+        with self.app.db() as db:
+            for key, url in [(KEY, PR), (second, other), (third, PR)]:
+                store.snapshot(db, key, {"prUrl": url, "pr": {"url": url}}, "now")
+        source = {
+            "items": [
+                {"key": KEY},
+                {"key": second},
+                {"key": third, "dependencies": [second]},
+            ]
+        }
+        with patch.object(observe, "graph_branches", return_value={}):
+            self.app.refresh_pr_graph(source)
+        self.assertEqual(self.app.state()["prGraph"][0]["dependsOn"], [other])
+
+    def test_pr_graph_does_not_use_snapshots_from_report_input(self):
+        source = {
+            "items": [],
+            "prGraph": [
+                {"url": PR, "snapshot": {"state": "MERGED"}, "stale": True},
+                {"url": "https://github.com/example/repo/pull/6"},
+            ],
+        }
+        with patch.object(observe, "pr_snapshot", side_effect=OSError):
+            self.app.refresh_pr_graph(source)
+        entry = self.app.state()["prGraph"][0]
+        self.assertIn("error", entry)
+        self.assertNotIn("snapshot", entry)
+        self.assertNotIn("stale", entry)
+
     def test_pr_graph_hides_snapshot_when_branch_version_cannot_be_verified(self):
         source = {
             "items": [],

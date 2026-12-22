@@ -1530,6 +1530,9 @@
           if (p.state === "OPEN" && p.merge === "DIRTY") blockers.push("競合の解消待ち");
           if (p.state === "OPEN" && p.ci?.includes("失敗")) blockers.push(p.ciStale ? "CIの再確認待ち" : "CIの修正待ち");
           if (p.state === "OPEN" && p.reviewDecision === "REVIEW_REQUIRED") blockers.push("レビュー待ち");
+          if (p.state === "OPEN" && p.merge === "BLOCKED") blockers.push("GitHubのマージ条件を確認");
+          if (p.state === "OPEN" && p.merge === "BEHIND") blockers.push("取り込み先の更新待ち");
+          if (p.state === "OPEN" && !["CLEAN", "DIRTY", "BLOCKED", "BEHIND"].includes(p.merge)) blockers.push("マージ可否を確認");
           if (blockers.length) box.append(node("p", "阻害要因: " + blockers.join("・"), blockers.some((b) => b.includes("競合") || b.includes("CI")) ? "graph-failure" : "warn"));
           if (entry.branches) box.append(node("small", "取り込み先: " + (commonRepo ? "" : entry.branches.baseRepository + ":") + entry.branches.baseName));
           if (entry.stage) box.append(node("small", entry.stage.head === p.head ? "統括役の確認: " + entry.stage.label : "統括役の工程: 対象版が変わったため未確認"));

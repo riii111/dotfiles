@@ -219,6 +219,12 @@ function testPrGraphShowsCurrentEdgesAndStaleStages() {
   assert.ok(find(modal, e => e.textContent === "PR #1 → PR #2"));
   assert.ok(find(modal, e => e.textContent.includes("CIの修正待ち")));
   assert.ok(find(modal, e => e.textContent.includes("対象版が変わったため未確認")));
+  state.prGraph[1].snapshot.merge = "BLOCKED";
+  probe.render();
+  assert.ok(find(modal, e => e.textContent.includes("GitHubのマージ条件を確認")));
+  state.prGraph[1].snapshot.merge = "UNKNOWN";
+  probe.render();
+  assert.ok(find(modal, e => e.textContent.includes("マージ可否を確認")));
   state.prGraph[1].branches.baseRepository = "other/repo";
   probe.render();
   assert.equal(find(modal, e => e.textContent === "PR #1 → PR #2"), undefined);
