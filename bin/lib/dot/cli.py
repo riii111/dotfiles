@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import NamedTuple
 
@@ -113,6 +114,7 @@ def run_capture(*args: str, cwd: Path | None = None) -> str:
         check=True,
         cwd=cwd,
         text=True,
+        errors="replace",
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     ).stdout.strip()
@@ -686,12 +688,31 @@ def command_work_tools_update(args: argparse.Namespace) -> int:
     return 1 if failures else 0
 
 
-def run_sync_step(target: SyncTarget, step: tuple[str, ...]) -> bool:
-    result = run_command(list(step), target.path)
-    if result.returncode != 0:
-        print_process_failure(f"{target.name}: {shlex.join(step)}", result)
+def run_sync_command(target: SyncTarget, command: list[str], cwd: Path) -> bool:
+    try:
+        result = subprocess.run(
+            command,
+            cwd=cwd,
+            check=False,
+            text=True,
+            errors="replace",
+            capture_output=target.name != "dotfiles",
+        )
+    except OSError as exc:
+        print(f"{target.name}: {shlex.join(command)}: {exc}", file=sys.stderr)
         return False
+    output = "\n".join(part.rstrip() for part in (result.stdout, result.stderr) if part)
+    label = f"{target.name}: {shlex.join(command)}"
+    if result.returncode:
+        print(f"{label}: failed (exit {result.returncode})\n{output}", file=sys.stderr)
+        return False
+    if output:
+        print(f"{label}\n{output}")
     return True
+
+
+def run_sync_step(target: SyncTarget, step: tuple[str, ...]) -> bool:
+    return run_sync_command(target, list(step), target.path)
 
 
 def set_up(target: SyncTarget) -> bool:
@@ -744,9 +765,7 @@ def report_watch_restart(before: tuple[str, int | None], installed: bool) -> Non
     )
 
 
-def pull_and_set_up(target: SyncTarget, force: bool) -> bool:
-    if not run_sync_step(target, ("git", "pull", "--ff-only")):
-        return False
+def set_up_after_pull(target: SyncTarget, force: bool) -> bool:
     if not target.setup_follows_commit:
         return set_up(target)
 
@@ -775,17 +794,24 @@ def pull_and_set_up(target: SyncTarget, force: bool) -> bool:
 
 
 def sync_checkouts(targets: list[SyncTarget], force: bool = False) -> int:
-    cloned = set()
-    for target in targets:
-        if target.repo is None or target.path.exists():
-            continue
-        result = run_command(["ghq", "get", target.repo], Path.home())
-        if result.returncode != 0:
-            print_process_failure(f"{target.name} clone", result)
-            return 1
-        cloned.add(target.name)
+    cloned = {
+        target.name for target in targets if target.repo and not target.path.exists()
+    }
+    with ThreadPoolExecutor(max_workers=max(1, len(targets))) as pool:
+        clones = {
+            target.name: pool.submit(
+                run_sync_command, target, ["ghq", "get", target.repo], Path.home()
+            )
+            for target in targets
+            if target.name in cloned
+        }
+        clone_results = {name: future.result() for name, future in clones.items()}
+    if not all(clone_results.values()):
+        for name, succeeded in clone_results.items():
+            print(f"{name}: " + ("cloned" if succeeded else "clone failed"))
+        return 1
 
-    # A later checkout off main would leave earlier ones updated, so all are checked first.
+    # Check every branch before any pull can update a checkout.
     for target in targets:
         branch = run_capture("git", "branch", "--show-current", cwd=target.path)
         if branch != "main":
@@ -794,28 +820,69 @@ def sync_checkouts(targets: list[SyncTarget], force: bool = False) -> int:
                 f"{target.path}"
             )
 
+    before = {
+        target.name: run_capture("git", "rev-parse", "--short", "HEAD", cwd=target.path)
+        for target in targets
+    }
+    # dotfiles pull can run chezmoi via post-merge; Crew validates task.json
+    # and updates managed links only after both dotfiles operations finish.
+    dotfiles = next((target for target in targets if target.name == "dotfiles"), None)
+
+    def sync_target(target: SyncTarget, dependency=None) -> bool:
+        if not run_sync_step(target, ("git", "pull", "--ff-only")):
+            return False
+        if dependency is not None and not dependency.result():
+            print(
+                "harnexus-crew: setup skipped because dotfiles failed", file=sys.stderr
+            )
+            return False
+        try:
+            return set_up_after_pull(target, force)
+        except (OSError, subprocess.CalledProcessError) as exc:
+            detail = (
+                exc.stderr if isinstance(exc, subprocess.CalledProcessError) else None
+            )
+            print(f"{target.name}: setup failed: {exc}", file=sys.stderr)
+            if detail:
+                print(detail.rstrip(), file=sys.stderr)
+            return False
+
+    with ThreadPoolExecutor(max_workers=max(1, len(targets))) as pool:
+        dotfiles_job = pool.submit(sync_target, dotfiles) if dotfiles else None
+        jobs = {dotfiles.name: dotfiles_job} if dotfiles else {}
+        jobs.update(
+            {
+                target.name: pool.submit(
+                    sync_target,
+                    target,
+                    dotfiles_job if target.name == "harnexus-crew" else None,
+                )
+                for target in targets
+                if target != dotfiles
+            }
+        )
+        results = {name: job.result() for name, job in jobs.items()}
+
     summary = []
     notices = []
-    succeeded = True
     for target in targets:
-        before = run_capture("git", "rev-parse", "--short", "HEAD", cwd=target.path)
-        succeeded = pull_and_set_up(target, force)
         after = run_capture("git", "rev-parse", "--short", "HEAD", cwd=target.path)
         if target.name in cloned:
             state = f"{after} (cloned)"
-        elif before == after:
+        elif before[target.name] == after:
             state = f"{after} (unchanged)"
         else:
-            state = f"{before} -> {after}"
-        summary.append(f"{target.name}: {state}" + ("" if succeeded else ", failed"))
-        if target.moved_notice and (target.name in cloned or before != after):
+            state = f"{before[target.name]} -> {after}"
+        summary.append(
+            f"{target.name}: {state}" + ("" if results[target.name] else ", failed")
+        )
+        if target.moved_notice and (
+            target.name in cloned or before[target.name] != after
+        ):
             notices.append(target.moved_notice)
-        if not succeeded:
-            break
 
-    # The next run reports a moved checkout as unchanged, so a failed run prints this too.
     print("\n".join(summary + notices))
-    return 0 if succeeded else 1
+    return 0 if all(results.values()) else 1
 
 
 def command_sync_agent_tools(args: argparse.Namespace) -> int:

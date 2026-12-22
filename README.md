@@ -38,6 +38,8 @@ To pull dotfiles, [harnexus](https://github.com/riii111/harnexus), [harnexus-cre
 
 Dotfiles get `chezmoi apply` only, so a Nix update still needs `sync-nix-profile`.
 It clones a missing checkout with `ghq`, and changes nothing while a checkout is on a branch other than `main`.
+Pulls and independent setups run in parallel; a failed target is reported while the others finish.
+Crew setup waits for dotfiles to finish and is skipped if dotfiles fails.
 The tools are set up once per commit; `--force` sets them up again, for example after an installed command was removed.
 pr-wake needs Rust and an authenticated `gh` CLI; its installer builds and places the executable in `~/.local/bin`.
 For initial watch configuration and installation, follow the [pr-wake watch setup](https://github.com/riii111/pr-wake#watch).
