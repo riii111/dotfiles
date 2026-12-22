@@ -1,6 +1,8 @@
 import http.client
+import contextlib
 import importlib
 import importlib.util
+import io
 import json
 import concurrent.futures
 import os
@@ -279,6 +281,82 @@ class MorningReportTest(unittest.TestCase):
             restarted.state()["items"][0]["observation"]["handoff"]["state"],
             "delivery_unknown",
         )
+
+    def test_question_assessment_and_reconciliation_follow_current_snapshot(self):
+        self.reconcile_patch.stop()
+        entry = {"worker_thread": "worker", "completion_target": "implementation"}
+        worker = {
+            "thread": "worker",
+            "turnId": "turn",
+            "turn": "completed",
+            "status": "idle",
+            "report": '朝報結果: {"outcome":"completed","commit":"'
+            + HEAD
+            + '","tests":{"status":"passed","evidence":"対象テスト成功"}}',
+        }
+        args = [
+            "morning-report.py",
+            "--desk",
+            str(self.desk),
+            "--report",
+            str(self.path),
+        ]
+        with (
+            patch.object(observe, "ledger", return_value=(entry, Path("item"))),
+            patch.object(observe, "owner", return_value=worker),
+            patch.object(observe, "crew_states", return_value={}),
+            patch.object(
+                observe, "completion_evidence", return_value={"commit": HEAD}
+            ) as proof,
+            patch.object(
+                report.delivery, "send", return_value=("sent", "notice")
+            ) as send,
+            patch.dict(os.environ, {"CODEX_THREAD_ID": "thread"}),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            self.app.refresh_lock.acquire()
+            self.app._refresh(initial=True)
+            with self.app.db() as db:
+                self.assertEqual(
+                    db.execute("SELECT state FROM reconciliation").fetchone()[0],
+                    "pending",
+                )
+            with patch.object(
+                sys, "argv", args + ["reconcile-claim", KEY, "worker", "turn"]
+            ):
+                report.main()
+            with (
+                patch.object(sys, "argv", args + ["assess", KEY, "worker", "turn"]),
+                patch.object(sys, "stdin", io.StringIO('{"question":null}')),
+            ):
+                report.main()
+            self.app.refresh_lock.acquire()
+            self.app._refresh()
+            self.assertEqual(send.call_count, 0)
+            self.assertEqual(
+                self.app.state()["items"][0]["observation"]["completion"], "verified"
+            )
+            proof.return_value = None
+            self.app.refresh_lock.acquire()
+            self.app._refresh(initial=True)
+            with self.app.db() as db:
+                self.assertEqual(
+                    db.execute("SELECT state FROM reconciliation").fetchone()[0],
+                    "pending",
+                )
+            worker["turnId"] = "next-turn"
+            worker["report"] = worker["report"][:-1] + ',"question":null}'
+            proof.return_value = {"commit": HEAD}
+            self.app.refresh_lock.acquire()
+            self.app._refresh()
+            self.assertEqual(send.call_count, 0)
+            with self.app.db() as db:
+                self.assertEqual(
+                    db.execute(
+                        "SELECT count(*) FROM reconciliation WHERE state != 'resolved'"
+                    ).fetchone()[0],
+                    0,
+                )
 
     def test_completion_evidence_uses_worktree_creation_not_current_remote_head(self):
         home = self.desk / "home"

@@ -59,6 +59,37 @@ def text(value, maximum=16000):
     return value
 
 
+def reconciliation_target(item, row):
+    if not row:
+        return None
+    observation = json.loads(row["data"])
+    worker = observation.get("worker") or {}
+    if worker.get("status") in ("active", "inProgress") and not (
+        row["error"] or observation.get("workerError")
+    ):
+        return None
+    question_known = "question" in observation or bool(
+        item.get("workerThread")
+        and item.get("workerTurn")
+        and item["workerThread"] == worker.get("thread")
+        and item["workerTurn"] == worker.get("turnId")
+    )
+    if not (
+        row["error"]
+        or observation.get("workerError")
+        or observation.get("completion") == "unknown"
+        or (
+            worker.get("turn") == "completed"
+            and (
+                not question_known
+                or (not observation.get("pr") and not observation.get("completion"))
+            )
+        )
+    ):
+        return None
+    return worker.get("thread") or "", worker.get("turnId") or ""
+
+
 class App:
     def __init__(self, desk, report_path, thread):
         self.desk = Path(desk)
@@ -306,31 +337,16 @@ class App:
                 row = db.execute(
                     "SELECT data,error FROM snapshots WHERE item=?", (item["key"],)
                 ).fetchone()
-                if not row:
-                    continue
-                observation = json.loads(row["data"])
-                worker = observation.get("worker") or {}
-                if worker.get("status") in ("active", "inProgress"):
-                    continue
-                if not (
-                    row["error"]
-                    or observation.get("workerError")
-                    or observation.get("completion") == "unknown"
-                    or (
-                        worker.get("turn") == "completed"
-                        and not observation.get("pr")
-                        and not observation.get("completion")
-                    )
-                ):
+                target = reconciliation_target(item, row)
+                db.execute(
+                    "UPDATE reconciliation SET state=CASE WHEN state IN ('delivery_unknown','reserved','superseded_unknown') THEN 'superseded_unknown' ELSE 'resolved' END WHERE item=? AND (worker != ? OR turn != ? OR ? = 0)",
+                    (item["key"], *(target or ("", "")), int(target is not None)),
+                )
+                if target is None:
                     continue
                 db.execute(
-                    "INSERT OR IGNORE INTO reconciliation VALUES (?, ?, ?, 'pending', NULL, ?)",
-                    (
-                        item["key"],
-                        worker.get("thread") or "",
-                        worker.get("turnId") or "",
-                        request,
-                    ),
+                    "INSERT INTO reconciliation VALUES (?, ?, ?, 'pending', NULL, ?) ON CONFLICT(item,worker,turn) DO UPDATE SET state=CASE WHEN state='resolved' THEN 'pending' WHEN state='superseded_unknown' THEN 'delivery_unknown' ELSE state END",
+                    (item["key"], *target, request),
                 )
             if not notify:
                 return
@@ -929,7 +945,11 @@ def main():
                 "SELECT data FROM assessments WHERE item=? AND worker=? AND turn=?",
                 (args.key, args.worker, args.turn),
             ).fetchone()
-            merged = {**(json.loads(old["data"]) if old else {}), **record}
+            merged = {
+                **(observe.result_record(worker.get("report")) or {}),
+                **(json.loads(old["data"]) if old else {}),
+                **record,
+            }
             if not observe.result_record(
                 "朝報結果: " + json.dumps(merged, ensure_ascii=False)
             ):
@@ -950,7 +970,11 @@ def main():
                     json.dumps(merged, ensure_ascii=False),
                 ),
             )
-            if assessed.get("completion") in ("verified", "stopped"):
+            question_known = "question" in assessed or bool(
+                item.get("workerThread") == args.worker
+                and item.get("workerTurn") == args.turn
+            )
+            if assessed.get("completion") in ("verified", "stopped") and question_known:
                 db.execute(
                     "UPDATE reconciliation SET state='resolved' WHERE item=? AND worker=? AND turn=?",
                     (args.key, args.worker, args.turn),
@@ -973,19 +997,35 @@ def main():
             ).fetchone()
             if refreshing and json.loads(refreshing["value"]):
                 raise ValueError("一覧を取得中です。取得後に再実行してください")
-            rows = [
-                dict(row)
-                for row in db.execute(
-                    "SELECT item,worker,turn,state,reason FROM reconciliation WHERE state != 'resolved' ORDER BY rowid"
-                )
-            ]
+            items = {item["key"]: item for item in report["items"]}
+            rows = []
+            for row in db.execute(
+                "SELECT r.item,r.worker,r.turn,r.state,r.reason,s.data,s.error FROM reconciliation r JOIN snapshots s ON s.item=r.item WHERE r.state NOT IN ('resolved','superseded_unknown') ORDER BY r.rowid"
+            ):
+                item = items.get(row["item"])
+                if item and reconciliation_target(item, row) == (
+                    row["worker"],
+                    row["turn"],
+                ):
+                    rows.append(
+                        {
+                            key: row[key]
+                            for key in ("item", "worker", "turn", "state", "reason")
+                        }
+                    )
         print(json.dumps(rows, ensure_ascii=False))
     elif args.operation == "reconcile-claim":
         if not any(item["key"] == args.key for item in report["items"]):
             raise ValueError("報告対象ではありません")
         with store.connect(database(args.desk, thread)) as db:
+            item = next(item for item in report["items"] if item["key"] == args.key)
+            snapshot = db.execute(
+                "SELECT data,error FROM snapshots WHERE item=?", (args.key,)
+            ).fetchone()
+            if reconciliation_target(item, snapshot) != (args.worker, args.turn):
+                raise ValueError("照合対象が更新されました")
             changed = db.execute(
-                "UPDATE reconciliation SET state='claimed', reason=NULL WHERE item=? AND worker=? AND turn=? AND state IN ('pending','sent','delivery_unknown')",
+                "UPDATE reconciliation SET state='claimed', reason=NULL WHERE item=? AND worker=? AND turn=? AND state IN ('pending','sent','delivery_unknown','stopped')",
                 (args.key, args.worker, args.turn),
             ).rowcount
             if not changed:

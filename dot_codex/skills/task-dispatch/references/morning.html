@@ -1417,7 +1417,7 @@
       }
       return article;
     }
-    function render() {
+    function render(force = false) {
       head();
       const board = $("#board"), detail = $("#detail"),
         focus = document.activeElement;
@@ -1426,7 +1426,7 @@
         selected = null;
         showingDetail = false;
       }
-      if (selected && (interacting || sending.size || (focus?.tagName === "TEXTAREA" && detail.contains(focus)))) {
+      if (!force && selected && (interacting || sending.size || (focus?.tagName === "TEXTAREA" && detail.contains(focus)))) {
         lastState = "";
         return;
       }
@@ -1661,7 +1661,7 @@
       if (selected) detailPositions.set(selected, $("#detail").scrollTop);
       showingDetail = false;
       interacting = false;
-      render();
+      render(true);
     }
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && showingDetail && !$("#modal").open) closeDetail();

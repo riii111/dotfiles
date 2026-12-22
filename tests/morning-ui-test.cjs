@@ -91,7 +91,7 @@ let script = html.split("<script>")[1].split("</script>")[0];
 script = script.replace("    load();\n    setInterval(load, 2000);", "");
 vm.runInContext(
   script +
-    "\nglobalThis.probe = { setState: (value) => { state = value; lastState = ''; }, getState: () => state, saveDraft, flushDraft, draft, load, done, team, column, priorityStatus, repository, render, select: (key) => { selected = key; showingDetail = true; }, selection: () => selected };",
+    "\nglobalThis.probe = { setState: (value) => { state = value; lastState = ''; }, getState: () => state, saveDraft, flushDraft, draft, load, done, team, column, priorityStatus, repository, render, closeDetail, isShowingDetail: () => showingDetail, select: (key) => { selected = key; showingDetail = true; }, selection: () => selected };",
   context,
 );
 const probe = context.probe;
@@ -316,6 +316,23 @@ function testLinksAndHandoff() {
   assert.equal(probe.column(item), "stopped");
 }
 
+function testCloseWhileEditing() {
+  const state = emptyState();
+  state.items = [{key: "editing", group: "x", title: "Task"}];
+  probe.setState(state);
+  probe.select("editing");
+  probe.saveDraft("editing", "未送信の下書き", "相談");
+  document.activeElement = new Element("textarea");
+  const detail = elements.get("#detail");
+  detail.contains = () => true;
+  probe.closeDetail();
+  assert.equal(probe.isShowingDetail(), false);
+  assert.equal(probe.draft("editing").body, "未送信の下書き");
+  assert.ok(find(detail, e => e.tagName === "TEXTAREA"));
+  document.activeElement = null;
+  detail.contains = () => false;
+}
+
 function testHiddenDoneCount() {
   const state = emptyState();
   state.items = [{key: "hidden-done", group: "x", title: "Done", observation: {completion: "verified", question: null}}];
@@ -352,6 +369,7 @@ function testCompletedResearch() {
   testFailedObservationAndExclusion();
   testComparisonLinks();
   testLinksAndHandoff();
+  testCloseWhileEditing();
   testHiddenDoneCount();
 })().catch((error) => {
   console.error(error);
