@@ -7,6 +7,8 @@ class Element {
     this.tagName = tag.toUpperCase();
     this.children = [];
     this.dataset = {};
+    this.style = {};
+    this.attributes = {};
     this.value = "";
     this.textContent = "";
     this.open = false;
@@ -23,7 +25,8 @@ class Element {
   get childNodes() {
     return this.children;
   }
-  setAttribute() {}
+  setAttribute(name, value) { this.attributes[name] = String(value); }
+  getBoundingClientRect() { return {left: 10, right: 110, top: 20, bottom: 120}; }
   addEventListener() {}
   contains() { return false; }
   querySelectorAll() {
@@ -47,6 +50,7 @@ const document = {
     return elements.get(selector);
   },
   createElement: (tag) => new Element(tag),
+  createElementNS: (_namespace, tag) => new Element(tag),
   createTextNode: (text) => ({ textContent: text }),
   createDocumentFragment: () => new Element("fragment"),
 };
@@ -208,17 +212,36 @@ async function testTeamSelectionAndRetry() {
 function testPrGraphShowsCurrentEdgesAndStaleStages() {
   const state = emptyState(), first = "https://github.com/example/repo/pull/1", second = "https://github.com/example/repo/pull/2";
   const branches = (baseName, headName) => ({baseRepository: "example/repo", headRepository: "example/repo", baseName, headName});
+  state.items = [{key: "one", group: "visible", title: "案件", observation: {prUrl: first}}];
   state.prGraph = [
-    {url: first, snapshot: {head: "a", base: "x", state: "OPEN", ci: "必須CI通過"}, branches: branches("main", "shared")},
-    {url: second, dependsOn: [first], stage: {head: "old", label: "反映済み"}, snapshot: {head: "b", base: "a", state: "OPEN", ci: "CI失敗"}, branches: branches("shared", "child")},
+    {url: first, title: "First PR", snapshot: {head: "a", base: "x", state: "OPEN", ci: "必須CI通過", merge: "CLEAN"}, branches: branches("main", "shared")},
+    {url: second, title: "Second PR", dependsOn: [first], stage: {head: "old", label: "反映済み"}, snapshot: {head: "b", base: "a", state: "OPEN", ci: "CI失敗"}, branches: branches("shared", "child")},
   ];
   probe.setState(state);
   probe.render();
   elements.get("#pr-graph").onclick();
   const modal = elements.get("#modal");
-  assert.ok(find(modal, e => e.textContent === "PR #1 → PR #2"));
+  modal.onclick({target: modal, clientX: 50, clientY: 50});
+  assert.equal(modal.open, true);
+  modal.onclick({target: modal, clientX: 5, clientY: 50});
+  assert.equal(modal.open, false);
+  elements.get("#pr-graph").onclick();
+  modal.onkeydown({key: "Escape", preventDefault() {}, stopPropagation() {}});
+  assert.equal(modal.open, false);
+  elements.get("#pr-graph").onclick();
+  find(modal, e => e.tagName === "BUTTON" && e.textContent === "閉じる").onclick();
+  assert.equal(modal.open, false);
+  elements.get("#pr-graph").onclick();
+  const wires = find(modal, e => e.tagName === "SVG");
+  assert.equal(wires.children.length, 4);
+  find(modal, e => e.textContent === "Second PR" && e.tagName === "BUTTON").onclick();
   assert.ok(find(modal, e => e.textContent.includes("CIの修正待ち")));
   assert.ok(find(modal, e => e.textContent.includes("対象版が変わったため未確認")));
+  assert.ok(find(modal, e => e.textContent === "親: PR #1"));
+  find(modal, e => e.textContent === "First PR" && e.tagName === "BUTTON").onclick();
+  assert.ok(find(modal, e => e.textContent === "#2 Second PR（子ブランチ・作業依存）"));
+  find(modal, e => e.textContent === "#2 Second PR（子ブランチ・作業依存）").onclick();
+  assert.ok(find(modal, e => e.textContent === "親: PR #1"));
   state.prGraph[1].snapshot.merge = "BLOCKED";
   probe.render();
   assert.ok(find(modal, e => e.textContent.includes("GitHubのマージ条件を確認")));
@@ -227,7 +250,50 @@ function testPrGraphShowsCurrentEdgesAndStaleStages() {
   assert.ok(find(modal, e => e.textContent.includes("マージ可否を確認")));
   state.prGraph[1].branches.baseRepository = "other/repo";
   probe.render();
-  assert.equal(find(modal, e => e.textContent === "PR #1 → PR #2"), undefined);
+  assert.equal(find(modal, e => e.tagName === "SVG").children.length, 2);
+  assert.equal(find(modal, e => e.textContent === "親: PR #1"), undefined);
+  find(modal, e => e.textContent === "First PR" && e.tagName === "BUTTON").onclick();
+  find(modal, e => e.textContent === "案件詳細: 案件").onclick();
+  assert.equal(probe.selection(), "one");
+  assert.equal(probe.isShowingDetail(), true);
+}
+
+function testPrGraphAvoidsIntermediateCardsAndShowsCiUncertainty() {
+  const state = emptyState(), url = n => `https://github.com/example/repo/pull/${n}`;
+  const branches = (baseName, headName) => ({baseRepository:"example/repo", headRepository:"example/repo", baseName, headName});
+  state.prGraph = [
+    {url:url(1), title:"One", snapshot:{state:"OPEN", head:"a", base:"x", merge:"CLEAN", ci:"CI未取得"}, branches:branches("main", "a")},
+    {url:url(2), title:"Two", snapshot:{state:"OPEN", head:"b", base:"a", merge:"CLEAN", ci:"CIキャンセル"}, branches:branches("a", "b")},
+    {url:url(3), title:"Three", dependsOn:[url(1)], snapshot:{state:"OPEN", head:"c", base:"b", merge:"CLEAN", ci:"CI実行中"}, branches:branches("b", "c")},
+  ];
+  probe.setState(state);
+  probe.render();
+  elements.get("#pr-graph").onclick();
+  const modal = elements.get("#modal");
+  function assertDependencyAvoids(cardTitle) {
+    const wires = find(modal, e => e.tagName === "SVG");
+    const dependency = wires.children.find(e => e.attributes.class === "graph-wire dependency");
+    const card = find(modal, e => e.className?.includes("graph-card") && find(e, child => child.textContent === cardTitle));
+    const left = parseInt(card.style.left, 10), top = parseInt(card.style.top, 10);
+    const points = [...dependency.attributes.d.matchAll(/[ML] ([\d.]+) ([\d.]+)/g)].map(m => [Number(m[1]), Number(m[2])]);
+    assert.ok(points.length > 2);
+    for (let i = 1; i < points.length; i++) {
+      const [x1, y1] = points[i - 1], [x2, y2] = points[i];
+      const crosses = x1 === x2
+        ? x1 > left && x1 < left + 240 && Math.max(y1, y2) > top && Math.min(y1, y2) < top + 154
+        : y1 > top && y1 < top + 154 && Math.max(x1, x2) > left && Math.min(x1, x2) < left + 240;
+      assert.equal(crosses, false, "dependency must avoid " + cardTitle);
+    }
+  }
+  assertDependencyAvoids("Two");
+  assert.ok(find(modal, e => e.textContent.includes("CI未取得")));
+  assert.ok(find(modal, e => e.textContent.includes("CIキャンセル")));
+  assert.ok(find(modal, e => e.textContent.includes("CI実行中")));
+  state.prGraph[0].dependsOn = [url(3)];
+  delete state.prGraph[2].dependsOn;
+  probe.render();
+  assertDependencyAvoids("Two");
+  assertDependencyAvoids("Three");
 }
 
 function testColumnsAndRepository() {
@@ -501,6 +567,7 @@ function testStaleWorkerWithoutReport() {
   testCompletedResearch();
   testColumnsAndRepository();
   testPrGraphShowsCurrentEdgesAndStaleStages();
+  testPrGraphAvoidsIntermediateCardsAndShowsCiUncertainty();
   testSixOutcomesAndSeparateSignals();
   testActionAndClosedConsultation();
   testFailedObservationAndExclusion();

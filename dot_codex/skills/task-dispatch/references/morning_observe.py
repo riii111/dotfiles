@@ -853,7 +853,7 @@ def pr_snapshot(pr):
 
 
 def graph_branches(pr, snapshot):
-    fields = "url,headRefOid,baseRefOid,state,isDraft,mergeStateStatus,reviewDecision,baseRefName,headRefName,headRepository"
+    fields = "url,title,headRefOid,baseRefOid,state,isDraft,mergeStateStatus,reviewDecision,baseRefName,headRefName,headRepository"
     data = command(["gh", "pr", "view", pr, "--json", fields])
     repo = re.fullmatch(r"https://github\.com/([^/]+/[^/]+)/pull/[1-9][0-9]*", pr)
     head_repo = data.get("headRepository")
@@ -881,6 +881,9 @@ def graph_branches(pr, snapshot):
     ):
         raise ValueError("PRのブランチを確認できない")
     return {
+        "title": data.get("title")
+        if isinstance(data.get("title"), str) and data["title"].strip()
+        else None,
         "baseName": data["baseRefName"],
         "headName": data["headRefName"],
         "baseRepository": repo.group(1).lower(),

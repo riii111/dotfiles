@@ -1207,11 +1207,21 @@ class MorningReportTest(unittest.TestCase):
         source = {"items": [{"key": KEY}], "prGraph": [{"url": PR}, {"url": second}]}
         with (
             patch.object(observe, "pr_snapshot", return_value={"url": second}) as fetch,
-            patch.object(observe, "graph_branches", return_value={}) as branches,
+            patch.object(
+                observe, "graph_branches", return_value={"title": "実際のタイトル"}
+            ) as branches,
         ):
             self.app.refresh_pr_graph(source)
         fetch.assert_called_once_with(second)
         self.assertEqual(branches.call_count, 2)
+        with (
+            patch.object(observe, "graph_branches", side_effect=ValueError),
+            patch.object(observe, "pr_snapshot", return_value={"url": second}),
+        ):
+            self.app.refresh_pr_graph(source)
+        entry = self.app.state()["prGraph"][0]
+        self.assertEqual(entry["title"], "実際のタイトル")
+        self.assertTrue(entry["titleStale"])
         with self.app.db() as db:
             store.snapshot_error(db, KEY, "offline")
         with (
@@ -1222,6 +1232,7 @@ class MorningReportTest(unittest.TestCase):
         entries = self.app.state()["prGraph"]
         self.assertTrue(entries[0]["stale"])
         self.assertEqual(entries[0]["snapshot"]["state"], "MERGED")
+        self.assertEqual(entries[0]["title"], "実際のタイトル")
         self.assertNotIn("branches", entries[0])
         self.assertIn("error", entries[1])
 
@@ -1337,6 +1348,7 @@ class MorningObservationTest(unittest.TestCase):
         }
         data = {
             "url": PR,
+            "title": "実際のタイトル",
             "headRefOid": HEAD,
             "baseRefOid": BASE,
             "state": "OPEN",
@@ -1350,6 +1362,9 @@ class MorningObservationTest(unittest.TestCase):
         with patch.object(observe, "command", return_value=data):
             self.assertEqual(
                 observe.graph_branches(PR, snapshot)["headRepository"], "fork/repo"
+            )
+            self.assertEqual(
+                observe.graph_branches(PR, snapshot)["title"], "実際のタイトル"
             )
             with self.assertRaises(ValueError):
                 observe.graph_branches(PR, {**snapshot, "head": "b" * 40})

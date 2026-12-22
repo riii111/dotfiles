@@ -400,6 +400,7 @@ class App:
                 value["snapshot"] = dict(snapshot)
                 try:
                     value["branches"] = observe.graph_branches(url, snapshot)
+                    value["title"] = value["branches"].get("title")
                 except (
                     OSError,
                     subprocess.SubprocessError,
@@ -409,6 +410,12 @@ class App:
                 ):
                     value["error"] = "PRの現在の対象版を確認できません"
                     if snapshot.get("state") == "MERGED":
+                        prior = previous.get(url.lower(), {})
+                        if prior.get("snapshot", {}).get(
+                            "state"
+                        ) == "MERGED" and prior.get("title"):
+                            value["title"] = prior["title"]
+                            value["titleStale"] = True
                         value["stale"] = True
                     else:
                         value.pop("snapshot", None)
@@ -424,6 +431,8 @@ class App:
                 prior = previous.get(url.lower(), {}).get("snapshot") or {}
                 if prior.get("state") == "MERGED":
                     value["snapshot"] = prior
+                    value["title"] = previous.get(url.lower(), {}).get("title")
+                    value["titleStale"] = bool(value["title"])
                     value["stale"] = True
             result.append(value)
         with self.db() as db:
