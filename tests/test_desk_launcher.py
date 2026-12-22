@@ -49,6 +49,7 @@ class DeskLauncherTests(unittest.TestCase):
         result = self.run_wrapper()
         self.assertEqual(result.returncode, 1)
         self.assertIn("dotctl sync-agent-tools", result.stderr)
+        self.assertIn("dotctl sync-agent-tools --force", result.stderr)
 
 
 if __name__ == "__main__":

@@ -14,7 +14,8 @@ def main(script):
     except (OSError, RuntimeError) as error:
         print(
             f"desk がインストールされていません: {error}\n"
-            "dotctl sync-agent-tools を実行してください。",
+            "dotctl sync-agent-tools を実行してください。\n"
+            "同期後も見つからない場合は dotctl sync-agent-tools --force を実行してください。",
             file=sys.stderr,
         )
         return 1

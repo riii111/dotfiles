@@ -1,4 +1,4 @@
-"""Start the pinned morning report application."""
+"""Start the installed morning report application."""
 
 import importlib.util
 from pathlib import Path
