@@ -736,13 +736,37 @@
     }
     body { max-width: 90rem; }
     .workspace {
-      display: grid;
-      grid-template-columns: minmax(19rem, 38%) minmax(0, 1fr);
+      position: relative;
+      overflow: clip;
       height: max(320px, calc(100dvh - 230px));
-      gap: 18px;
     }
-    #board, #detail { overflow-y: auto; min-width: 0; }
-    #detail { padding: 0 16px; border-left: 1px solid var(--line); }
+    .workspace::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background: light-dark(rgb(17 17 27 / 6%), rgb(0 0 0 / 14%));
+      opacity: 0;
+      transition: opacity 180ms ease;
+    }
+    .workspace.show-detail::before { opacity: 1; }
+    #detail {
+      position: absolute;
+      inset: 0 0 0 auto;
+      z-index: 2;
+      width: max(22rem, 40%);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      background: var(--panel);
+      padding: 0 16px;
+      border-left: 1px solid var(--line);
+      box-shadow: -6px 0 20px rgb(17 17 27 / 10%);
+      visibility: hidden;
+      transform: translateX(100%);
+      transition: transform 180ms ease, visibility 180ms;
+    }
+    .workspace.show-detail #detail { visibility: visible; transform: translateX(0); }
     #detail article { border: 0; }
     #detail .body { padding-bottom: 24px; }
     .group { border: 0; border-radius: 0; margin: 0; padding: 0 10px; }
@@ -753,19 +777,14 @@
     .stage.wait { color: var(--orange); }
     .stage.work { color: var(--blue); }
     .selected { background: var(--soft); }
-    .detail-head { display: flex; align-items: center; gap: 12px; padding: 12px 0; }
-    .detail-head h2 { flex: 1; }
-    #back { display: none; }
+    .detail-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 0; }
+    .detail-head h2 { flex-basis: 100%; overflow-wrap: anywhere; }
     .thread { border-radius: 4px; }
-    .workspace { display: block; position: relative; }
-    #board { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); align-content: start; gap: 12px; height: 100%; overflow: auto; }
+    #board { isolation: isolate; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); align-content: start; gap: 12px; height: 100%; overflow: auto; }
     .column { min-width: 0; padding: 10px; background: var(--panel); }
     .column h2 { font-size: .9rem; margin-bottom: 8px; }
     .column article { border-top: 1px solid var(--line); padding: 4px; }
-    #detail { display: none; background: var(--panel); }
-    .workspace.show-detail { display: grid; grid-template-columns: minmax(0, 1fr) minmax(20rem, 40%); }
-    .workspace.show-detail #detail { display: block; }
-    #back { display: inline-flex; }
+    #back { display: inline-flex; margin-right: auto; }
     #filters { display: none; }
     #board { gap: 12px; }
     .column { background: transparent; padding: 4px; }
@@ -789,11 +808,6 @@
     .conversation > a { display: inline-flex; margin-right: 12px; }
     .conversation .actions { margin: 8px 0; }
     .conversation .links { display: flex; gap: 5px 12px; flex-wrap: wrap; }
-    .workspace, .workspace.show-detail { display: block; position: relative; overflow: hidden; }
-    #board { width: 100%; }
-    .workspace.show-detail #board { width: calc(60% - 9px); }
-    #detail { display: block; position: absolute; top: 0; right: 0; bottom: 0; width: 40%; visibility: hidden; transform: translateX(100%); overflow-y: auto; padding: 0 16px; border-left: 1px solid var(--line); transition: transform 180ms ease, visibility 180ms; }
-    .workspace.show-detail #detail { visibility: visible; transform: translateX(0); }
     @media (max-width: 600px) {
       #filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
       #board { display: block; }
@@ -803,18 +817,11 @@
       #filters button { min-width: 0; white-space: nowrap; }
       #filters span { font-size: .75rem; }
       #filters strong { padding: 1px 4px; }
-      #detail { position: fixed; inset: 0; width: 100%; height: 100dvh; box-shadow: none; z-index: 4; }
-    }
-    @media (max-width: 600px) {
       body { padding: 15px 10px; }
-      .workspace, .workspace.show-detail { display: block; height: max(280px, calc(100dvh - 225px)); }
-      #board { height: 100%; }
-      .workspace.show-detail #board { width: 100%; }
-      #detail { display: block; position: fixed; width: 100%; border: 0; padding: 0 10px; transform: translateX(100%); transition: transform 180ms ease, visibility 180ms; }
-      .workspace.show-detail #detail { transform: translateX(0); border: 0; }
-      #back { display: inline-flex; }
+      .workspace { height: max(280px, calc(100dvh - 225px)); }
+      #detail { position: fixed; inset: 0; width: 100%; height: 100dvh; padding: 0 10px; border: 0; box-shadow: none; z-index: 4; }
     }
-    @media (prefers-reduced-motion: reduce) { .workspace, #detail { transition: none; } }
+    @media (prefers-reduced-motion: reduce) { .workspace::before, #detail { transition: none; } }
   </style>
   <header>
     <div class="bar">
@@ -1361,9 +1368,10 @@
         const heading = node("div", undefined, "detail-head");
         const back = button("← 一覧に戻る", () => { closeDetail(); }, "link");
         back.id = "back";
-        heading.append(back, node("h2", item.title));
+        heading.append(back);
         if (prUrl) heading.append(link(prUrl, "PR #" + prUrl.split("/").pop() + " ↗"));
         if (issue) heading.append(link(issue, "Issue #" + item.key.split("#").pop() + " ↗"));
+        heading.append(node("h2", item.title));
         article.append(heading);
         const body = node("div", undefined, "body");
         if (item.observation?.completionReason) body.append(node("p", item.observation.completionReason, "hint"));
