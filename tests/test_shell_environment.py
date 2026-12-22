@@ -26,7 +26,7 @@ class ShellEnvironmentTest(unittest.TestCase):
         ):
             path.mkdir(parents=True)
 
-    def run_zsh(self, command, extra_env=None):
+    def run_zsh(self, command, extra_env=None, cwd=None):
         return subprocess.check_output(
             [
                 shutil.which("zsh"),
@@ -35,7 +35,9 @@ class ShellEnvironmentTest(unittest.TestCase):
                 'source "$1"; ' + command,
                 "zsh",
                 str(ROOT / "dot_zshenv"),
+                str(ROOT / "dot_zprofile"),
             ],
+            cwd=cwd,
             env={
                 "HOME": str(self.home),
                 "PATH": os.pathsep.join(
@@ -45,6 +47,30 @@ class ShellEnvironmentTest(unittest.TestCase):
             },
             text=True,
         ).splitlines()
+
+    def test_project_shims_follow_hooks_into_subdirectories(self):
+        shims = self.home / ".asdf/shims"
+        shims.mkdir(parents=True)
+        project = self.project.parent
+        (project / "backend").mkdir()
+        (project / ".tool-versions").touch()
+        (self.home / ".tool-versions").write_text("java system\n")
+        for tool in (
+            shims / "java",
+            self.profile / "bin/java",
+            self.profile / "bin/asdf",
+        ):
+            tool.touch(mode=0o755)
+
+        hook = 'source "$2"; cd backend && whence -p java'
+        self.assertEqual(self.run_zsh(hook, cwd=project), [str(shims / "java")])
+        self.assertEqual(
+            self.run_zsh("whence -p java", cwd=self.project), [str(shims / "java")]
+        )
+        self.assertEqual(
+            self.run_zsh("whence -p java", cwd=self.home),
+            [str(self.profile / "bin/java")],
+        )
 
     def test_repeated_path_setup_keeps_tool_precedence(self):
         for directory, name in (

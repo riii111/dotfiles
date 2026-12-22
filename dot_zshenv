@@ -52,6 +52,15 @@ _dotfiles_homebrew_env() {
   export PATH MANPATH
 }
 
+_dotfiles_in_asdf_project() {
+  local dir=$PWD
+  while [[ $dir != / && ! $dir -ef $HOME ]]; do
+    [[ -f "$dir/.tool-versions" ]] && return 0
+    dir=${dir:h}
+  done
+  return 1
+}
+
 _dotfiles_place_nix_path() {
   local -a nix_paths
   local -a lower_priority_paths
@@ -64,6 +73,13 @@ _dotfiles_place_nix_path() {
   [[ -d /nix/var/nix/profiles/default/bin ]] && nix_paths+=(/nix/var/nix/profiles/default/bin)
 
   (( ${#nix_paths} )) || return 0
+
+  # Hooks can change directories after zsh starts. Let asdf resolve each tool there.
+  local shims="${ASDF_DATA_DIR:-$HOME/.asdf}/shims"
+  if [[ ! -o interactive && -d $shims && ( -x $NIX_DOTFILES_BIN/asdf || -n ${commands[asdf]:-} ) ]] &&
+    _dotfiles_in_asdf_project; then
+    nix_paths=("$shims" "${nix_paths[@]}")
+  fi
 
   typeset -gU path PATH
   for nix_path in "${nix_paths[@]}"; do
