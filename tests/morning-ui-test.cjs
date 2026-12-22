@@ -395,6 +395,26 @@ async function testDetailAndFailedDraft() {
   fetchImpl = async (path) => response(path === "state" ? emptyState() : {});
 }
 
+function testCompletedReportPreservesEvidence() {
+  const state = emptyState();
+  const sha = "a".repeat(40);
+  const url = "https://github.com/example/repo/commit/" + sha;
+  const report = `完了しました。\n- 変更: 入力を検証\n- 検証: 対象テスト失敗、再実行待ち\n- 残る制約: 本番未確認\n- commit: ${sha}\n- ${url}\n作業ツリーの後片付けをしました。`;
+  state.items = [{key: "complete", group: "x", title: "Task", observation: {
+    question: null, completion: "verified", testEvidence: "静的解析成功",
+    worker: {thread: "w", turnId: "t", status: "idle", report}
+  }}];
+  probe.setState(state); probe.select("complete"); probe.render();
+  const detail = elements.get("#detail");
+  assert.ok(find(detail, e => e.textContent === "検証: 静的解析成功"));
+  assert.ok(find(detail, e => e.textContent.includes("対象テスト失敗、再実行待ち")));
+  assert.ok(find(detail, e => e.textContent.includes("残る制約: 本番未確認")));
+  assert.ok(find(detail, e => e.textContent.includes(sha.slice(0, 12)) && !e.textContent.includes(sha)));
+  assert.ok(find(detail, e => e.href === url));
+  assert.ok(find(detail, e => e.tagName === "PRE" && e.textContent === report));
+  assert.equal(find(detail, e => e.tagName === "SUMMARY" && e.textContent === "担当の報告"), undefined);
+}
+
 (async () => {
   await testDraftSurvivesOldFetch();
   await testTeamSelectionAndRetry();
@@ -408,6 +428,7 @@ async function testDetailAndFailedDraft() {
   testCloseWhileEditing();
   testHiddenDoneCount();
   await testDetailAndFailedDraft();
+  testCompletedReportPreservesEvidence();
 })().catch((error) => {
   console.error(error);
   process.exitCode = 1;

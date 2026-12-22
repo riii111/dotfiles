@@ -710,6 +710,10 @@
     .msg {
       overflow-wrap: anywhere;
     }
+    .question-check {
+      display: inline-block;
+      margin: 10px 0 4px;
+    }
     .warn {
       color: var(--orange);
     }
@@ -1070,12 +1074,16 @@
       p.append(document.createTextNode(text.slice(cursor)));
       return p;
     }
-    function formattedReport(text) {
+    function formattedReport(text, completed = false) {
       const content = node("div");
       for (const line of text.split(/\r?\n/)) {
         if (!line.trim()) continue;
-        const cleaned = line.replace(/^\s*#{1,6}\s+/, "").replace(/^\s*[-*]\s+/, "• ").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1");
-        content.append(linkedText(cleaned));
+        const plain = line.replace(/^\s*[-*]\s+/, "").trim();
+        if (completed && /^(?:(?:作業|実装|対応)(?:が|は)?)?完了しました[。.]?$|^(?:作業ツリー|worktree)(?:の)?(?:後片付け|クリーンアップ)(?:を)?(?:しました|完了しました)[。.]?$/i.test(plain)) continue;
+        const cleaned = line.replace(/^\s*#{1,6}\s+/, "").replace(/^\s*[-*]\s+/, "• ").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1").replace(/(\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s<>"']+)|\b[0-9a-f]{40}\b/gi, (value, url) => url ? value : value.slice(0, 12));
+        const paragraph = linkedText(cleaned);
+        if (/^(?:•\s*)?(?:残る制約|制約|未実施|未確認|失敗|留保)[:：]/.test(cleaned)) paragraph.className += " warn";
+        content.append(paragraph);
       }
       return content;
     }
@@ -1158,7 +1166,7 @@
         : "統括役に相談";
     }
     function shortTime(value) {
-      return new Date(value).toLocaleString(undefined, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+      return new Date(value).toLocaleString(undefined, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
     }
     function timeLabel(value) {
       const d = new Date(value), label = node("time", shortTime(value));
@@ -1399,7 +1407,7 @@
           if (item.questionReason && item.question === questionText(item) && item.workerThread === item.observation?.worker?.thread && item.workerTurn === item.observation?.worker?.turnId) question.append(node("p", item.questionReason));
           const worker = item.observation?.worker || {};
           if (worker.thread && worker.turnId) {
-            const label = node("label"), checkbox = node("input");
+            const label = node("label", undefined, "question-check"), checkbox = node("input");
             checkbox.type = "checkbox";
             checkbox.checked = !reportQuestion(item);
             checkbox.onchange = async () => {
@@ -1415,31 +1423,41 @@
         }
         for (const r of decisions) body.append(node("p", r.decision, "hint wait"));
         if (questionText(item) || decisions.length) editor(item, body);
-        if (column(item) === "stopped") body.append(node("p", item.observation?.handoff?.reason || item.observation?.completionReason || "統括役への引き取りが未開始", "hint"));
+        if (column(item) === "stopped") {
+          const reason = item.observation?.handoff?.reason || item.observation?.completionReason;
+          if (reason) body.append(node("p", reason, "hint"));
+          if (!item.observation?.handoff?.reason) body.append(node("p", "統括役が担当の報告・コミット・検証結果を確認します。", "hint"));
+        }
         else if (item.observation?.completion !== "verified" && item.observation?.completionReason) body.append(node("p", item.observation.completionReason, "hint"));
-        if (status(item)) body.append(node("p", status(item), "hint"));
+        if (column(item) !== "done" && status(item)) body.append(node("p", status(item), "hint"));
         if (item.dependencies?.length) body.append(node("p", "依存関係: " + item.dependencies.map((key) => state.items.find((i) => i.key === key)?.title || key).join("、"), "hint"));
 
         if (item.error)
           body.append(node("p", item.error, "warn"));
         if (p) {
+          const versionDetails = node("details", undefined, "thread");
+          versionDetails.append(node("summary", "対象版を比較"));
           const line = node("div", undefined, "bar");
           if (p.head) line.append(node("small", "対象版 " + p.head.slice(0, 12)), button("SHAをコピー", () => copyText(p.head), "link"));
           line.append(link(p.url + "/files", "差分を見る ↗"));
-          body.append(line);
+          versionDetails.append(line);
+          body.append(versionDetails);
         }
         if (item.observation?.worker?.report) {
-          const report = node("details", undefined, "thread");
-          report.open = !closedReports.has(item.key);
-          report.ontoggle = () => {
-            if (!report.isConnected) return;
-            report.open ? closedReports.delete(item.key) : closedReports.add(item.key);
-          };
+          const completed = column(item) === "done";
+          const report = node(completed ? "section" : "details", undefined, completed ? "" : "thread");
+          if (!completed) {
+            report.open = !closedReports.has(item.key);
+            report.ontoggle = () => {
+              if (!report.isConnected) return;
+              report.open ? closedReports.delete(item.key) : closedReports.add(item.key);
+            };
+          }
           const original = item.observation.worker.report.replace(/^朝報結果: [^\r\n]*\r?\n?/gm, "").trim();
-          report.append(
-            node("summary", item.observation.workerError && item.observation.workerChecked ? "更新できなかったため、" + shortTime(item.observation.workerChecked) + "の報告を表示中" : "担当の報告"),
-            formattedReport(original),
-          );
+          const evidence = item.observation.testEvidence;
+          if (!completed) report.append(node("summary", item.observation.workerError && item.observation.workerChecked ? "更新できなかったため、" + shortTime(item.observation.workerChecked) + "の報告を表示中" : "担当の報告"));
+          if (evidence && !original.includes(evidence)) report.append(node("p", "検証: " + evidence));
+          report.append(formattedReport(original, completed));
           const raw = node("details");
           raw.append(node("summary", "原文"), node("pre", item.observation.worker.report, "msg"));
           report.append(raw);
