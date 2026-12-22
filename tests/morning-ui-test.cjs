@@ -205,6 +205,25 @@ async function testTeamSelectionAndRetry() {
   await Promise.all([first, second]);
 }
 
+function testPrGraphShowsCurrentEdgesAndStaleStages() {
+  const state = emptyState(), first = "https://github.com/example/repo/pull/1", second = "https://github.com/example/repo/pull/2";
+  const branches = (baseName, headName) => ({baseRepository: "example/repo", headRepository: "example/repo", baseName, headName});
+  state.prGraph = [
+    {url: first, snapshot: {head: "a", base: "x", state: "OPEN", ci: "必須CI通過"}, branches: branches("main", "shared")},
+    {url: second, dependsOn: [first], stage: {head: "old", label: "反映済み"}, snapshot: {head: "b", base: "a", state: "OPEN", ci: "CI失敗"}, branches: branches("shared", "child")},
+  ];
+  probe.setState(state);
+  probe.render();
+  elements.get("#pr-graph").onclick();
+  const modal = elements.get("#modal");
+  assert.ok(find(modal, e => e.textContent === "PR #1 → PR #2"));
+  assert.ok(find(modal, e => e.textContent.includes("CIの修正待ち")));
+  assert.ok(find(modal, e => e.textContent.includes("対象版が変わったため未確認")));
+  state.prGraph[1].branches.baseRepository = "other/repo";
+  probe.render();
+  assert.equal(find(modal, e => e.textContent === "PR #1 → PR #2"), undefined);
+}
+
 function testColumnsAndRepository() {
   const state = emptyState();
   const item = {key: "a", group: "x", observation: {question: null, pr: {state: "OPEN", ci: "CI成功", merge: "CLEAN"}}};
@@ -374,6 +393,7 @@ function testCompletedResearch() {
   await testTeamSelectionAndRetry();
   testCompletedResearch();
   testColumnsAndRepository();
+  testPrGraphShowsCurrentEdgesAndStaleStages();
   testSixOutcomesAndSeparateSignals();
   testActionAndClosedConsultation();
   testFailedObservationAndExclusion();

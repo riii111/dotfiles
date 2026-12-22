@@ -214,6 +214,7 @@ class App:
             "hideDone": settings.get("hideDone", False),
             "recentMerged": settings.get("recentMerged", []),
             "recentChanges": settings.get("recentChanges", []),
+            "prGraph": settings.get("prGraph", []),
             "refreshing": self.refresh_lock.locked(),
         }
 
@@ -226,7 +227,8 @@ class App:
 
     def _refresh(self, initial=False):
         try:
-            items = self.report()["items"]
+            report = self.report()
+            items = report["items"]
             merged = []
             changes = []
             try:
@@ -323,6 +325,7 @@ class App:
 
             with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
                 list(pool.map(one, items))
+            self.refresh_pr_graph(report)
             with self.db() as db:
                 store.setting(db, "recentMerged", merged)
                 store.setting(db, "recentChanges", changes)
@@ -331,6 +334,97 @@ class App:
             with self.db() as db:
                 store.setting(db, "refreshing", False)
             self.refresh_lock.release()
+
+    def refresh_pr_graph(self, report):
+        with self.db() as db:
+            rows = {
+                row["item"]: dict(row) for row in db.execute("SELECT * FROM snapshots")
+            }
+            old = db.execute(
+                "SELECT value FROM settings WHERE key='prGraph'"
+            ).fetchone()
+            previous = (
+                {entry["url"].lower(): entry for entry in json.loads(old["value"])}
+                if old
+                else {}
+            )
+        by_url = {}
+        item_urls = {}
+        for item in report["items"]:
+            row = rows.get(item["key"])
+            observation = json.loads(row["data"]) if row else {}
+            url = observation.get("prUrl")
+            if url:
+                item_urls[item["key"]] = url
+                by_url[url.lower()] = (
+                    observation.get("pr"),
+                    row.get("error") or observation.get("prError"),
+                )
+        entries = report.get("prGraph")
+        if entries is None:
+            entries = []
+            seen = set()
+            for item in report["items"]:
+                url = item_urls.get(item["key"])
+                if not url or url.lower() in seen:
+                    continue
+                seen.add(url.lower())
+                entries.append(
+                    {
+                        "url": url,
+                        "dependsOn": [
+                            item_urls[d]
+                            for d in item.get("dependencies", [])
+                            if d in item_urls and item_urls[d].lower() != url.lower()
+                        ],
+                    }
+                )
+        if len(entries) < 2:
+            with self.db() as db:
+                store.setting(db, "prGraph", entries)
+            return
+        result = []
+        for entry in entries:
+            url = entry["url"]
+            value = {**entry}
+            try:
+                if url.lower() in by_url:
+                    snapshot, error = by_url[url.lower()]
+                    if error or not snapshot:
+                        raise ValueError("PRを更新できません")
+                else:
+                    snapshot = observe.pr_snapshot(url)
+                value["snapshot"] = dict(snapshot)
+                try:
+                    value["branches"] = observe.graph_branches(url, snapshot)
+                except (
+                    OSError,
+                    subprocess.SubprocessError,
+                    ValueError,
+                    KeyError,
+                    TypeError,
+                ):
+                    value["error"] = "PRの現在の対象版を確認できません"
+                    if snapshot.get("state") == "MERGED":
+                        value["stale"] = True
+                    else:
+                        value.pop("snapshot", None)
+            except (
+                OSError,
+                subprocess.SubprocessError,
+                ValueError,
+                KeyError,
+                TypeError,
+            ):
+                value["error"] = "PRの状態を更新できません"
+                value.pop("branches", None)
+                prior = previous.get(url.lower(), {}).get("snapshot") or {}
+                if prior.get("state") == "MERGED":
+                    value["snapshot"] = prior
+                    value["stale"] = True
+            result.append(value)
+        with self.db() as db:
+            store.setting(db, "prGraph", result)
 
     def reconcile(self, items, notify=True):
         request = str(uuid.uuid4())
