@@ -188,7 +188,9 @@ async fn main {
   }
   let status = try {
     let input = @stdio.stdin.read_all().text()
-    let value = @json.parse(input) catch { _ => raise Refused("invalid JSON") }
+    let value = @json.parse(input, preserve_number_repr=true) catch {
+      _ => raise Refused("invalid JSON")
+    }
     let request = parse_request(value)
     let (result, matched) = execute(request, gh_send)
     @stdio.stdout.write(result.stringify() + "\n")
