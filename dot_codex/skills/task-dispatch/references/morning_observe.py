@@ -870,7 +870,7 @@ def observe(desk, item, previous=None, reviews=None, assessments=None):
         "pr": None,
         "prUrl": pr or None,
         "prRequired": entry.get("kind", "implementation") == "implementation"
-        and entry.get("completion_target") == "draft_pr",
+        and entry.get("completion_target", "draft_pr") == "draft_pr",
         "checked": now,
     }
     try:

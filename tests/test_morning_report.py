@@ -358,7 +358,8 @@ class MorningReportTest(unittest.TestCase):
                     0,
                 )
 
-            entry.update(pr=PR, completion_target="draft_pr")
+            entry.pop("completion_target")
+            entry["pr"] = PR
             worker.update(turnId="legacy", report="確認しました")
             with patch.object(
                 observe,
