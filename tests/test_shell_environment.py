@@ -51,6 +51,7 @@ class ShellEnvironmentTest(unittest.TestCase):
     def test_project_shims_follow_hooks_into_subdirectories(self):
         shims = self.home / ".asdf/shims"
         shims.mkdir(parents=True)
+        (self.home / ".asdf/plugins/java").mkdir(parents=True)
         project = self.project.parent
         (project / "backend").mkdir()
         (project / ".tool-versions").touch()
@@ -71,6 +72,28 @@ class ShellEnvironmentTest(unittest.TestCase):
             self.run_zsh("whence -p java", cwd=self.home),
             [str(self.profile / "bin/java")],
         )
+
+    def test_hook_can_run_unpinned_node_after_leaving_java_project(self):
+        data = self.home / "asdf-data"
+        for directory in ("plugins/java", "plugins/nodejs", "shims"):
+            (data / directory).mkdir(parents=True)
+        (self.home / ".tool-versions").write_text("java system\n# nodejs system\n")
+        (self.project.parent / ".tool-versions").write_text("java 21\n")
+        (self.profile / "bin/asdf").touch(mode=0o755)
+        for tool, command in (
+            (data / "shims/node", "exit 126"),
+            (self.profile / "bin/node", "echo system-node"),
+        ):
+            tool.write_text(f"#!/bin/sh\n{command}\n")
+            tool.chmod(0o755)
+
+        output = self.run_zsh(
+            'source "$2"; cd "$HOME" && node --version',
+            {"ASDF_DATA_DIR": str(data)},
+            cwd=self.project,
+        )
+
+        self.assertEqual(output, ["system-node"])
 
     def test_repeated_path_setup_keeps_tool_precedence(self):
         for directory, name in (

@@ -54,11 +54,27 @@ _dotfiles_homebrew_env() {
 
 _dotfiles_in_asdf_project() {
   local dir=$PWD
+  local filename=${ASDF_TOOL_VERSIONS_FILENAME:-.tool-versions}
   while [[ $dir != / && ! $dir -ef $HOME ]]; do
-    [[ -f "$dir/.tool-versions" ]] && return 0
+    [[ -f "$dir/$filename" ]] && return 0
     dir=${dir:h}
   done
   return 1
+}
+
+_dotfiles_asdf_has_defaults() {
+  # All shims stay on PATH after a hook changes directories, even for unpinned tools.
+  local file="$HOME/${ASDF_TOOL_VERSIONS_FILENAME:-.tool-versions}"
+  [[ -f $file && -r $file ]] || return 1
+  local plugin version rest
+  local -A defaults
+  while read -r plugin version rest || [[ -n $plugin ]]; do
+    [[ -n $plugin && -n $version && $plugin != \#* && $version != \#* ]] && defaults[$plugin]=1
+  done < "$file"
+  for plugin in "${ASDF_DATA_DIR:-$HOME/.asdf}"/plugins/*(N-/); do
+    [[ -n ${defaults[${plugin:t}]:-} ]] || return 1
+  done
+  return 0
 }
 
 _dotfiles_place_nix_path() {
@@ -77,7 +93,7 @@ _dotfiles_place_nix_path() {
   # Hooks can change directories after zsh starts. Let asdf resolve each tool there.
   local shims="${ASDF_DATA_DIR:-$HOME/.asdf}/shims"
   if [[ ! -o interactive && -d $shims && ( -x $NIX_DOTFILES_BIN/asdf || -n ${commands[asdf]:-} ) ]] &&
-    _dotfiles_in_asdf_project; then
+    _dotfiles_in_asdf_project && _dotfiles_asdf_has_defaults; then
     nix_paths=("$shims" "${nix_paths[@]}")
   fi
 
