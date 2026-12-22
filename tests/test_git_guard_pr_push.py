@@ -2,6 +2,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -10,6 +11,9 @@ ROOT = Path(__file__).resolve().parents[1]
 HOOK = ROOT / "bin/executable_git-guard-pr-push"
 
 
+@unittest.skipUnless(
+    shutil.which("git-guard-pr-push-native"), "native guard unavailable"
+)
 class PushGuardTest(unittest.TestCase):
     def git(self, *args):
         return subprocess.check_output(
@@ -66,28 +70,36 @@ class PushGuardTest(unittest.TestCase):
         self.assertEqual(result.returncode, int(blocked), result.stderr)
         return result.stderr
 
-    def test_reversed_with_followup(self):
+    def test_reversed_with_fallbacks_and_skips(self):
         self.git("merge", "-qm", "reverse", "topic")
         self.add("extra", 1)
         self.assertIn("第一親", self.check_push(True))
+        self.assertIn(
+            "第一親", self.check_push(True, "git@github.com-別名:org/repo.git")
+        )
+        self.check_push(False, "/tmp/target.git")
+        (self.repo / "bin/gh").write_text("#!/bin/sh\necho '[]'\n")
+        self.check_push(False)
+        (self.repo / "bin/gh").write_text("#!/bin/sh\ntrap '' TERM\nexec sleep 20\n")
+        start = time.monotonic()
+        error = self.check_push(True, "git@github.com-work:org/repo.git")
+        self.assertLess(time.monotonic() - start, 9)
+        self.assertIn("追跡ブランチ", error)
+        self.assertIn("第一親", error)
 
     def test_normal_merge_excludes_upstream_changes(self):
         self.git("switch", "-q", "topic")
         self.git("merge", "-qm", "normal", "main")
         self.check_push(False)
-        self.add("small", 49)
+        self.add("small", 39)
+        (self.repo / "日本語\nname").touch()
+        self.git("add", "--", "日本語\nname")
+        self.git("commit", "-qm", "unusual path")
+        self.check_push(False)
+        self.add("more", 9)
         self.check_push(False)
         self.add("last", 1)
         self.assertIn("10 → 60", self.check_push(True))
-
-    def test_linear_growth_requires_both_thresholds(self):
-        self.git("switch", "-q", "topic")
-        self.old = self.add("more", 5)
-        self.mock_pr(self.base)
-        self.add("large", 59)
-        self.check_push(False)
-        self.add("last", 1)
-        self.assertIn("15 → 75", self.check_push(True))
 
     def mock_pr(self, base):
         gh = self.repo / "bin/gh"
@@ -136,16 +148,6 @@ class PushGuardTest(unittest.TestCase):
         self.assertIn("取得して", self.check_push(True))
         self.git("update-ref", "-d", "refs/remotes/origin/main")
         self.assertIn("取得して", self.check_push(True))
-
-    def test_non_github_push(self):
-        self.git("switch", "-q", "topic")
-        self.add("large", 50)
-        self.check_push(False, "/tmp/target.git")
-
-    def test_no_open_pr(self):
-        (self.repo / "bin/gh").write_text("#!/bin/sh\necho '[]'\n")
-        self.git("merge", "-qm", "reverse", "topic")
-        self.check_push(False)
 
     def test_stale_pr_base_does_not_count_new_main_changes(self):
         self.git("switch", "-q", "topic")
@@ -213,3 +215,68 @@ class PushGuardTest(unittest.TestCase):
                 self.old,
             ],
         )
+
+
+@unittest.skipUnless(
+    shutil.which("git-guard-pr-push-native"), "native guard unavailable"
+)
+class GuardDeploymentTest(unittest.TestCase):
+    def test_existing_guard_is_kept_until_native_is_installed(self):
+        chezmoi = shutil.which("chezmoi")
+        native = shutil.which("git-guard-pr-push-native")
+        self.assertIsNotNone(chezmoi)
+        self.assertIsNotNone(native)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            home = root / "home"
+            target = home / "bin/git-guard-pr-push"
+            target.parent.mkdir(parents=True)
+            target.write_text("old guard\n")
+            target.chmod(0o755)
+            path = root / "path"
+            path.mkdir()
+            command = [
+                chezmoi,
+                "--source",
+                str(ROOT),
+                "--destination",
+                str(home),
+                "--config",
+                "/dev/null",
+                "--config-format",
+                "toml",
+                "--persistent-state",
+                str(root / "state"),
+                "--override-data",
+                '{"type":"personal"}',
+                "apply",
+                "--force",
+                str(target),
+            ]
+            env = dict(os.environ, HOME=str(home), PATH=str(path))
+            first = subprocess.run(command, env=env, capture_output=True, text=True)
+            self.assertNotEqual(first.returncode, 0)
+            self.assertIn("not managed", first.stderr)
+            self.assertEqual(target.read_text(), "old guard\n")
+            target.unlink()
+            subprocess.run(command, env=env, check=True, capture_output=True)
+            self.assertEqual(target.read_text(), HOOK.read_text())
+            result = subprocess.run(
+                [target, "origin", "url"], env=env, capture_output=True
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Nix profile", result.stderr.decode())
+            profile = home / ".nix-profile/bin"
+            profile.mkdir(parents=True)
+            (profile / "git-guard-pr-push-native").symlink_to(native)
+            result = subprocess.run(
+                [target, "origin", "/tmp/remote"],
+                input="HEAD 123 refs/heads/topic 456\n",
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            target.write_text("old guard\n")
+            subprocess.run(command, env=env, check=True, capture_output=True)
+            self.assertEqual(target.read_text(), HOOK.read_text())

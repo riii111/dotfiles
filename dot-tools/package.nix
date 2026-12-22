@@ -68,6 +68,7 @@ stdenv.mkDerivation {
   installPhase = ''
     runHook preInstall
     install -Dm755 _build/native/release/build/cmd/agent_hooks/agent_hooks.exe "$out/bin/agent-hooks"
+    install -Dm755 _build/native/release/build/cmd/git_guard_pr_push/git_guard_pr_push.exe "$out/bin/git-guard-pr-push-native"
     install -Dm755 _build/native/release/build/cmd/codex_read_lines/codex_read_lines.exe "$out/bin/codex-read-lines"
     install -Dm755 _build/native/release/build/cmd/codex_force_with_lease/codex_force_with_lease.exe "$out/bin/codex-force-with-lease"
     install -Dm755 _build/native/release/build/cmd/claude_statusline/claude_statusline.exe "$out/bin/claude-statusline"

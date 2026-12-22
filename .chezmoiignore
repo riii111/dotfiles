@@ -11,6 +11,11 @@ dot-tools
 nix
 config/pi
 
+# Keep an existing guard until its native replacement is available.
+{{ if and (stat (joinPath .chezmoi.destDir "bin/git-guard-pr-push")) (not (or (stat (joinPath .chezmoi.destDir ".nix-profile/bin/git-guard-pr-push-native")) (lookPath "git-guard-pr-push-native"))) }}
+bin/git-guard-pr-push
+{{ end }}
+
 # Python runtime artifacts
 **/__pycache__/**
 **/*.pyc
