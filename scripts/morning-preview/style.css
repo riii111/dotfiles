@@ -475,6 +475,29 @@ textarea {
 .map {
   padding: 0 20px;
 }
+.graph-detail {
+  position: absolute;
+  z-index: 5;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: min(360px, 48%);
+  overflow: auto;
+  padding: 20px;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+}
+@media (max-width: 850px) {
+  .app {
+    min-width: 0;
+  }
+  .toolbar {
+    flex-wrap: wrap;
+  }
+  .graph-detail {
+    width: min(360px, 80%);
+  }
+}
 progress::-webkit-progress-bar {
   background: var(--line);
   border-radius: 12px;

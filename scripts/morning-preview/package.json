@@ -4,9 +4,11 @@
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit && vite build",
+    "build:live": "tsc --noEmit && vite build --config vite.live.config.ts",
+    "generate:live": "npm run build:live && node generate-legacy.mjs",
     "lint": "oxlint .",
     "fmt": "oxfmt .",
-    "check": "oxfmt --check . && npm run lint && node --test '*.unit.ts' && node generate-legacy.mjs --check && npm run build",
+    "check": "oxfmt --check . && npm run lint && node --test '*.unit.ts' && npm run build && npm run build:live && node generate-legacy.mjs --check",
     "preview": "node serve.mjs",
     "test": "playwright test"
   },

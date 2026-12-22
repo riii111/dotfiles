@@ -4,22 +4,31 @@ export function graphPositions<T extends string | number>(
   items: GraphItem<T>[],
 ): Map<T, [number, number]> {
   const ids = new Set(items.map((item) => item.id));
-  const parents = new Map(items.map((item) => [item.id, item.parents.filter((id) => ids.has(id))]));
   const depths = new Map<T, number>();
-  const visiting = new Set<T>();
-  const depth = (id: T): number => {
-    if (depths.has(id)) return depths.get(id)!;
-    if (visiting.has(id)) return 0;
-    visiting.add(id);
-    const value = Math.max(0, ...(parents.get(id) || []).map((parent) => depth(parent) + 1));
-    visiting.delete(id);
-    depths.set(id, value);
-    return value;
-  };
+  const remaining = new Map<T, number>();
+  const children = new Map<T, T[]>();
+  for (const item of items) {
+    const parents = [...new Set(item.parents.filter((id) => ids.has(id)))];
+    remaining.set(item.id, parents.length);
+    for (const parent of parents) {
+      const list = children.get(parent) || [];
+      list.push(item.id);
+      children.set(parent, list);
+    }
+  }
+  const queue = items.filter((item) => remaining.get(item.id) === 0).map((item) => item.id);
+  for (let i = 0; i < queue.length; i++) {
+    const id = queue[i];
+    for (const child of children.get(id) || []) {
+      depths.set(child, Math.max(depths.get(child) || 0, (depths.get(id) || 0) + 1));
+      remaining.set(child, remaining.get(child)! - 1);
+      if (remaining.get(child) === 0) queue.push(child);
+    }
+  }
   const counts = new Map<number, number>();
   const positions = new Map<T, [number, number]>();
   for (const item of items) {
-    const level = depth(item.id);
+    const level = depths.get(item.id) || 0;
     const index = counts.get(level) || 0;
     positions.set(item.id, [index * 277, level * 198]);
     counts.set(level, index + 1);

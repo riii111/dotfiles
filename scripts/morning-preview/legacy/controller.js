@@ -565,6 +565,10 @@
       if (disabled) box.append(node("p", "担当を確認してから回答してください。", "warn"));
       container.append(box);
     }
+    function itemSummary(item) {
+      const decisions = openDecisions(item), handoff = item.observation?.handoff;
+      return openQuestions(item).find(q => q.data.recipient !== "coordinator")?.data.text || (openQuestions(item).length ? "統括役の振り分け待ち" : "") || decisions[0]?.decision || (!questionRows(item).length && reportQuestion(item) && questionText(item)) || (column(item) === "work" ? (handoff?.state === "claimed" ? "統括役が報告・コミット・検証結果を照合" : handoff?.state === "sent" ? "統括役が報告・コミット・検証結果を照合予定" : item.observation?.review?.stage) : column(item) === "stopped" ? (item.observation?.review?.status === "failed" ? item.observation.review.stage : handoff?.reason || item.observation?.completionReason || "統括役への引き取りが未開始") : column(item) === "ci" ? item.observation?.pr?.ci : "");
+    }
     function card(item, detailOnly = false) {
       const article = node("article");
       article.dataset.key = item.key;
@@ -607,8 +611,7 @@
       if (showingDetail && selected === item.key) article.className = "selected";
       article.append(row);
       const decisions = openDecisions(item);
-      const handoff = item.observation?.handoff;
-      const summary = openQuestions(item).find(q => q.data.recipient !== "coordinator")?.data.text || (openQuestions(item).length ? "統括役の振り分け待ち" : "") || decisions[0]?.decision || (!questionRows(item).length && reportQuestion(item) && questionText(item)) || (column(item) === "work" ? (handoff?.state === "claimed" ? "統括役が報告・コミット・検証結果を照合" : handoff?.state === "sent" ? "統括役が報告・コミット・検証結果を照合予定" : item.observation?.review?.stage) : column(item) === "stopped" ? (item.observation?.review?.status === "failed" ? item.observation.review.stage : handoff?.reason || item.observation?.completionReason || "統括役への引き取りが未開始") : column(item) === "ci" ? item.observation?.pr?.ci : "");
+      const summary = itemSummary(item);
       if (summary) article.append(node("p", summary, "hint excerpt"));
 
       if (detailOnly) {
@@ -706,6 +709,7 @@
       const boardScroll = board.scrollTop, detailScroll = detail.scrollTop;
       for (const section of board.querySelectorAll(".column")) if (section.offsetParent !== null) columnScroll.set(section.dataset.column, section.scrollTop);
       $("#workspace").classList.toggle("show-detail", showingDetail);
+      if (!globalThis.morningLive) {
       const fragment = document.createDocumentFragment();
       for (const [key, name] of columns) {
         const items = boardItems(key);
@@ -721,6 +725,7 @@
       board.onscroll = () => document.documentElement.classList.toggle("is-scrolled", board.scrollTop > 20);
       board.scrollTop = boardScroll;
       for (const section of board.querySelectorAll(".column")) section.scrollTop = columnScroll.get(section.dataset.column) || 0;
+      }
       const chosen = state.items.find((i) => i.key === selected);
       detail.replaceChildren(chosen ? card(chosen, true) : node("p", "一覧から項目を選んでください。", "muted"));
       detail.scrollTop = detailScroll;
@@ -1137,6 +1142,7 @@
       if (event.key === "Escape" && showingDetail && !$("#modal").open) closeDetail();
     });
     document.addEventListener("click", (event) => {
+      if (event.composedPath?.().includes($("#live-root"))) return;
       if (showingDetail && !$("#modal").open && !event.target.closest("#detail, #modal, article, button, a")) closeDetail();
     });
     document.addEventListener("pointerdown", () => { interacting = true; }, true);
@@ -1175,4 +1181,4 @@
     };
     load();
     setInterval(load, 2000);
-  
+
