@@ -101,6 +101,15 @@ class PushGuardTest(unittest.TestCase):
         self.add("last", 1)
         self.assertIn("10 → 60", self.check_push(True))
 
+    def test_linear_growth_requires_fivefold_increase(self):
+        self.git("switch", "-q", "topic")
+        self.old = self.add("more", 5)
+        self.mock_pr(self.base)
+        self.add("large", 59)
+        self.check_push(False)
+        self.add("last", 1)
+        self.assertIn("15 → 75", self.check_push(True))
+
     def mock_pr(self, base):
         gh = self.repo / "bin/gh"
         gh.write_text(
@@ -258,6 +267,14 @@ class GuardDeploymentTest(unittest.TestCase):
             self.assertNotEqual(first.returncode, 0)
             self.assertIn("not managed", first.stderr)
             self.assertEqual(target.read_text(), "old guard\n")
+            (path / "git-guard-pr-push-native").symlink_to(native)
+            temporary_path = subprocess.run(
+                command, env=env, capture_output=True, text=True
+            )
+            self.assertNotEqual(temporary_path.returncode, 0)
+            self.assertIn("not managed", temporary_path.stderr)
+            self.assertEqual(target.read_text(), "old guard\n")
+            (path / "git-guard-pr-push-native").unlink()
             target.unlink()
             subprocess.run(command, env=env, check=True, capture_output=True)
             self.assertEqual(target.read_text(), HOOK.read_text())
