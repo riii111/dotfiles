@@ -8,16 +8,13 @@ on:
       - main
 
 concurrency:
-  # A normal Ready event must not cancel the Draft run for the same commit.
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}-${{ github.event.action == 'ready_for_review' && !(github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'update-flake-lock' || github.head_ref == 'update-nvim-plugins')) && 'ready' || 'verify' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Update PRs created with GITHUB_TOKEN need Ready to trigger their first run.
-  # Other Ready events use different check names so skipped jobs cannot pass required checks.
+  # Draft PRs cannot merge, so verification starts when they become ready.
   select:
-    name: ${{ github.event.action == 'ready_for_review' && !(github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'update-flake-lock' || github.head_ref == 'update-nvim-plugins')) && 'ready-skip-select' || 'select' }}
-    if: ${{ github.event.action != 'ready_for_review' || (github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'update-flake-lock' || github.head_ref == 'update-nvim-plugins')) }}
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -59,8 +56,8 @@ jobs:
         run: python3 -m unittest tests/test_cloud_setup.py tests/test_reply_reminder_rules.py
 
   ai-docs:
-    name: ${{ github.event.action == 'ready_for_review' && !(github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'update-flake-lock' || github.head_ref == 'update-nvim-plugins')) && 'ready-skip-ai-docs' || 'ai-docs' }}
-    if: ${{ github.event.action != 'ready_for_review' || (github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'update-flake-lock' || github.head_ref == 'update-nvim-plugins')) }}
+    name: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'draft-ai-docs' || 'ai-docs' }}
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -81,7 +78,6 @@ jobs:
       - run: npm run lint
 
   linux:
-    name: ${{ github.event.action == 'ready_for_review' && !(github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'update-flake-lock' || github.head_ref == 'update-nvim-plugins')) && 'ready-skip-linux' || 'linux' }}
     needs: select
     if: needs.select.outputs.nix == 'true' || needs.select.outputs.dot_tools == 'true' || needs.select.outputs.repo == 'true' || needs.select.outputs.ondemand != ''
     runs-on: ubuntu-latest
@@ -118,7 +114,6 @@ jobs:
 
   # Only what must build, run or import aarch64-darwin derivations.
   darwin:
-    name: ${{ github.event.action == 'ready_for_review' && !(github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'update-flake-lock' || github.head_ref == 'update-nvim-plugins')) && 'ready-skip-darwin' || 'darwin' }}
     needs: select
     if: needs.select.outputs.nix == 'true' || needs.select.outputs.dot_tools == 'true' || needs.select.outputs.ondemand_darwin != ''
     runs-on: macos-latest
@@ -156,9 +151,9 @@ jobs:
 
   # Keep the required status stable and fail if selection or selected work failed.
   test:
-    name: ${{ github.event.action == 'ready_for_review' && !(github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'update-flake-lock' || github.head_ref == 'update-nvim-plugins')) && 'ready-skip-test' || 'test' }}
+    name: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'draft-test' || 'test' }}
     needs: [select, linux, darwin]
-    if: ${{ always() && (github.event.action != 'ready_for_review' || (github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'update-flake-lock' || github.head_ref == 'update-nvim-plugins'))) }}
+    if: ${{ always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     permissions: {}
     steps:

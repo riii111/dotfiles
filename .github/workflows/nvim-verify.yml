@@ -20,19 +20,16 @@ on:
         default: false
 
 concurrency:
-  # Keep a normal Ready event from cancelling the Draft verification.
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}-${{ github.event.action == 'ready_for_review' && !(github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'update-flake-lock' || github.head_ref == 'update-nvim-plugins')) && 'ready' || 'verify' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
-  # Update PRs created with GITHUB_TOKEN need Ready to trigger their first run.
-  # A skipped normal Ready event must not replace the earlier smoke check.
+  # Draft PRs cannot merge, so verification starts when they become ready.
   smoke:
-    name: ${{ github.event.action == 'ready_for_review' && !(github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'update-flake-lock' || github.head_ref == 'update-nvim-plugins')) && 'ready-skip-smoke' || 'smoke' }}
-    if: ${{ github.event.action != 'ready_for_review' || (github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'update-flake-lock' || github.head_ref == 'update-nvim-plugins')) }}
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: macos-latest
     timeout-minutes: 25
     steps:
