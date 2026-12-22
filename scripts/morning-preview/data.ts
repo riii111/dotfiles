@@ -8,6 +8,7 @@ export type Task = {
   minutes: number;
   draft?: boolean;
   merged?: boolean;
+  closed?: boolean;
   parent?: number;
   depends?: number;
   question?: string;
@@ -124,6 +125,17 @@ export const tasks: Task[] = [
     minutes: 26,
     merged: true,
     note: "共通レイアウトを反映しました。",
+  },
+  {
+    id: 423,
+    project: "Dispatch",
+    title: "旧方式の通知を追加する",
+    stage: "完了",
+    status: "クローズ済み",
+    minutes: 40,
+    closed: true,
+    parent: 410,
+    note: "別の方法を採用したためクローズしました。",
   },
   {
     id: 410,

@@ -10,11 +10,12 @@ import {
   Columns3,
   Workflow,
   Search,
-  GitPullRequest,
   ChevronDown,
   X,
   CircleCheck,
   GitMerge,
+  GitPullRequestClosed,
+  GitPullRequestDraft,
   Clock3,
   MessageCircleQuestion,
   MousePointerClick,
@@ -29,27 +30,43 @@ import {
 import { Button } from "./button";
 import { tasks, columns, respond, type Task } from "./data";
 import { Graph } from "./graph";
+import { PrMark } from "./pr-mark";
 import "./style.css";
 
-const colors = ["orange", "blue", "red", "purple", "green"];
+const colors = ["orange", "blue", "red", "cyan", "green"];
 const tones = ["Insights", "Console", "Dispatch"];
 const elapsed = (t: Task) => t.minutes + "分前";
 function Badges({ t }: { t: Task }) {
   const Icon = t.merged
     ? GitMerge
-    : t.status === "判断待ち"
-      ? MessageCircleQuestion
-      : t.stage === "停止"
-        ? TriangleAlert
-        : t.stage === "完了"
-          ? CircleCheck
-          : t.stage === "対応中"
-            ? LoaderCircle
-            : Clock3;
+    : t.closed
+      ? GitPullRequestClosed
+      : t.status === "Draft"
+        ? GitPullRequestDraft
+        : t.status === "判断待ち"
+          ? MessageCircleQuestion
+          : t.stage === "停止"
+            ? TriangleAlert
+            : t.stage === "完了"
+              ? CircleCheck
+              : t.stage === "対応中"
+                ? LoaderCircle
+                : Clock3;
   return (
     <div className="flex flex-wrap gap-1.5">
       {t.status !== "操作依頼" && (
-        <span className={"badge " + colors[columns.indexOf(t.stage)]}>
+        <span
+          className={
+            "badge " +
+            (t.merged
+              ? "Merged"
+              : t.closed
+                ? "Closed"
+                : t.status === "Draft"
+                  ? "Draft"
+                  : colors[columns.indexOf(t.stage)])
+          }
+        >
           <Icon />
           {t.status}
         </span>
@@ -85,8 +102,8 @@ function Detail({
       <Dialog.Overlay className="veil" />
       <Dialog.Content className="sheet" aria-describedby={undefined}>
         <div className="flex items-center gap-2 text-sm muted">
-          <GitPullRequest size={16} />
-          PR #{t.id}　/　{t.project}
+          <PrMark task={t} />
+          　/　{t.project}
           <Dialog.Close asChild>
             <Button className="ml-auto" size="icon" variant="ghost" aria-label="閉じる">
               <X />
@@ -306,7 +323,7 @@ function App() {
                               <PanelsTopLeft size={13} />
                               {t.project}
                             </span>
-                            <GitPullRequest className="ml-auto" size={14} />#{t.id}
+                            <PrMark task={t} compact />
                           </div>
                           <strong>{t.title}</strong>
                           <div className="flex items-center justify-between gap-1 flex-wrap">

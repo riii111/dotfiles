@@ -14,6 +14,11 @@
   --green: #137859;
   --blue: #225dc9;
   --purple: #7146c4;
+  --cyan: #09667e;
+  --pr-open: #1a7f37;
+  --pr-merged: #8250df;
+  --pr-draft: #59636e;
+  --pr-closed: #cf222e;
   --shadow: 0 2px 4px #29244c06;
 }
 :root:has([data-theme="dark"]) {
@@ -30,6 +35,11 @@
   --green: #87dfbe;
   --blue: #91baff;
   --purple: #cca9ff;
+  --cyan: #70cee5;
+  --pr-open: #3fb950;
+  --pr-merged: #ab7df8;
+  --pr-draft: #9198a1;
+  --pr-closed: #f85149;
 }
 body {
   background: var(--page);
@@ -226,8 +236,7 @@ h2 span {
   font-weight: 650;
 }
 .p0,
-.purple,
-.Merged {
+.purple {
   color: var(--purple);
 }
 .p1,
@@ -235,8 +244,7 @@ h2 span {
   color: var(--blue);
 }
 .p2,
-.green,
-.Open {
+.green {
   color: var(--green);
 }
 .red {
@@ -245,8 +253,25 @@ h2 span {
 .orange {
   color: var(--orange);
 }
+.cyan {
+  color: var(--cyan);
+}
+.pr-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.Open {
+  color: var(--pr-open);
+}
+.Merged {
+  color: var(--pr-merged);
+}
 .Draft {
-  color: var(--muted);
+  color: var(--pr-draft);
+}
+.Closed {
+  color: var(--pr-closed);
 }
 strong {
   display: block;
