@@ -311,6 +311,13 @@ function testColumnsAndRepository() {
   assert.equal(probe.column(item), "work");
   assert.equal(probe.repository("https://github.com/acme/app/pull/2"), "https://github.com/acme/app");
   assert.equal(probe.repository("https://github.com.evil.test/acme/app/pull/2"), null);
+  delete item.observation.worker;
+  item.observation.completion = "stopped";
+  item.observation.review = {status: "waiting", stage: "独立レビュー中"};
+  assert.equal(probe.column(item), "work");
+  assert.equal(probe.priorityStatus(item)[0], "レビュー待ち");
+  item.observation.review.status = "failed";
+  assert.equal(probe.column(item), "stopped");
 }
 
 function testFailedObservationAndExclusion() {
@@ -347,6 +354,44 @@ function testSixOutcomesAndSeparateSignals() {
   state.items[4].observation.pr = {state: "OPEN", ci: "CI失敗", merge: "DIRTY", url: "https://github.com/acme/app/pull/2", head: "a".repeat(40)};
   assert.equal(probe.column(state.items[4]), "stopped");
   assert.equal(probe.priorityStatus(state.items[4])[0], "停止");
+}
+
+async function testSeparateQuestionsAndCoordinatorClaim() {
+  const state = emptyState();
+  const item = {key: "combined", group: "x", title: "Combined", observation: {question: null, completion: "stopped", worker: {thread: "w", turnId: "t", status: "idle", sendable: true}}};
+  state.items = [item];
+  const row = (id, kind, recipient, text) => ({item: item.key, worker: "w", turn: "t", id, state: "open", pending: null, draft: {}, data: {id, kind, recipient, text, reason: "理由", options: kind === "decision" ? [{text: "変更する", recommended: true}] : [], notify: true}});
+  state.questions = [row("decision", "decision", "person", "変更する？"), row("action", "action", "person", "ログインする"), row("review", "decision", "coordinator", "基点を選ぶ")];
+  probe.setState(state); probe.select(item.key); probe.render();
+  assert.equal(probe.column(item), "self");
+  const detail = elements.get("#detail");
+  assert.ok(find(detail, e => e.textContent === "変更する？"));
+  assert.ok(find(detail, e => e.textContent === "ログインする"));
+  assert.ok(find(detail, e => e.textContent === "統括役の振り分け待ち"));
+  assert.ok(find(detail, e => e.textContent === "担当に回答する"));
+  assert.ok(find(detail, e => e.textContent === "対応した"));
+  assert.equal(elements.get("#total").children[1].textContent.includes("対応待ち 1件"), true);
+  const calls = [];
+  fetchImpl = async (path, options) => {
+    if (path === "state") return response(state);
+    calls.push({path, body: JSON.parse(options.body)});
+    return response({});
+  };
+  const input = find(detail, e => e.type === "radio" && e.value === "変更する");
+  input.onchange();
+  await find(detail, e => e.textContent === "担当に回答する").onclick();
+  const answer = calls.find(call => call.path === "question-answer");
+  assert.equal(answer.body.choice, "変更する");
+  assert.equal(answer.body.turn, "t");
+  assert.equal(answer.body.questionId, "decision");
+  state.questions[0].state = "completed";
+  state.questions[1].state = "completed";
+  state.questions[2].state = "claimed";
+  probe.setState(state);
+  assert.equal(probe.column(item), "work");
+  state.questions[1].state = "open";
+  assert.equal(probe.column(item), "self");
+  fetchImpl = async (path) => response(path === "state" ? emptyState() : {});
 }
 
 function testActionAndClosedConsultation() {
@@ -472,7 +517,7 @@ async function testDetailAndFailedDraft() {
   const detail = elements.get("#detail");
   assert.ok(find(detail, e => e.tagName === "PRE" && e.textContent === report));
   assert.ok(find(detail, e => e.textContent === "SHAをコピー"));
-  assert.ok(find(detail, e => e.type === "checkbox"));
+  assert.equal(find(detail, e => e.type === "checkbox"), undefined);
   fetchImpl = async () => ({ok: false, json: async () => ({error: "保存失敗"})});
   probe.saveDraft(item.key, "相談", "相談");
   await assert.rejects(probe.flushDraft(item.key));
@@ -482,7 +527,7 @@ async function testDetailAndFailedDraft() {
   item.observation.worker = {};
   probe.render();
   assert.equal(find(detail, e => e.type === "checkbox"), undefined);
-  assert.ok(find(detail, e => e.textContent.includes("担当のターンを確認できない")));
+  assert.ok(find(detail, e => e.textContent.includes("統括役が確認事項を振り分けます")));
   fetchImpl = async (path) => response(path === "state" ? emptyState() : {});
 }
 
@@ -569,6 +614,7 @@ function testStaleWorkerWithoutReport() {
   testPrGraphShowsCurrentEdgesAndStaleStages();
   testPrGraphAvoidsIntermediateCardsAndShowsCiUncertainty();
   testSixOutcomesAndSeparateSignals();
+  await testSeparateQuestionsAndCoordinatorClaim();
   testActionAndClosedConsultation();
   testFailedObservationAndExclusion();
   testComparisonLinks();

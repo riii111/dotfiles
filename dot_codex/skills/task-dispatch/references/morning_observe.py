@@ -457,6 +457,55 @@ def completion_evidence(entry, key, worker, commit):
     }
 
 
+def valid_questions(questions):
+    if not isinstance(questions, list) or len(questions) > 50:
+        return False
+    ids = set()
+    for q in questions:
+        if not isinstance(q, dict):
+            return False
+        ident, kind, body = q.get("id"), q.get("kind"), q.get("text")
+        if (
+            not isinstance(ident, str)
+            or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", ident)
+            or ident in ids
+            or kind not in ("decision", "action")
+            or not isinstance(body, str)
+            or not body.strip()
+            or len(body) > 2000
+            or not isinstance(q.get("reason", ""), str)
+            or len(q.get("reason", "")) > 4000
+            or not isinstance(q.get("notify"), bool)
+            or (kind == "decision" and not q["notify"])
+            or q.get("recipient", "unknown") not in ("person", "coordinator", "unknown")
+        ):
+            return False
+        ids.add(ident)
+        options = q.get("options", [])
+        if (
+            not isinstance(options, list)
+            or len(options) > 20
+            or (kind == "action" and options)
+        ):
+            return False
+        labels = set()
+        for option in options:
+            if (
+                not isinstance(option, dict)
+                or not isinstance(option.get("text"), str)
+                or not option["text"].strip()
+                or len(option["text"]) > 1000
+                or option["text"] in labels
+                or option.get("kind", "choice") not in ("choice", "hold")
+                or not isinstance(option.get("recommended", False), bool)
+                or not isinstance(option.get("reason", ""), str)
+                or len(option.get("reason", "")) > 2000
+            ):
+                return False
+            labels.add(option["text"])
+    return True
+
+
 def result_record(report):
     if not isinstance(report, str):
         return None
@@ -474,7 +523,9 @@ def result_record(report):
         "unknown",
     ):
         return None
-    if "outcome" not in value and "question" not in value and "scope" not in value:
+    if not any(
+        field in value for field in ("outcome", "question", "questions", "scope")
+    ):
         return None
     if (
         "question" in value
@@ -492,6 +543,8 @@ def result_record(report):
     ):
         return None
     if value.get("questionKind") not in (None, "decision", "action"):
+        return None
+    if "questions" in value and not valid_questions(value["questions"]):
         return None
     tests = value.get("tests")
     if tests is not None and (
@@ -626,12 +679,7 @@ def review_evidence(states, key, worker, pr):
             continue
         reviewer = record.get("reviewer")
         base = candidate.get("base")
-        if (
-            isinstance(reviewer, str)
-            and reviewer
-            and isinstance(base, str)
-            and SHA.fullmatch(base)
-        ):
+        if isinstance(base, str) and SHA.fullmatch(base):
             pending = str(Path(path).with_name("pending.json")) in states
             matches.append((record, reviewer, pending, base))
     if not matches:
@@ -653,10 +701,18 @@ def review_evidence(states, key, worker, pr):
     ):
         return {"stage": "レビュー依頼の対象版未確認"}
     answer = sent.get("answer")
+    if isinstance(answer, dict) and answer.get("outcome") in (
+        "not_sent",
+        "invalid",
+        "unsupported",
+    ):
+        return {"stage": "レビュー依頼に失敗しました", "status": "failed"}
     if not isinstance(answer, dict) or answer.get("outcome") != "done":
         return {"stage": "レビュー依頼の送達未確認"}
     result = answer.get("result")
-    if not isinstance(result, dict) or result.get("isError"):
+    if isinstance(result, dict) and result.get("isError"):
+        return {"stage": "レビュー依頼に失敗しました", "status": "failed"}
+    if not isinstance(result, dict) or not isinstance(reviewer, str) or not reviewer:
         return {"stage": "レビュー依頼の送達未確認"}
     acknowledged = answer.get("threadId") == reviewer
     structured = result.get("structuredContent")
@@ -713,7 +769,69 @@ def review_evidence(states, key, worker, pr):
         and pr["head"] in text
     ):
         stage = "レビュー回答あり · 受理未確認"
-    return {"stage": stage, "reviewer": reviewer, "base": base, "head": pr["head"]}
+    return {
+        "stage": stage,
+        "status": "waiting" if status == "pending" and correlated_input else "unknown",
+        "reviewer": reviewer,
+        "base": base,
+        "head": pr["head"],
+    }
+
+
+def local_review_target(entry, key, worker):
+    cwd = worker.get("cwd")
+    repo = entry.get("implementation_repo") or (
+        key[3:].partition("#")[0] if key.startswith("gh:") else ""
+    )
+    if not isinstance(cwd, str) or not re.fullmatch(
+        r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo
+    ):
+        return None
+    path = Path(cwd).resolve()
+    if (Path.home() / ".codex" / "worktrees").resolve() not in path.parents or not (
+        path / ".git"
+    ).is_file():
+        return None
+    env = {
+        **os.environ,
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_OPTIONAL_LOCKS": "0",
+    }
+
+    def git(*args):
+        return subprocess.run(
+            ["git", "-c", "core.fsmonitor=false", "-C", str(path), *args],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+            env=env,
+        ).stdout.strip()
+
+    try:
+        origin = git("remote", "get-url", "origin")
+        if (
+            origin
+            not in (
+                f"https://github.com/{repo}",
+                f"https://github.com/{repo}.git",
+                f"git@github.com:{repo}",
+                f"git@github.com:{repo}.git",
+                f"ssh://git@github.com/{repo}",
+                f"ssh://git@github.com/{repo}.git",
+            )
+            or Path(git("rev-parse", "--show-toplevel")).resolve() != path
+        ):
+            return None
+        head = git("rev-parse", "HEAD")
+        if not SHA.fullmatch(head) or git(
+            "status", "--porcelain", "--untracked-files=no"
+        ):
+            return None
+        return {"url": None, "head": head}
+    except (OSError, subprocess.SubprocessError):
+        return None
 
 
 def pr_snapshot_once(pr):
@@ -1003,6 +1121,21 @@ def observe(desk, item, previous=None, reviews=None, assessments=None):
             result.update(assessment)
         elif worker.get("turn") == "completed":
             result["completionReason"] = "到達点と問いの有無を確認できません"
+        if record and "questions" in record:
+            result["questions"] = record["questions"]
+            result["question"] = None
+        elif record and record.get("question"):
+            result["questions"] = [
+                {
+                    "id": "legacy",
+                    "kind": record.get("questionKind") or "decision",
+                    "text": record["question"],
+                    "reason": "",
+                    "options": [],
+                    "notify": True,
+                    "recipient": "unknown",
+                }
+            ]
         if not pr and (not record or record.get("outcome") is None):
             prior = previous.get("evidence") or {}
             if (
@@ -1043,19 +1176,48 @@ def observe(desk, item, previous=None, reviews=None, assessments=None):
             )
             if known:
                 result.update(question=question, questionKind=kind)
+        if "questions" not in result:
+            legacy = result.get("question")
+            if (
+                not legacy
+                and "question" not in result
+                and (
+                    item.get("workerThread") == worker.get("thread")
+                    and item.get("workerTurn") == worker.get("turnId")
+                )
+            ):
+                legacy = item.get("question")
+            if legacy:
+                result["questions"] = [
+                    {
+                        "id": "legacy",
+                        "kind": result.get("questionKind")
+                        or item.get("questionKind")
+                        or "decision",
+                        "text": legacy,
+                        "reason": item.get("questionReason", ""),
+                        "options": [],
+                        "notify": True,
+                        "recipient": "unknown",
+                    }
+                ]
     if result.get("workerError") or result.get("prError"):
         keep_previous_review(previous, result)
         result["reviewError"] = (
             "担当または対象版が未確認のためレビュー工程を再確認できません"
         )
-    elif worker.get("thread") and result.get("pr") and not result.get("prError"):
+    elif worker.get("thread") and not result.get("prError"):
         try:
             if reviews is None:
                 raise ReviewUnavailable()
-            result["review"] = review_evidence(
-                reviews, item["key"], worker["thread"], result["pr"]
+            target = result.get("pr") or (
+                local_review_target(entry, item["key"], worker) if not pr else None
             )
-            result["reviewChecked"] = dt.datetime.now(dt.timezone.utc).isoformat()
+            if target:
+                result["review"] = review_evidence(
+                    reviews, item["key"], worker["thread"], target
+                )
+                result["reviewChecked"] = dt.datetime.now(dt.timezone.utc).isoformat()
         except (
             OSError,
             subprocess.SubprocessError,

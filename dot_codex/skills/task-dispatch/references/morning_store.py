@@ -30,6 +30,13 @@ def connect(path):
             error TEXT
         );
         CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS questions (
+            item TEXT NOT NULL, worker TEXT NOT NULL, turn TEXT NOT NULL, id TEXT NOT NULL,
+            data TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'open', pending TEXT,
+            answer TEXT, draft TEXT NOT NULL DEFAULT '{}', dispatch TEXT,
+            PRIMARY KEY (item, worker, turn, id)
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS question_pending ON questions(pending) WHERE pending IS NOT NULL;
         CREATE TABLE IF NOT EXISTS assessments (
             item TEXT NOT NULL, worker TEXT NOT NULL, turn TEXT NOT NULL, data TEXT NOT NULL,
             PRIMARY KEY (item, worker, turn)
@@ -47,6 +54,9 @@ def connect(path):
         CREATE UNIQUE INDEX IF NOT EXISTS one_identical_team_request
             ON team_requests(report_thread, body, target_keys) WHERE state='waiting';
     """)
+    columns = {row["name"] for row in db.execute("PRAGMA table_info(questions)")}
+    if "dispatch" not in columns:
+        db.execute("ALTER TABLE questions ADD COLUMN dispatch TEXT")
     return db
 
 
@@ -71,6 +81,8 @@ def reserve(
     baseline=None,
     pr=None,
     base=None,
+    question=None,
+    hold=False,
 ):
     if not all(
         isinstance(v, str) and v.strip() for v in (request_id, item, worker, body)
@@ -109,6 +121,22 @@ def reserve(
                 base,
             ),
         )
+        if question:
+            changed = db.execute(
+                "UPDATE questions SET pending=?, answer=? WHERE item=? AND worker=? AND turn=? AND id=? AND data=? AND state IN ('open','claimed') AND pending IS NULL",
+                (
+                    request_id,
+                    json.dumps(
+                        {"body": body, "hold": hold, "request": request_id},
+                        ensure_ascii=False,
+                    ),
+                    item,
+                    worker,
+                    *question,
+                ),
+            ).rowcount
+            if not changed:
+                raise ValueError("確認事項は送信中か、回答済みです")
     return True
 
 
@@ -121,11 +149,28 @@ def delivery(db, request_id, state, turn=None):
             (state, turn, request_id),
         ).rowcount
         if count and state == "sent":
+            finish_question(db, request_id)
             db.execute(
                 "DELETE FROM drafts WHERE item=(SELECT item FROM consultations WHERE id=?) AND body=(SELECT body FROM consultations WHERE id=?) AND mode=(SELECT mode FROM consultations WHERE id=?)",
                 (request_id, request_id, request_id),
             )
+        if count and state == "not_sent":
+            db.execute(
+                "UPDATE questions SET pending=NULL WHERE pending=?", (request_id,)
+            )
         return bool(count)
+
+
+def finish_question(db, request_id):
+    row = db.execute(
+        "SELECT answer FROM questions WHERE pending=?", (request_id,)
+    ).fetchone()
+    if row:
+        answer = json.loads(row["answer"])
+        db.execute(
+            "UPDATE questions SET state=?, pending=NULL, draft='{}' WHERE pending=?",
+            ("open" if answer.get("hold") else "completed", request_id),
+        )
 
 
 def answer(db, request_id, turn, text, decision=None):
@@ -157,6 +202,7 @@ def reconciled(db, request_id, turn):
             (turn, request_id),
         ).rowcount
         if changed:
+            finish_question(db, request_id)
             db.execute(
                 "DELETE FROM drafts WHERE item=(SELECT item FROM consultations WHERE id=?) AND body=(SELECT body FROM consultations WHERE id=?) AND mode=(SELECT mode FROM consultations WHERE id=?)",
                 (request_id, request_id, request_id),
@@ -173,6 +219,7 @@ def answer_uncertain_turn(db, request_id, turn, text, decision=None):
             (text, decision, turn, request_id, turn),
         ).rowcount
         if changed:
+            finish_question(db, request_id)
             db.execute(
                 "DELETE FROM drafts WHERE item=(SELECT item FROM consultations WHERE id=?) AND body=(SELECT body FROM consultations WHERE id=?) AND mode=(SELECT mode FROM consultations WHERE id=?)",
                 (request_id, request_id, request_id),
@@ -213,6 +260,24 @@ def mark(db, request_id, state):
 
 def snapshot(db, item, data, checked):
     with db:
+        worker = data.get("worker") or {}
+        if (
+            worker.get("thread")
+            and worker.get("turnId")
+            and not data.get("workerError")
+        ):
+            for question in data.get("questions", []):
+                encoded = json.dumps(question, ensure_ascii=False)
+                existing = db.execute(
+                    "SELECT 1 FROM questions WHERE item=? AND worker=? AND id=? AND data=? AND state IN ('open','claimed')",
+                    (item, worker["thread"], question["id"], encoded),
+                ).fetchone()
+                if existing:
+                    continue
+                db.execute(
+                    "INSERT OR IGNORE INTO questions(item,worker,turn,id,data) VALUES (?,?,?,?,?)",
+                    (item, worker["thread"], worker["turnId"], question["id"], encoded),
+                )
         db.execute(
             "INSERT INTO snapshots VALUES (?, ?, ?, NULL) ON CONFLICT(item) DO UPDATE SET data=excluded.data, checked=excluded.checked, error=NULL",
             (item, json.dumps(data, ensure_ascii=False), checked),

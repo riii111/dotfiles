@@ -653,12 +653,6 @@
       color: var(--orange);
       font-size: 0.83rem;
     }
-    #notice {
-      margin: 0;
-    }
-    #notice:not(:empty) {
-      margin-top: 10px;
-    }
     @media (max-width: 530px) {
       .line {
         grid-template-columns: 9px 49px 1fr auto;
@@ -739,6 +733,12 @@
       overflow: hidden;
     }
     body { max-width: 90rem; }
+    html.is-scrolled body { padding-top: 8px; }
+    html.is-scrolled header { margin-bottom: 4px; }
+    html.is-scrolled h1 { font-size: 1rem; }
+    html.is-scrolled nav { margin-bottom: 4px; }
+    html.is-scrolled nav button { padding: 4px 8px; }
+    html.is-scrolled .workspace { height: max(320px, calc(100dvh - 170px)); }
     .workspace {
       position: relative;
       overflow: clip;
@@ -780,6 +780,8 @@
     .stage { padding: 2px 7px; border-radius: 5px; background: var(--bg); }
     .stage.wait { color: var(--orange); }
     .stage.work { color: var(--blue); }
+    .stage.action { color: var(--blue); }
+    .question-options label { display: block; margin: 6px 0; }
     .selected { background: var(--soft); }
     .detail-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 0; }
     .detail-head h2 { flex-basis: 100%; overflow-wrap: anywhere; }
@@ -792,7 +794,7 @@
     #filters { display: none; }
     #board { gap: 12px; }
     .column { background: transparent; padding: 4px; }
-    .column h2 { padding: 4px 5px; }
+    .column h2 { position: sticky; top: 0; z-index: 1; padding: 4px 5px; background: var(--bg); }
     .column article { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 9px; }
     .column article.selected { border-color: var(--accent); }
     .column article:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); cursor: pointer; }
@@ -846,6 +848,7 @@
       #filters strong { padding: 1px 4px; }
       body { padding: 15px 10px; }
       .workspace { height: max(280px, calc(100dvh - 225px)); }
+      html.is-scrolled .workspace { height: max(280px, calc(100dvh - 165px)); }
       #detail { position: fixed; inset: 0; width: 100%; height: 100dvh; padding: 0 10px; border: 0; box-shadow: none; z-index: 4; }
     }
     @media (prefers-reduced-motion: reduce) { .workspace::before, #detail { transition: none; } }
@@ -855,6 +858,7 @@
       <h1>今日の状況</h1>
       <div class="row">
         <small id="stamp"></small>
+        <small id="notice" aria-live="polite"></small>
         <button id="pr-graph" class="secondary" hidden>PRの関係図</button>
         <button class="icon" id="refresh" aria-label="一覧を更新" title="担当・PR・CIの情報を更新">↻</button>
         <button class="icon" id="theme" aria-label="配色を切り替える">◐</button>
@@ -867,7 +871,6 @@
     <button id="next-unread" class="link">次の未読</button>
     <button id="missing" class="warn"></button>
   </div>
-  <p id="notice" class="notice" aria-live="polite"></p>
   <p id="failure" role="alert"></p>
   <main class="workspace" id="workspace">
     <div id="board"></div>
@@ -933,6 +936,7 @@
       draftNotices = new Map(),
       draftMessages = new Map(),
       savedDrafts = new Map();
+    const questionDrafts = new Map(), questionSaves = new Map();
     let lastStamp = "",
       theme = "",
       lastState = "",
@@ -1005,6 +1009,8 @@
       if (requests(item).some((r) => r.worker === worker.thread && r.turn === worker.turnId && r.decision === q)) return null;
       return q;
     };
+    const questionRows = (item) => (state.questions || []).filter(q => q.item === item.key);
+    const openQuestions = (item) => questionRows(item).filter(q => q.state === "open");
     const reportQuestion = (item) => {
       const q = questionText(item), dismissed = state.dismissedQuestions?.[item.key], worker = item.observation?.worker || {};
       if (!q) return false;
@@ -1012,7 +1018,8 @@
       return !(dismissed?.question === q && dismissed?.worker === (worker.thread || null) && dismissed?.turn === (worker.turnId || null));
     };
     const waiting = (item) =>
-      reportQuestion(item) ||
+      openQuestions(item).length > 0 ||
+      (!questionRows(item).length && reportQuestion(item)) ||
       requests(item).some((r) => r.decision && r.state !== "closed");
     const active = (item) =>
       ["active", "inProgress"].includes(item.observation?.worker?.status);
@@ -1024,11 +1031,12 @@
           i.observation?.pr?.state !== "MERGED",
       );
     const questionKnown = (item) => Object.hasOwn(item.observation || {}, "question") ||
+      questionRows(item).length > 0 ||
       !!(item.workerThread && item.workerThread === item.observation?.worker?.thread && item.workerTurn && item.workerTurn === item.observation?.worker?.turnId);
     const done = (item) =>
       questionKnown(item) && !item.error && !item.observation?.workerError && !item.observation?.reviewError &&
       (item.observation?.pr?.state === "MERGED" || item.observation?.completion === "verified") &&
-      !waiting(item) && !active(item);
+      !waiting(item) && !questionRows(item).some(q => q.state === "claimed") && !active(item);
     function status(item) {
       const obs = item.observation || {},
         p = obs.pr,
@@ -1056,12 +1064,13 @@
     }
     function priorityStatus(item) {
       const requested = requests(item).find((r) => r.decision && r.state !== "closed");
-      const kind = requested ? requested.decisionKind : (item.observation?.unassignedAction ? "action" : item.observation?.questionKind || item.questionKind);
-      const selfLabel = kind === "decision" ? "判断待ち" : kind === "action" ? "操作依頼" : "確認事項";
+      const kind = openQuestions(item).find(q => q.data.recipient === "person")?.data.kind || (requested ? requested.decisionKind : (item.observation?.unassignedAction ? "action" : item.observation?.questionKind || item.questionKind));
+      const selfLabel = openQuestions(item).length && !openQuestions(item).some(q => q.data.recipient === "person") ? "振り分け待ち" : kind === "decision" ? "判断待ち" : kind === "action" ? "操作依頼" : "確認事項";
       const pull = item.observation?.pr;
       if (!["self", "stopped"].includes(column(item)) && pull?.merge === "DIRTY") return ["競合", true];
       if (!["self", "stopped"].includes(column(item)) && pull?.ci?.includes("CI失敗")) return [(pull.ciStale ? "前回確認: " : "") + "CI失敗", true];
       const labels = {self: selfLabel, work: "対応中", stopped: "停止", ci: "CI・マージ待ち", done: "完了"};
+      if (column(item) === "work" && item.observation?.review?.status === "waiting") return ["レビュー待ち", false];
       return [labels[column(item)], column(item) === "stopped"];
     }
     function repository(pr) {
@@ -1117,12 +1126,15 @@
       }
       return content;
     }
-    const columns = [["self", "自分の番"], ["work", "対応中"], ["stopped", "停止"], ["ci", "CI・マージ待ち"], ["done", "完了"]];
+    const columns = [["self", "対応待ち"], ["work", "対応中"], ["stopped", "停止"], ["ci", "CI・マージ待ち"], ["done", "完了"]];
     function column(item) {
       if (waiting(item)) return "self";
       const obs = item.observation || {}, p = obs.pr;
+      if (!obs.reviewError && obs.review?.status === "failed") return "stopped";
       if (!obs.workerError && active(item)) return "work";
+      if (!item.error && !obs.reviewError && obs.review?.status === "waiting") return "work";
       if (done(item)) return "done";
+      if (!item.error && questionRows(item).some(q => q.state === "claimed")) return "work";
       if (obs.completion === "stopped") return "stopped";
       if (["sent", "claimed"].includes(obs.handoff?.state)) return "work";
       if (item.error || obs.reviewError || !questionKnown(item)) return "stopped";
@@ -1134,7 +1146,7 @@
     }
     function head() {
       const all = state.items.filter((i) => !state.excluded.includes(i.group));
-      const shortNames = {self: "自分の番", work: "対応中", stopped: "停止", ci: "CI待ち", done: "完了"};
+      const shortNames = {self: "対応待ち", work: "対応中", stopped: "停止", ci: "CI待ち", done: "完了"};
       const filters = columns.map(([key]) => [key, shortNames[key], boardItems(key).length]).filter(([, , count]) => count);
       if (!filters.some(([key]) => key === activeColumn) && filters.length) activeColumn = filters[0][0];
       $("#filters").replaceChildren(
@@ -1174,24 +1186,13 @@
                 .join("\n")
             : "未取得の項目はありません",
         );
-      const changed = (state.recentChanges || []).filter((change) => change && typeof change === "object" && all.some((i) => i.key === change.key));
-      const updates = new Map(changed.map((change) => [change.key, [...change.labels]]));
-      for (const key of state.recentMerged || []) if (all.some((i) => i.key === key)) updates.set(key, [...(updates.get(key) || []), "マージ済み"]);
-      const notice = $("#notice");
-      notice.replaceChildren();
-      if (updates.size) {
-        const details = node("details");
-        details.append(node("summary", "更新 " + updates.size + "件"));
-        for (const [key, labels] of updates) details.append(node("p", all.find((i) => i.key === key).title + "（" + labels.join("・") + "）"));
-        notice.append(details);
-      }
       $("#total").replaceChildren(
         node(
           "b",
           "残り " + all.filter((i) => !done(i)).length + "件",
           "purple",
         ),
-        node("small", "　自分の番 " + all.filter((i) => column(i) === "self").length + "件　対象 " + all.length + "件"),
+        node("small", "　対応待ち " + all.filter((i) => column(i) === "self").length + "件　対象 " + all.length + "件"),
       );
       $("#team").textContent = state.team.some((r) => r.state === "unread")
         ? "統括役から回答"
@@ -1374,6 +1375,69 @@
       thread.append(tools);
       container.append(thread);
     }
+    function questionEditor(item, row, container) {
+      const q = row.data, identity = {item: item.key, worker: row.worker, turn: row.turn, questionId: row.id};
+      const key = JSON.stringify(identity), box = node("section", undefined, "hint wait");
+      box.append(node("h3", q.text));
+      if (q.reason) box.append(node("p", q.reason));
+      if (row.state === "completed") {
+        questionDrafts.delete(key);
+        if (row.answer?.body) box.append(node("p", "回答済み: " + row.answer.body));
+        container.append(box); return;
+      }
+      if (row.pending) {
+        box.append(node("p", "送達を確認中です。確認できるまで再送できません。"));
+        container.append(box); return;
+      }
+      if (row.answer?.hold && (state.consultations || []).some(r => r.id === row.answer.request && ["sent", "unread", "read", "closed", "stopped"].includes(r.state))) questionDrafts.delete(key);
+      if (q.recipient !== "person") {
+        box.append(node("p", row.state === "claimed" ? "統括役が対応中" : "統括役の振り分け待ち"));
+        container.append(box); return;
+      }
+      const current = item.observation?.worker || {};
+      const disabled = !current.sendable || current.thread !== row.worker || item.error;
+      const draft = questionDrafts.get(key) || {...row.draft};
+      questionDrafts.set(key, draft);
+      const persist = () => {
+        const saved = {...draft};
+        const previous = questionSaves.get(key) || Promise.resolve();
+        const next = previous.catch(() => {}).then(() => post("question-draft", {...identity, draft: saved}));
+        questionSaves.set(key, next);
+        return next;
+      };
+      if (q.kind === "decision") {
+        const choices = node("div", undefined, "question-options");
+        for (const option of [...(q.options || []), {text: "その他（自由入力）", value: "__other__"}, ...((q.options || []).some(o => o.kind === "hold") ? [] : [{text: "保留する", value: "__hold__"}])]) {
+          const label = node("label"), input = node("input"), value = option.value || option.text;
+          input.type = "radio"; input.name = key; input.value = value; input.checked = draft.choice === value;
+          input.disabled = !!disabled;
+          input.onchange = () => { draft.choice = value; persist().catch(() => {}); };
+          label.append(input, document.createTextNode(" " + option.text + (option.recommended ? "（推奨）" : "")));
+          if (option.reason) label.append(node("small", " " + option.reason));
+          choices.append(label);
+        }
+        box.append(choices);
+        const area = node("textarea");
+        area.value = draft.other || ""; area.placeholder = "自由入力"; area.disabled = !!disabled;
+        area.oninput = () => { draft.other = area.value; draft.choice = "__other__"; persist().catch(() => {}); };
+        box.append(area);
+      }
+      const buttonText = q.kind === "action" ? "対応した" : "担当に回答する";
+      const submit = button(buttonText, async () => {
+        if (submit.disabled || sending.has(key)) return;
+        sending.add(key); submit.disabled = true;
+        try {
+          await persist();
+          const p = item.observation?.pr || {};
+          await post("question-answer", {...identity, id: crypto.randomUUID(), choice: draft.choice || "", other: draft.other || "", currentTurn: current.turnId, displayed: {worker: current.thread, pr: p.url || null, base: p.base || null, head: p.head || null}});
+          await load();
+        } catch {} finally { sending.delete(key); submit.disabled = !!disabled; render(); }
+      }, "primary");
+      submit.disabled = !!disabled;
+      box.append(submit);
+      if (disabled) box.append(node("p", "担当を確認してから回答してください。", "warn"));
+      container.append(box);
+    }
     function card(item, detailOnly = false) {
       const article = node("article");
       article.dataset.key = item.key;
@@ -1406,7 +1470,9 @@
         };
       }
       const [label, error] = priorityStatus(item);
-      row.append(title, node("span", label, error ? "stage error" : "stage " + (["判断待ち", "操作依頼", "確認事項"].includes(label) ? "wait" : label === "対応中" ? "work" : "")));
+      row.append(title, node("span", label, error ? "stage error" : "stage " + (label === "操作依頼" ? "action" : ["判断待ち", "確認事項"].includes(label) ? "wait" : label === "対応中" ? "work" : "")));
+      const kinds = new Set(openQuestions(item).filter(q => q.data.recipient === "person").map(q => q.data.kind));
+      if (kinds.has("decision") && kinds.has("action")) row.append(node("span", label === "操作依頼" ? "判断待ち" : "操作依頼", label === "操作依頼" ? "stage wait" : "stage action"));
       if (item.error) row.append(node("small", "更新できない情報あり", "warn"));
       if (["self", "stopped"].includes(column(item)) && p?.merge === "DIRTY") row.append(node("small", "競合", "warn"));
       if (["self", "stopped"].includes(column(item)) && p?.ci?.includes("CI失敗")) row.append(node("small", (p.ciStale ? "前回確認: " : "") + "CI失敗", "warn"));
@@ -1414,7 +1480,7 @@
       article.append(row);
       const decisions = requests(item).filter((r) => r.decision && r.state !== "closed");
       const handoff = item.observation?.handoff;
-      const summary = decisions[0]?.decision || (reportQuestion(item) && questionText(item)) || (column(item) === "work" ? (handoff?.state === "claimed" ? "統括役が報告・コミット・検証結果を照合" : handoff?.state === "sent" ? "統括役が報告・コミット・検証結果を照合予定" : item.observation?.review?.stage) : column(item) === "stopped" ? (handoff?.reason || (item.observation?.completion === "stopped" && item.observation.completionReason) || "統括役への引き取りが未開始") : column(item) === "ci" ? item.observation?.pr?.ci : "");
+      const summary = openQuestions(item)[0]?.data.text || decisions[0]?.decision || (!questionRows(item).length && reportQuestion(item) && questionText(item)) || (column(item) === "work" ? (handoff?.state === "claimed" ? "統括役が報告・コミット・検証結果を照合" : handoff?.state === "sent" ? "統括役が報告・コミット・検証結果を照合予定" : item.observation?.review?.stage) : column(item) === "stopped" ? (item.observation?.review?.status === "failed" ? item.observation.review.stage : handoff?.reason || (item.observation?.completion === "stopped" && item.observation.completionReason) || "統括役への引き取りが未開始") : column(item) === "ci" ? item.observation?.pr?.ci : "");
       if (summary) article.append(node("p", summary, "hint excerpt"));
 
       if (detailOnly) {
@@ -1429,30 +1495,18 @@
         heading.append(node("h2", item.title));
         article.append(heading);
         const body = node("div", undefined, "body");
-        if (questionText(item)) {
+        for (const q of questionRows(item)) questionEditor(item, q, body);
+        if (!questionRows(item).length && questionText(item)) {
           const question = node("div", undefined, "hint wait");
           question.append(node("h3", questionText(item)));
           if (item.questionReason && item.question === questionText(item) && item.workerThread === item.observation?.worker?.thread && item.workerTurn === item.observation?.worker?.turnId) question.append(node("p", item.questionReason));
-          const worker = item.observation?.worker || {};
-          if (worker.thread && worker.turnId) {
-            const label = node("label", undefined, "question-check"), checkbox = node("input");
-            checkbox.type = "checkbox";
-            checkbox.checked = !reportQuestion(item);
-            checkbox.onchange = async () => {
-              try {
-                await post("dismiss-question", { item: item.key, question: questionText(item), worker: worker.thread, turn: worker.turnId, resolved: checkbox.checked });
-                await load();
-              } catch { checkbox.checked = !checkbox.checked; }
-            };
-            label.append(checkbox, document.createTextNode(" 解決済み"));
-            question.append(label);
-          } else question.append(node("small", "担当のターンを確認できないため、解決済みにできません。"));
+          question.append(node("small", "統括役が確認事項を振り分けます。"));
           body.append(question);
         }
         for (const r of decisions) body.append(node("p", r.decision, "hint wait"));
         if ((questionText(item) || decisions.length) && column(item) !== "stopped") editor(item, body);
         if (column(item) === "stopped") {
-          const reason = item.observation?.handoff?.reason || item.observation?.completionReason;
+          const reason = (item.observation?.review?.status === "failed" && item.observation.review.stage) || item.observation?.handoff?.reason || item.observation?.completionReason;
           if (reason) body.append(node("p", reason, "hint"));
           if (!item.observation?.handoff?.reason) body.append(node("p", "再開に必要な操作が分からない場合は統括役に相談してください。", "hint"));
         }
@@ -1523,11 +1577,13 @@
         if (!items.length) continue;
         const section = node("section", undefined, "column" + (activeColumn === key ? " current" : ""));
         section.dataset.column = key;
+        section.onscroll = () => document.documentElement.classList.toggle("is-scrolled", section.scrollTop > 20);
         section.append(node("h2", name + " · " + items.length + "件"));
         for (const item of items) section.append(card(item));
         fragment.append(section);
       }
       board.replaceChildren(fragment);
+      board.onscroll = () => document.documentElement.classList.toggle("is-scrolled", board.scrollTop > 20);
       board.scrollTop = boardScroll;
       for (const section of board.querySelectorAll(".column")) section.scrollTop = columnScroll.get(section.dataset.column) || 0;
       const chosen = state.items.find((i) => i.key === selected);
