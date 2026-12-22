@@ -1,4 +1,4 @@
-"""Start the pinned dispatch picker application."""
+"""Start the installed dispatch picker application."""
 
 import importlib.util
 from pathlib import Path
