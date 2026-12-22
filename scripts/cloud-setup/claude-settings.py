@@ -4,34 +4,6 @@ import re
 import sys
 from pathlib import Path
 
-path, hooks = sys.argv[1], sys.argv[2]
-# Each hook comes as NAME=agent-hooks or NAME=python; a hook left out is not installed.
-guards = dict(arg.split("=", 1) for arg in sys.argv[3:])
-
-
-def command(name, timeout=5):
-    return {
-        "type": "command",
-        "command": f"python3 {hooks}/{name}.py",
-        "timeout": timeout,
-    }
-
-
-def guard(name, timeout=5):
-    if guards.get(name) == "python":
-        return [command(name, timeout)]
-    if guards.get(name) == "agent-hooks":
-        return [
-            {
-                "type": "command",
-                "command": f"{hooks}/agent-hooks {name}",
-                "timeout": timeout,
-            }
-        ]
-    return []
-
-
-# Every hook an earlier run may have installed, Python or agent-hooks, is taken out before this run adds its own.
 names = (
     "pre-tool-use",
     "github-comment-check",
@@ -42,9 +14,40 @@ names = (
     "pr-footer-reset",
     "reply-reminder",
 )
-retired = {f"python3 {hooks}/{name}.py" for name in names} | {
-    f"{hooks}/agent-hooks {name}" for name in names
-}
+
+if sys.argv[1] == "--check-legacy":
+    path, hooks = Path(sys.argv[2]), Path(sys.argv[3])
+    old_commands = {f"python3 {hooks}/{name}.py" for name in names}
+    settings = json.loads(path.read_text()) if path.exists() else {}
+    configured = any(
+        hook.get("command") in old_commands
+        for groups in settings.get("hooks", {}).values()
+        for group in groups
+        for hook in group.get("hooks", [])
+    )
+    if configured or any((hooks / f"{name}.py").exists() for name in names):
+        sys.exit(
+            "cloud-setup: legacy Python hooks detected; recreate the Cloud environment"
+        )
+    sys.exit(0)
+
+path, hooks = sys.argv[1], sys.argv[2]
+guards = set(sys.argv[3:])
+
+
+def guard(name, timeout=5):
+    if name in guards:
+        return [
+            {
+                "type": "command",
+                "command": f"{hooks}/agent-hooks {name}",
+                "timeout": timeout,
+            }
+        ]
+    return []
+
+
+retired = {f"{hooks}/agent-hooks {name}" for name in names}
 
 start = [
     {
@@ -62,7 +65,7 @@ start = [
         ]
     }
 ]
-if guards.get("pre-tool-use") == "agent-hooks":
+if "pre-tool-use" in guards:
     # One process runs every check on the tools its own hook matched, as in the local settings. No
     # --steer-tools: the cloud image has neither fd nor bat. The safety rules run without a flag.
     ours = [{"matcher": "^(Bash|mcp__.*)$", "hooks": guard("pre-tool-use", 30)}]
