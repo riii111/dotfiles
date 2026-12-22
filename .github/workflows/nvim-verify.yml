@@ -27,7 +27,9 @@ permissions:
   contents: read
 
 jobs:
+  # Draft PRs cannot merge, so verification starts when they become ready.
   smoke:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: macos-latest
     timeout-minutes: 25
     steps:

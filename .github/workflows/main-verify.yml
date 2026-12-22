@@ -12,7 +12,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Draft PRs cannot merge, so verification starts when they become ready.
   select:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -54,6 +56,8 @@ jobs:
         run: python3 -m unittest tests/test_cloud_setup.py tests/test_reply_reminder_rules.py
 
   ai-docs:
+    name: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'draft-ai-docs' || 'ai-docs' }}
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -147,8 +151,9 @@ jobs:
 
   # Keep the required status stable and fail if selection or selected work failed.
   test:
+    name: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'draft-test' || 'test' }}
     needs: [select, linux, darwin]
-    if: always()
+    if: ${{ always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     permissions: {}
     steps:
