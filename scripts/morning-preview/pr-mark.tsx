@@ -17,12 +17,13 @@ export function PrMark({ task, compact = false }: { task: Task; compact?: boolea
   const Icon = marks[status];
   return (
     <span
-      className={`pr-mark ${status}${compact ? " ml-auto" : ""}`}
+      className={`pr-mark ${status}${compact ? " compact" : ""}`}
       aria-label={`${status} PR #${task.id}`}
       title={status}
     >
       <Icon size={compact ? 15 : 17} aria-hidden="true" />
       {compact ? "" : "PR "}#{task.id}
+      {(!compact || status !== "Open") && <span className="pr-state">{status}</span>}
     </span>
   );
 }
