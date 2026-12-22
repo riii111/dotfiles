@@ -6,7 +6,7 @@
 
 ## 準備と表示
 
-初回起動時は `gh` の認証を使って画面の固定版を取得し、以後はローカルのキャッシュを使う。
+画面のインストールと更新には `dotctl sync-agent-tools` を使う。
 
 1. 通常の朝報を記録し、`runs/morning/` を作ってから `runs/morning/<報告スレッドID>-report.json` を作る。
    `reportThread` には実行環境の `CODEX_THREAD_ID` を使う。

@@ -223,6 +223,18 @@ class SyncCheckoutsTest(unittest.TestCase):
         )
         self.assertEqual(self.setup_runs(app), (0, [["install"]]))
 
+    def test_desk_setup_retries_and_follows_commit(self):
+        app = next(t for t in cli.AGENT_TOOLS if t.name == "harnexus-desk")
+        self.assertEqual(app.repo, "git@github.com:riii111/harnexus-desk.git")
+        app = app._replace(path=self.root / "harnexus-desk")
+        self.init(app.path)
+        install = ["python3", "scripts/install.py"]
+        self.assertEqual(self.setup_runs(app, failing=install), (1, [install]))
+        self.assertEqual(self.setup_runs(app), (0, [install]))
+        self.assertEqual(self.setup_runs(app), (0, []))
+        self.assertEqual(self.setup_runs(app, force=True), (0, [install]))
+        self.assertEqual(self.setup_runs(app, pull_moves=True), (0, [install]))
+
     def test_pr_wake_sync_reports_watch_restart(self):
         label = "io.github.riii111.pr-wake.watch"
         header = "PID\tStatus\tLabel\n"

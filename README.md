@@ -30,7 +30,7 @@ exec zsh
 Nix and Neovim plugin updates arrive as Draft PRs.
 Mark one ready for review to run CI, merge it, then apply.
 
-To pull dotfiles, [harnexus](https://github.com/riii111/harnexus), [harnexus-crew](https://github.com/riii111/harnexus-crew) and [pr-wake](https://github.com/riii111/pr-wake) and set them up in one run:
+To pull dotfiles, [harnexus](https://github.com/riii111/harnexus), [harnexus-crew](https://github.com/riii111/harnexus-crew), [pr-wake](https://github.com/riii111/pr-wake) and [harnexus-desk](https://github.com/riii111/harnexus-desk) and set them up in one run:
 
 ```bash
 ~/bin/dotctl sync-agent-tools
@@ -45,7 +45,7 @@ An already running watch installed as a LaunchAgent detects the replaced executa
 On macOS, sync waits up to 45 seconds for the watch PID to change; if it cannot confirm a change, check `pr-wake watch logs` for the replacement and subsequent start.
 A PID change alone does not confirm which executable is running.
 Sync does not start a stopped watch or register repositories and observers.
-When an older dotctl first installs this update, run `sync-agent-tools` a second time to include pr-wake.
+When an older dotctl first installs this update, run `sync-agent-tools` a second time to include harnexus-desk.
 
 ## Confirm a PR
 

@@ -97,6 +97,13 @@ AGENT_TOOLS = (
         setup=(("scripts/install.sh",),),
         setup_follows_commit=True,
     ),
+    SyncTarget(
+        name="harnexus-desk",
+        path=Path.home() / "ghq" / "github.com" / "riii111" / "harnexus-desk",
+        repo="git@github.com:riii111/harnexus-desk.git",
+        setup=(("python3", "scripts/install.py"),),
+        setup_follows_commit=True,
+    ),
 )
 
 
