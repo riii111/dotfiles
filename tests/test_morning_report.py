@@ -69,6 +69,30 @@ class MorningReportTest(unittest.TestCase):
         with self.app.db() as db:
             store.snapshot(db, KEY, observation, observation["checked"])
 
+    def test_restore_question_requires_same_worker_turn_and_question(self):
+        observation = {
+            "worker": {"thread": "worker", "turnId": "turn"},
+            "question": "予約も対象にする？",
+        }
+        with self.app.db() as db:
+            store.snapshot(db, KEY, observation, "now")
+        action = {
+            "item": KEY,
+            "question": observation["question"],
+            "worker": "worker",
+            "turn": "turn",
+        }
+        self.app.action("dismiss-question", action)
+        self.app.action("dismiss-question", {**action, "resolved": False})
+        self.assertNotIn(KEY, self.app.state()["dismissedQuestions"])
+        self.app.action("dismiss-question", action)
+        observation["worker"]["turnId"] = "new-turn"
+        with self.app.db() as db:
+            store.snapshot(db, KEY, observation, "later")
+        with self.assertRaises(ValueError):
+            self.app.action("dismiss-question", {**action, "resolved": False})
+        self.assertEqual(self.app.state()["dismissedQuestions"][KEY]["turn"], "turn")
+
     def test_refresh_observes_six_completed_and_stopped_workers(self):
         items = [
             {

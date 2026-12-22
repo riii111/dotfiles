@@ -369,6 +369,32 @@ function testCompletedResearch() {
   assert.equal(probe.done(item), true);
 }
 
+async function testDetailAndFailedDraft() {
+  const state = emptyState();
+  const report = "## 結果\n- `test` 成功\n[根拠](https://github.com/example/repo/issues/1)";
+  const item = {key: "detail", group: "x", title: "Task", observation: {
+    question: "判断する？", worker: {thread: "worker", turnId: "turn", sendable: true, report},
+    pr: {url: "https://github.com/example/repo/pull/1", head: "a".repeat(40)}
+  }};
+  state.items = [item];
+  probe.setState(state); probe.select(item.key); probe.render();
+  const detail = elements.get("#detail");
+  assert.ok(find(detail, e => e.tagName === "PRE" && e.textContent === report));
+  assert.ok(find(detail, e => e.textContent === "SHAをコピー"));
+  assert.ok(find(detail, e => e.type === "checkbox"));
+  fetchImpl = async () => ({ok: false, json: async () => ({error: "保存失敗"})});
+  probe.saveDraft(item.key, "相談", "相談");
+  await assert.rejects(probe.flushDraft(item.key));
+  assert.ok(find(detail, e => e.textContent === "下書きを保存できませんでした"));
+  probe.render();
+  assert.ok(find(detail, e => e.textContent === "下書きを保存できませんでした"));
+  item.observation.worker = {};
+  probe.render();
+  assert.equal(find(detail, e => e.type === "checkbox"), undefined);
+  assert.ok(find(detail, e => e.textContent.includes("担当のターンを確認できない")));
+  fetchImpl = async (path) => response(path === "state" ? emptyState() : {});
+}
+
 (async () => {
   await testDraftSurvivesOldFetch();
   await testTeamSelectionAndRetry();
@@ -381,6 +407,7 @@ function testCompletedResearch() {
   testLinksAndHandoff();
   testCloseWhileEditing();
   testHiddenDoneCount();
+  await testDetailAndFailedDraft();
 })().catch((error) => {
   console.error(error);
   process.exitCode = 1;

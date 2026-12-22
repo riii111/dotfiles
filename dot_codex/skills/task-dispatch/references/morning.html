@@ -902,6 +902,8 @@
       dirty = new Map(),
       timers = new Map(),
       chains = new Map(),
+      draftNotices = new Map(),
+      draftMessages = new Map(),
       savedDrafts = new Map();
     let lastStamp = "",
       theme = "",
@@ -929,11 +931,16 @@
     }
     function saveDraft(item, body, mode) {
       dirty.set(item, { body, mode });
+      setDraftMessage(item, body ? "下書きを保存中" : "");
       clearTimeout(timers.get(item));
       timers.set(
         item,
         setTimeout(() => flushDraft(item).catch(() => {}), 350),
       );
+    }
+    function setDraftMessage(item, message) {
+      draftMessages.set(item, message);
+      draftNotices.get(item)?.(message);
     }
     async function flushDraft(item) {
       clearTimeout(timers.get(item));
@@ -944,11 +951,17 @@
         .catch(() => {})
         .then(() => post("draft", { item, ...wanted }));
       chains.set(item, next);
-      await next;
+      try {
+        await next;
+      } catch (error) {
+        if (dirty.get(item) === wanted) setDraftMessage(item, "下書きを保存できませんでした");
+        throw error;
+      }
       if (dirty.get(item) === wanted) {
         dirty.delete(item);
         state.drafts[item] = wanted;
         savedDrafts.set(item, { value: wanted, version: ++saveVersion });
+        setDraftMessage(item, wanted.body ? "下書きを保存しました" : "");
         lastState = "";
       }
     }
@@ -997,7 +1010,7 @@
         else if (p.state === "CLOSED") parts.push("クローズ");
         else if (p.draft) parts.push("Draft PR");
         if (p.merge === "DIRTY") parts.push("競合");
-        if (p.ci) parts.push((p.ciStale ? "前回確認: " : "") + p.ci);
+        if (p.ci) parts.push((p.ciStale ? (p.ciChecked ? shortTime(p.ciChecked) + "時点のCI結果: " : "前回確認: ") : "") + p.ci);
       } else if (obs.prRequired && !obs.prUrl) parts.push("PR未作成");
       if (w.status === "active" || w.status === "inProgress")
         parts.push(obs.workerError ? "前回確認: 担当が対応中" : "担当が対応中");
@@ -1056,6 +1069,15 @@
       }
       p.append(document.createTextNode(text.slice(cursor)));
       return p;
+    }
+    function formattedReport(text) {
+      const content = node("div");
+      for (const line of text.split(/\r?\n/)) {
+        if (!line.trim()) continue;
+        const cleaned = line.replace(/^\s*#{1,6}\s+/, "").replace(/^\s*[-*]\s+/, "• ").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1");
+        content.append(linkedText(cleaned));
+      }
+      return content;
     }
     const columns = [["self", "自分の番"], ["work", "対応中"], ["stopped", "停止"], ["ci", "CI・マージ待ち"], ["done", "完了"]];
     function column(item) {
@@ -1228,10 +1250,7 @@
         },
         thread = node("section", undefined, "thread"),
         bar = node("div", undefined, "bar");
-      bar.append(
-        node("b", "担当との相談"),
-        node("small", worker.title || (worker.thread ? "担当" : "担当未確定")),
-      );
+      bar.append(node("b", "担当との相談"));
       thread.append(bar);
       if (worker.thread) {
         const name = button(
@@ -1257,7 +1276,8 @@
       let pendingSubmission = null;
       thread.append(textarea);
       const tools = node("div", undefined, "bar"),
-        saved = node("small", d.body ? "下書きあり" : "この端末に保存");
+        saved = node("small", draftMessages.get(item.key) ?? (d.body ? "下書きを保存しました" : ""));
+      draftNotices.set(item.key, (message) => { saved.textContent = message; });
       const send = button(
         "送る",
         async () => {
@@ -1302,7 +1322,6 @@
       textarea.oninput = () => {
         pendingSubmission = null;
         saveDraft(item.key, textarea.value, mode);
-        saved.textContent = "下書きを保存中";
         send.disabled = !worker.sendable || busy || !textarea.value.trim();
       };
       textarea.onblur = () => {
@@ -1374,33 +1393,41 @@
         heading.append(node("h2", item.title));
         article.append(heading);
         const body = node("div", undefined, "body");
-        if (item.observation?.completionReason) body.append(node("p", item.observation.completionReason, "hint"));
-        body.append(node("p", status(item), "hint"));
-        if (reportQuestion(item)) {
+        if (questionText(item)) {
           const question = node("div", undefined, "hint wait");
-          question.append(node("p", questionText(item)));
+          question.append(node("h3", questionText(item)));
           if (item.questionReason && item.question === questionText(item) && item.workerThread === item.observation?.worker?.thread && item.workerTurn === item.observation?.worker?.turnId) question.append(node("p", item.questionReason));
-          question.append(button("解決済みにする", async () => {
-            await post("dismiss-question", { item: item.key, question: questionText(item), worker: item.observation?.worker?.thread, turn: item.observation?.worker?.turnId });
-            await load();
-          }));
+          const worker = item.observation?.worker || {};
+          if (worker.thread && worker.turnId) {
+            const label = node("label"), checkbox = node("input");
+            checkbox.type = "checkbox";
+            checkbox.checked = !reportQuestion(item);
+            checkbox.onchange = async () => {
+              try {
+                await post("dismiss-question", { item: item.key, question: questionText(item), worker: worker.thread, turn: worker.turnId, resolved: checkbox.checked });
+                await load();
+              } catch { checkbox.checked = !checkbox.checked; }
+            };
+            label.append(checkbox, document.createTextNode(" 解決済み"));
+            question.append(label);
+          } else question.append(node("small", "担当のターンを確認できないため、解決済みにできません。"));
           body.append(question);
         }
         for (const r of decisions) body.append(node("p", r.decision, "hint wait"));
+        if (questionText(item) || decisions.length) editor(item, body);
+        if (column(item) === "stopped") body.append(node("p", item.observation?.handoff?.reason || item.observation?.completionReason || "統括役への引き取りが未開始", "hint"));
+        else if (item.observation?.completion !== "verified" && item.observation?.completionReason) body.append(node("p", item.observation.completionReason, "hint"));
+        if (status(item)) body.append(node("p", status(item), "hint"));
         if (item.dependencies?.length) body.append(node("p", "依存関係: " + item.dependencies.map((key) => state.items.find((i) => i.key === key)?.title || key).join("、"), "hint"));
 
         if (item.error)
           body.append(node("p", item.error, "warn"));
         if (p) {
           const line = node("div", undefined, "bar");
-          const version = node("small", "対象版 " + p.head.slice(0, 12));
-          line.append(version, link(p.url + "/files", "差分を見る ↗"));
+          if (p.head) line.append(node("small", "対象版 " + p.head.slice(0, 12)), button("SHAをコピー", () => copyText(p.head), "link"));
+          line.append(link(p.url + "/files", "差分を見る ↗"));
           body.append(line);
         }
-        const times = node("details", undefined, "thread");
-        times.append(node("summary", "確認日時"));
-        for (const [name, value] of [["PR確認", p?.checked], ["CI確認", p?.ciChecked], ["担当確認", item.observation?.workerChecked], ["レビュー確認", item.observation?.reviewChecked]]) if (value) times.append(checkedLabel(name, value));
-        if (times.children.length > 1) body.append(times);
         if (item.observation?.worker?.report) {
           const report = node("details", undefined, "thread");
           report.open = !closedReports.has(item.key);
@@ -1408,10 +1435,14 @@
             if (!report.isConnected) return;
             report.open ? closedReports.delete(item.key) : closedReports.add(item.key);
           };
+          const original = item.observation.worker.report.replace(/^朝報結果: [^\r\n]*\r?\n?/gm, "").trim();
           report.append(
             node("summary", item.observation.workerError && item.observation.workerChecked ? "更新できなかったため、" + shortTime(item.observation.workerChecked) + "の報告を表示中" : "担当の報告"),
-            linkedText(item.observation.worker.report.replace(/^朝報結果: [^\r\n]*\r?\n?/gm, "").trim()),
+            formattedReport(original),
           );
+          const raw = node("details");
+          raw.append(node("summary", "原文"), node("pre", item.observation.worker.report, "msg"));
+          report.append(raw);
           body.append(report);
         }
         if (!item.observation?.worker?.report && item.summary) {
@@ -1419,7 +1450,7 @@
           fallback.append(node("small", item.reportRecordedAt ? "朝報ファイルの更新 " + shortTime(item.reportRecordedAt) : "朝報の記録時刻は不明"), linkedText(item.summary));
           body.append(fallback);
         }
-        editor(item, body);
+        if (!questionText(item) && !decisions.length) editor(item, body);
         article.append(body);
       }
       return article;
