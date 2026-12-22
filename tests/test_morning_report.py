@@ -1199,6 +1199,92 @@ class MorningReportTest(unittest.TestCase):
         self.assertEqual(request("POST", token + "refresh", headers, "{}")[0], 403)
         self.assertEqual(request("GET", token + "state", {"Host": host})[0], 200)
 
+    def test_pr_graph_reuses_item_snapshot_and_keeps_merged_history(self):
+        second = "https://github.com/example/repo/pull/6"
+        item_snapshot = {"url": PR, "head": HEAD, "base": BASE, "state": "MERGED"}
+        with self.app.db() as db:
+            store.snapshot(db, KEY, {"prUrl": PR, "pr": item_snapshot}, "now")
+        source = {"items": [{"key": KEY}], "prGraph": [{"url": PR}, {"url": second}]}
+        with (
+            patch.object(observe, "pr_snapshot", return_value={"url": second}) as fetch,
+            patch.object(observe, "graph_branches", return_value={}) as branches,
+        ):
+            self.app.refresh_pr_graph(source)
+        fetch.assert_called_once_with(second)
+        self.assertEqual(branches.call_count, 2)
+        with self.app.db() as db:
+            store.snapshot_error(db, KEY, "offline")
+        with (
+            patch.object(observe, "pr_snapshot", side_effect=OSError),
+            patch.object(observe, "graph_branches"),
+        ):
+            self.app.refresh_pr_graph(source)
+        entries = self.app.state()["prGraph"]
+        self.assertTrue(entries[0]["stale"])
+        self.assertEqual(entries[0]["snapshot"]["state"], "MERGED")
+        self.assertNotIn("branches", entries[0])
+        self.assertIn("error", entries[1])
+
+    def test_single_pr_graph_never_fetches(self):
+        source = {"items": [], "prGraph": [{"url": PR}]}
+        with (
+            patch.object(observe, "pr_snapshot") as fetch,
+            patch.object(observe, "graph_branches") as branches,
+        ):
+            self.app.refresh_pr_graph(source)
+        fetch.assert_not_called()
+        branches.assert_not_called()
+
+    def test_pr_graph_combines_dependencies_for_duplicate_pr(self):
+        other = "https://github.com/example/repo/pull/6"
+        third = "gh:example/repo#3"
+        second = "gh:example/repo#2"
+        with self.app.db() as db:
+            for key, url in [(KEY, PR), (second, other), (third, PR)]:
+                store.snapshot(db, key, {"prUrl": url, "pr": {"url": url}}, "now")
+        source = {
+            "items": [
+                {"key": KEY},
+                {"key": second},
+                {"key": third, "dependencies": [second]},
+            ]
+        }
+        with patch.object(observe, "graph_branches", return_value={}):
+            self.app.refresh_pr_graph(source)
+        self.assertEqual(self.app.state()["prGraph"][0]["dependsOn"], [other])
+
+    def test_pr_graph_does_not_use_snapshots_from_report_input(self):
+        source = {
+            "items": [],
+            "prGraph": [
+                {"url": PR, "snapshot": {"state": "MERGED"}, "stale": True},
+                {"url": "https://github.com/example/repo/pull/6"},
+            ],
+        }
+        with patch.object(observe, "pr_snapshot", side_effect=OSError):
+            self.app.refresh_pr_graph(source)
+        entry = self.app.state()["prGraph"][0]
+        self.assertIn("error", entry)
+        self.assertNotIn("snapshot", entry)
+        self.assertNotIn("stale", entry)
+
+    def test_pr_graph_hides_snapshot_when_branch_version_cannot_be_verified(self):
+        source = {
+            "items": [],
+            "prGraph": [
+                {"url": PR},
+                {"url": "https://github.com/example/repo/pull/6"},
+            ],
+        }
+        with (
+            patch.object(observe, "pr_snapshot", return_value={"state": "OPEN"}),
+            patch.object(observe, "graph_branches", side_effect=ValueError),
+        ):
+            self.app.refresh_pr_graph(source)
+        for entry in self.app.state()["prGraph"]:
+            self.assertIn("error", entry)
+            self.assertNotIn("snapshot", entry)
+
     def test_start_reuses_live_report_server(self):
         try:
             probe = socket.socket()
@@ -1240,6 +1326,56 @@ class MorningReportTest(unittest.TestCase):
 
 
 class MorningObservationTest(unittest.TestCase):
+    def test_graph_branches_requires_same_snapshot_and_repository(self):
+        snapshot = {
+            "head": HEAD,
+            "base": BASE,
+            "state": "OPEN",
+            "draft": False,
+            "merge": "CLEAN",
+            "reviewDecision": "APPROVED",
+        }
+        data = {
+            "url": PR,
+            "headRefOid": HEAD,
+            "baseRefOid": BASE,
+            "state": "OPEN",
+            "isDraft": False,
+            "mergeStateStatus": "CLEAN",
+            "reviewDecision": "APPROVED",
+            "baseRefName": "main",
+            "headRefName": "work",
+            "headRepository": {"nameWithOwner": "Fork/Repo"},
+        }
+        with patch.object(observe, "command", return_value=data):
+            self.assertEqual(
+                observe.graph_branches(PR, snapshot)["headRepository"], "fork/repo"
+            )
+            with self.assertRaises(ValueError):
+                observe.graph_branches(PR, {**snapshot, "head": "b" * 40})
+
+    def test_graph_rejects_duplicate_and_external_dependencies(self):
+        base = {"reportThread": "thread", "items": []}
+        with self.assertRaises(ValueError):
+            observe.validate_report(
+                {
+                    **base,
+                    "prGraph": [{"url": PR}, {"url": PR.replace("example", "EXAMPLE")}],
+                }
+            )
+        with self.assertRaises(ValueError):
+            observe.validate_report(
+                {
+                    **base,
+                    "prGraph": [
+                        {
+                            "url": PR,
+                            "dependsOn": ["https://github.com/example/repo/pull/6"],
+                        }
+                    ],
+                }
+            )
+
     def overview(self, head=HEAD):
         return {
             "observedAt": "2026-01-01T00:00:00Z",

@@ -812,6 +812,16 @@
     .conversation > a { display: inline-flex; margin-right: 12px; }
     .conversation .actions { margin: 8px 0; }
     .conversation .links { display: flex; gap: 5px 12px; flex-wrap: wrap; }
+    dialog[data-kind="pr-graph"] { width: min(94%, 64rem); max-width: 64rem; }
+    .pr-graph { overflow: auto; max-height: 70vh; }
+    .pr-graph ul { list-style: none; margin: 0 0 0 10px; padding-left: 15px; border-left: 1px solid var(--line); }
+    .pr-graph li { margin: 6px 0; }
+    .pr-graph .graph-card { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+    .pr-graph .graph-card p { margin: 0; }
+    .pr-graph .graph-merged { background: var(--panel); }
+    .pr-graph .graph-edge, .pr-graph .graph-dependency { width: 100%; font-size: .8rem; }
+    .pr-graph .graph-dependency { border-left: 2px dashed var(--line); padding-left: 8px; }
+    .pr-graph .graph-failure { color: light-dark(#aa2438, #ff9aaa); font-weight: 600; }
     @media (max-width: 600px) {
       #filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
       #board { display: block; }
@@ -832,6 +842,7 @@
       <h1>今日の状況</h1>
       <div class="row">
         <small id="stamp"></small>
+        <button id="pr-graph" class="secondary" hidden>PRの関係図</button>
         <button class="icon" id="refresh" aria-label="一覧を更新" title="担当・PR・CIの情報を更新">↻</button>
         <button class="icon" id="theme" aria-label="配色を切り替える">◐</button>
       </div>
@@ -1135,6 +1146,8 @@
           : "未確認";
       $("#stamp").title = lastStamp ? new Date(lastStamp).toLocaleString() : "";
       $("#refresh").disabled = state.refreshing;
+      $("#pr-graph").hidden = (state.prGraph || []).length < 2;
+      if ($("#modal").open && $("#modal").dataset.kind === "pr-graph") renderPrGraph();
       $("#next-unread").hidden = !all.some(unread);
       const errors = all.filter((i) => i.error).length;
       $("#missing").textContent = errors ? "未取得 " + errors + "件" : "";
@@ -1510,6 +1523,7 @@
     }
     function showDialog(title) {
       const d = $("#modal");
+      d.dataset.kind = "";
       d.replaceChildren();
       const bar = node("div", undefined, "bar");
       bar.append(
@@ -1520,6 +1534,77 @@
       if (!d.open) d.showModal();
       return d;
     }
+    function renderPrGraph() {
+      const d = showDialog("PRの関係図"), entries = state.prGraph || [];
+      d.dataset.kind = "pr-graph";
+      const graph = node("div", undefined, "pr-graph"), parents = new Map();
+      const repositories = new Set(entries.flatMap((e) => e.branches ? [e.branches.baseRepository, e.branches.headRepository] : []));
+      const commonRepo = repositories.size === 1 ? [...repositories][0] : null;
+      const staleMerged = entries.filter((e) => e.stale && e.snapshot?.state === "MERGED").length;
+      graph.append(node("p", entries.length + "件中" + entries.filter((e) => e.snapshot?.state === "MERGED").length + "件マージ済み" + (staleMerged ? "（うち" + staleMerged + "件は前回確認）" : "")));
+      if (commonRepo) graph.append(node("p", commonRepo));
+      graph.append(node("small", "実線: 現在のブランチ関係　破線: 確認済みの作業上の依存"));
+      for (const child of entries) {
+        if (!child.branches || child.error) continue;
+        const matches = entries.filter((parent) => parent !== child && !parent.error && parent.branches &&
+          parent.branches.headRepository === child.branches.baseRepository &&
+          parent.branches.headName === child.branches.baseName &&
+          parent.snapshot?.head === child.snapshot?.base);
+        if (matches.length === 1) parents.set(child.url, matches[0].url);
+      }
+      for (const entry of entries) {
+        const visited = new Set([entry.url]);
+        let parent = parents.get(entry.url);
+        while (parent) {
+          if (visited.has(parent)) { for (const url of visited) parents.delete(url); break; }
+          visited.add(parent);
+          parent = parents.get(parent);
+        }
+      }
+      function item(entry) {
+        const li = node("li"), p = entry.snapshot || {}, box = node("div", undefined, "graph-card" + (p.state === "MERGED" ? " graph-merged" : ""));
+        const parent = entries.find((candidate) => candidate.url === parents.get(entry.url));
+        if (parent) box.append(node("small", "PR #" + parent.url.split("/").pop() + " → PR #" + entry.url.split("/").pop(), "graph-edge"));
+        box.append(link(entry.url, "PR #" + entry.url.split("/").pop() + " ↗"));
+        box.append(node("b", entry.branches ? (commonRepo ? "" : entry.branches.headRepository + ":") + entry.branches.headName : "ブランチ未確認"));
+        if (entry.error) {
+          box.append(node("p", entry.error, "warn"));
+          if (entry.stale && p.state === "MERGED") box.append(node("p", "マージ済み（前回確認）"));
+        }
+        else {
+          const states = {OPEN: "オープン", MERGED: "マージ済み", CLOSED: "クローズ"};
+          const review = {APPROVED: "承認済み", CHANGES_REQUESTED: "変更依頼", REVIEW_REQUIRED: "レビュー待ち"};
+          box.append(node("p", [states[p.state] || "状態未確認", p.draft ? "Draft" : "", p.ciStale ? "前回確認: " + p.ci : p.ci, review[p.reviewDecision] || "承認未確認", p.merge === "DIRTY" ? "競合あり" : ""].filter(Boolean).join(" · "), p.merge === "DIRTY" || p.ci?.includes("失敗") ? "graph-failure" : ""));
+          const blockers = [];
+          if (p.state === "OPEN" && parent && parent.snapshot?.state !== "MERGED") blockers.push("PR #" + parent.url.split("/").pop() + "待ち");
+          if (p.state === "OPEN" && parent && parent.snapshot?.state === "MERGED") blockers.push("マージ後の取り込み先を確認");
+          if (p.state === "OPEN" && p.merge === "DIRTY") blockers.push("競合の解消待ち");
+          if (p.state === "OPEN" && p.ci?.includes("失敗")) blockers.push(p.ciStale ? "CIの再確認待ち" : "CIの修正待ち");
+          if (p.state === "OPEN" && p.reviewDecision === "REVIEW_REQUIRED") blockers.push("レビュー待ち");
+          if (p.state === "OPEN" && p.merge === "BLOCKED") blockers.push("GitHubのマージ条件を確認");
+          if (p.state === "OPEN" && p.merge === "BEHIND") blockers.push("取り込み先の更新待ち");
+          if (p.state === "OPEN" && !["CLEAN", "DIRTY", "BLOCKED", "BEHIND"].includes(p.merge)) blockers.push("マージ可否を確認");
+          if (blockers.length) box.append(node("p", "阻害要因: " + blockers.join("・"), blockers.some((b) => b.includes("競合") || b.includes("CI")) ? "graph-failure" : "warn"));
+          if (entry.branches) box.append(node("small", "取り込み先: " + (commonRepo ? "" : entry.branches.baseRepository + ":") + entry.branches.baseName));
+          if (entry.stage) box.append(node("small", entry.stage.head === p.head ? "統括役の確認: " + entry.stage.label : "統括役の工程: 対象版が変わったため未確認"));
+        }
+        for (const dep of entry.dependsOn || []) {
+          const row = node("div", undefined, "graph-dependency");
+          if (parent && dep.toLowerCase() === parent.url.toLowerCase()) row.append(document.createTextNode("同じ先行PRに作業上の依存もあり"));
+          else row.append(document.createTextNode("作業上の依存: "), link(dep, "PR #" + dep.split("/").pop() + " ↗"), document.createTextNode(" ⇢ PR #" + entry.url.split("/").pop()));
+          box.append(row);
+        }
+        li.append(box);
+        const children = entries.filter((candidate) => parents.get(candidate.url) === entry.url);
+        if (children.length) { const list = node("ul"); for (const child of children) list.append(item(child)); li.append(list); }
+        return li;
+      }
+      const roots = node("ul");
+      for (const entry of entries) if (!parents.has(entry.url)) roots.append(item(entry));
+      graph.append(roots);
+      d.append(graph);
+    }
+    $("#pr-graph").onclick = renderPrGraph;
     function dialog(title, text) {
       const d = showDialog(title);
       d.append(node("p", text, "msg"));

@@ -60,6 +60,25 @@ python3 ~/.codex/skills/task-dispatch/references/morning-report.py \
 担当の最新報告は取得した本文を表示し、未確認の次の担当は推測しない。
 独立レビューの工程は、Crewの担当・PR・対象版が一致した記録だけを使う。
 
+## PRの関係図
+
+複数PRの関係図は、通常は朝報の台帳項目にあるPRだけを対象にする。
+統括役が別途確定した対象を表示するときは、朝報JSONのトップレベルに `prGraph` を指定する。
+指定時はその一覧だけを対象とし、先行URLも一覧内から選ぶ。
+`stage` は統括役が確認済みの工程と対象headを記録し、省略できる。
+
+```json
+"prGraph": [
+  {"url": "https://github.com/owner/repo/pull/101", "dependsOn": []},
+  {"url": "https://github.com/owner/repo/pull/102", "dependsOn": ["https://github.com/owner/repo/pull/101"], "stage": {"head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "label": "反映待ち"}}
+]
+```
+
+一覧の更新で現在のPR・CIとブランチ関係を確認する。
+実線は現在確認できたbaseとheadの関係、破線は明示された作業上の依存を表す。
+取得不能や対象版の変更は未確認と表示する。
+画面を開いてもGitHubの変更・マージ・予約は行わない。
+
 画面は端末内に限定し、スレッドごとの記録を `runs/morning/` に保存する。
 端末やHarnexusを再起動した後は、同じ報告スレッドで上のコマンドを再実行して新しいURLを開く。
 通信断などで送達が不明な依頼は、送信前の位置と依頼番号を元に履歴を照合する。

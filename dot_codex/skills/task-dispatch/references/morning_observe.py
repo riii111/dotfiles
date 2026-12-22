@@ -75,6 +75,38 @@ def validate_report(report):
             for dep in item.get("dependencies", [])
         ):
             raise ValueError("依存先が報告対象にない")
+    graph = report.get("prGraph")
+    if graph is not None:
+        if not isinstance(graph, list):
+            raise ValueError("PRの関係図が不正")
+        urls = set()
+        for entry in graph:
+            if (
+                not isinstance(entry, dict)
+                or not isinstance(entry.get("url"), str)
+                or not PR.fullmatch(entry["url"])
+                or entry["url"].lower() in urls
+            ):
+                raise ValueError("PRの関係図のURLが不正か重複")
+            urls.add(entry["url"].lower())
+        for entry in graph:
+            deps = entry.get("dependsOn", [])
+            stage = entry.get("stage")
+            if not isinstance(deps, list) or any(
+                not isinstance(dep, str)
+                or dep.lower() not in urls
+                or dep.lower() == entry["url"].lower()
+                for dep in deps
+            ):
+                raise ValueError("PRの依存先が不正")
+            if stage is not None and (
+                not isinstance(stage, dict)
+                or not isinstance(stage.get("head"), str)
+                or not SHA.fullmatch(stage["head"])
+                or not isinstance(stage.get("label"), str)
+                or not stage["label"].strip()
+            ):
+                raise ValueError("PRの反映工程が不正")
     return report
 
 
@@ -721,6 +753,9 @@ def pr_snapshot_once(pr):
         latest.get("headRefOid") != head
         or latest.get("baseRefOid") != base
         or latest.get("state") != pull.get("state")
+        or latest.get("isDraft") != pull.get("isDraft")
+        or latest.get("reviewDecision") != pull.get("reviewDecision")
+        or latest.get("mergeStateStatus") != pull.get("mergeStateStatus")
     ):
         raise ValueError("確認中にPRが更新された")
     if last["data"].get("checks") != data.get("checks"):
@@ -733,6 +768,7 @@ def pr_snapshot_once(pr):
             "state": latest.get("state"),
             "draft": latest.get("isDraft"),
             "merge": latest.get("mergeStateStatus"),
+            "reviewDecision": latest.get("reviewDecision"),
             "ci": "CI未取得",
             "ciError": ci_error,
             "checked": last.get("observedAt"),
@@ -773,6 +809,7 @@ def pr_snapshot_once(pr):
         "state": latest.get("state"),
         "draft": latest.get("isDraft"),
         "merge": latest.get("mergeStateStatus"),
+        "reviewDecision": latest.get("reviewDecision"),
         "ci": "・".join(labels),
         "checked": last.get("observedAt"),
         "ciChecked": checks.get("observedAt"),
@@ -808,10 +845,47 @@ def pr_snapshot(pr):
                     "state": pull["state"],
                     "draft": pull["isDraft"],
                     "merge": pull.get("mergeStateStatus"),
+                    "reviewDecision": pull.get("reviewDecision"),
                     "ci": "CI未取得",
                     "ciError": "確認中にPRが更新されました",
                     "checked": latest.get("observedAt"),
                 }
+
+
+def graph_branches(pr, snapshot):
+    fields = "url,headRefOid,baseRefOid,state,isDraft,mergeStateStatus,reviewDecision,baseRefName,headRefName,headRepository"
+    data = command(["gh", "pr", "view", pr, "--json", fields])
+    repo = re.fullmatch(r"https://github\.com/([^/]+/[^/]+)/pull/[1-9][0-9]*", pr)
+    head_repo = data.get("headRepository")
+    if (
+        not repo
+        or data.get("url", "").lower() != pr.lower()
+        or any(
+            data.get(remote) != snapshot.get(local)
+            for remote, local in (
+                ("headRefOid", "head"),
+                ("baseRefOid", "base"),
+                ("state", "state"),
+                ("isDraft", "draft"),
+                ("mergeStateStatus", "merge"),
+            )
+        )
+        or (data.get("reviewDecision") or None)
+        != (snapshot.get("reviewDecision") or None)
+        or not isinstance(data.get("baseRefName"), str)
+        or not data["baseRefName"]
+        or not isinstance(data.get("headRefName"), str)
+        or not data["headRefName"]
+        or not isinstance(head_repo, dict)
+        or not isinstance(head_repo.get("nameWithOwner"), str)
+    ):
+        raise ValueError("PRのブランチを確認できない")
+    return {
+        "baseName": data["baseRefName"],
+        "headName": data["headRefName"],
+        "baseRepository": repo.group(1).lower(),
+        "headRepository": head_repo["nameWithOwner"].lower(),
+    }
 
 
 def keep_previous_review(previous, current, reviewer=None):
