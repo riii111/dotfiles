@@ -328,11 +328,30 @@ class MorningReportTest(unittest.TestCase):
         )
 
     def test_unassigned_launch_failure_action_disappears_when_owner_is_known(self):
+        dispatch_spec = importlib.util.spec_from_file_location(
+            "dispatch_state_for_morning", ROOT / "dispatch-state.py"
+        )
+        dispatch = importlib.util.module_from_spec(dispatch_spec)
+        dispatch_spec.loader.exec_module(dispatch)
         entry = {
-            "status": "needs_decision",
-            "next_action": "Appで起動結果を確認する",
-            "attempts": [{"result": "failed", "note": "起動：結果不明"}],
+            "key": KEY,
+            "status": "running",
+            "worker_thread": "",
+            "attempts": [
+                {"result": "launch_requested", "date": "2026-01-01T00:00:00Z"}
+            ],
         }
+        dispatch.reconcile(
+            entry,
+            {
+                "issue": "open",
+                "discovered_pr": "",
+                "pr": "none",
+                "launch_state": "pending",
+            },
+            "2026-01-01T00:01:00Z",
+        )
+        self.assertEqual(entry["status"], "needs_decision")
         with (
             patch.object(observe, "ledger", return_value=(entry, Path("item"))),
             patch.object(observe, "owner", return_value={"sendable": False}),

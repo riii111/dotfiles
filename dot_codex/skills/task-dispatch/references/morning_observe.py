@@ -760,15 +760,19 @@ def observe(desk, item, previous=None, reviews=None, assessments=None):
     now = dt.datetime.now(dt.timezone.utc).isoformat()
     unassigned = None
     if not entry.get("worker_thread") and entry.get("status") == "needs_decision":
-        failures = [
-            a
-            for a in entry.get("attempts", [])
-            if isinstance(a, dict) and a.get("result") == "failed"
-        ]
+        attempts = [a for a in entry.get("attempts", []) if isinstance(a, dict)]
+        failures = [a for a in attempts if a.get("result") == "failed"]
+        statuses = [a for a in attempts if a.get("result") == "status"]
+        pending_launch = bool(
+            statuses
+            and statuses[-1].get("note") == "running→needs_decision: 起動結果不明"
+        )
         next_action = entry.get("next_action")
         if (
-            failures
-            and str(failures[-1].get("note", "")).startswith("起動")
+            (
+                pending_launch
+                or (failures and str(failures[-1].get("note", "")).startswith("起動"))
+            )
             and isinstance(next_action, str)
             and "App" in next_action
             and "確認" in next_action
