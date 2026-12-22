@@ -173,9 +173,7 @@ class MorningReportTest(unittest.TestCase):
                 sent = db.execute(
                     "SELECT body FROM consultations WHERE id=?", (action["id"],)
                 ).fetchone()
-            self.assertIn(
-                "操作の報告であり、他の判断や実行の許可ではありません", sent["body"]
-            )
+            self.assertEqual(sent["body"], "対象の問い: 再ログインする\n回答: 対応した")
 
     def test_question_not_sent_and_hold_preserve_the_question(self):
         question = {
@@ -1189,12 +1187,144 @@ class MorningReportTest(unittest.TestCase):
             self.assertEqual(repeated, {"id": ident, "reused": True})
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0][0], "worker")
-        self.assertIn(ident, calls[0][1])
+        self.assertEqual(calls[0][1], "question")
         with self.app.db() as db:
             row = db.execute(
                 "SELECT * FROM consultations WHERE id=?", (ident,)
             ).fetchone()
         self.assertEqual(row["state"], "unread")
+        self.assertEqual(row["wire_format"], "raw")
+
+    def test_raw_same_turn_remains_unknown_without_request_marker(self):
+        ident = str(uuid.uuid4())
+        with self.app.db() as db:
+            store.reserve(
+                db,
+                ident,
+                KEY,
+                "worker",
+                HEAD,
+                "question",
+                "相談",
+                "same-turn",
+                PR,
+                BASE,
+                wire_format="raw",
+            )
+            store.delivery(db, ident, "unknown", "same-turn")
+        with (
+            patch.object(report.delivery, "observe_turn") as observe_turn,
+            patch.object(report.time, "sleep", side_effect=InterruptedError),
+            self.assertRaises(InterruptedError),
+        ):
+            self.app._poll(ident)
+        observe_turn.assert_not_called()
+        with self.app.db() as db:
+            row = db.execute(
+                "SELECT * FROM consultations WHERE id=?", (ident,)
+            ).fetchone()
+        self.assertEqual(
+            (row["state"], row["turn"], row["answer"]), ("unknown", "same-turn", None)
+        )
+
+    def test_raw_unknown_does_not_match_a_similar_or_identical_message(self):
+        ident = str(uuid.uuid4())
+        with self.app.db() as db:
+            store.reserve(
+                db,
+                ident,
+                KEY,
+                "worker",
+                HEAD,
+                "same body",
+                "相談",
+                "before",
+                PR,
+                BASE,
+                wire_format="raw",
+            )
+            store.delivery(db, ident, "unknown")
+        with (
+            patch.object(report.delivery, "find_delivery") as find_delivery,
+            patch.object(report.delivery, "find_receipt") as find_receipt,
+            patch.object(report.time, "sleep", side_effect=InterruptedError),
+            self.assertRaises(InterruptedError),
+        ):
+            self.app._poll(ident)
+        find_delivery.assert_not_called()
+        find_receipt.assert_not_called()
+        with self.app.db() as db:
+            row = db.execute(
+                "SELECT * FROM consultations WHERE id=?", (ident,)
+            ).fetchone()
+        self.assertEqual((row["state"], row["answer"]), ("unknown", None))
+
+    def test_question_answer_sends_only_question_and_answer(self):
+        ident = str(uuid.uuid4())
+        body = "対象の問い: 続けますか？\n回答: 保留する"
+        with self.app.db() as db:
+            store.reserve(
+                db,
+                ident,
+                KEY,
+                "worker",
+                HEAD,
+                body,
+                "相談",
+                "before",
+                PR,
+                BASE,
+                wire_format="raw",
+            )
+        with (
+            patch.object(
+                report.delivery, "send", return_value=("sent", "after")
+            ) as send,
+            patch.object(self.app, "start_poll"),
+        ):
+            self.app._send(
+                ident,
+                {"key": KEY},
+                "worker",
+                HEAD,
+                body,
+                "相談",
+                PR,
+                BASE,
+                "before",
+                "raw",
+            )
+        send.assert_called_once_with("worker", body)
+
+    def test_raw_distinct_turn_accepts_plain_final_answer(self):
+        ident = str(uuid.uuid4())
+        with self.app.db() as db:
+            store.reserve(
+                db,
+                ident,
+                KEY,
+                "worker",
+                HEAD,
+                "question",
+                "相談",
+                "before",
+                PR,
+                BASE,
+                wire_format="raw",
+            )
+            store.delivery(db, ident, "sent", "after")
+        with patch.object(
+            report.delivery, "observe_turn", return_value=("answered", "本文だけの回答")
+        ):
+            self.app._poll(ident)
+        with self.app.db() as db:
+            row = db.execute(
+                "SELECT * FROM consultations WHERE id=?", (ident,)
+            ).fetchone()
+        self.assertEqual(
+            (row["state"], row["turn"], row["answer"]),
+            ("unread", "after", "本文だけの回答"),
+        )
 
     def test_send_rejects_older_display_even_if_refresh_succeeded(self):
         changed = {

@@ -20,7 +20,7 @@ def connect(path):
             id TEXT PRIMARY KEY, item TEXT NOT NULL, worker TEXT NOT NULL,
             head TEXT, body TEXT NOT NULL, mode TEXT NOT NULL, state TEXT NOT NULL,
             turn TEXT, answer TEXT, created REAL NOT NULL, baseline TEXT,
-            pr TEXT, decision TEXT, base TEXT
+            pr TEXT, decision TEXT, base TEXT, wire_format TEXT NOT NULL DEFAULT 'legacy'
         );
         CREATE UNIQUE INDEX IF NOT EXISTS one_active_per_worker
             ON consultations(worker)
@@ -57,6 +57,11 @@ def connect(path):
     columns = {row["name"] for row in db.execute("PRAGMA table_info(questions)")}
     if "dispatch" not in columns:
         db.execute("ALTER TABLE questions ADD COLUMN dispatch TEXT")
+    columns = {row["name"] for row in db.execute("PRAGMA table_info(consultations)")}
+    if "wire_format" not in columns:
+        db.execute(
+            "ALTER TABLE consultations ADD COLUMN wire_format TEXT NOT NULL DEFAULT 'legacy'"
+        )
     return db
 
 
@@ -83,6 +88,7 @@ def reserve(
     base=None,
     question=None,
     hold=False,
+    wire_format="legacy",
 ):
     if not all(
         isinstance(v, str) and v.strip() for v in (request_id, item, worker, body)
@@ -90,6 +96,8 @@ def reserve(
         raise ValueError("missing consultation field")
     if mode not in ("質問", "修正依頼", "相談"):
         raise ValueError("invalid mode")
+    if wire_format not in ("legacy", "raw"):
+        raise ValueError("invalid wire format")
     with db:
         old = db.execute(
             "SELECT * FROM consultations WHERE id=?", (request_id,)
@@ -107,7 +115,7 @@ def reserve(
                 raise ValueError("request ID already used")
             return False
         db.execute(
-            "INSERT INTO consultations VALUES (?, ?, ?, ?, ?, ?, 'reserved', NULL, NULL, ?, ?, ?, NULL, ?)",
+            "INSERT INTO consultations (id, item, worker, head, body, mode, state, turn, answer, created, baseline, pr, decision, base, wire_format) VALUES (?, ?, ?, ?, ?, ?, 'reserved', NULL, NULL, ?, ?, ?, NULL, ?, ?)",
             (
                 request_id,
                 item,
@@ -119,6 +127,7 @@ def reserve(
                 baseline,
                 pr,
                 base,
+                wire_format,
             ),
         )
         if question:

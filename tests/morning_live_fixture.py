@@ -108,6 +108,12 @@ with tempfile.TemporaryDirectory() as temp:
             if key == "gh:example/second#1":
                 observation["worker"] = {"status": "done", "sendable": False}
                 observation["completion"] = "verified"
+            if key == "manual:no-pr":
+                observation["worker"] = {
+                    "thread": "uncertain-worker",
+                    "status": "idle",
+                    "sendable": False,
+                }
             if key == "gh:example/first#1":
                 observation["worker"] = {
                     "thread": "fixture-worker",
@@ -155,6 +161,18 @@ with tempfile.TemporaryDirectory() as temp:
                     json.dumps(question),
                 ),
             )
+        store.reserve(
+            db,
+            "uncertain",
+            "manual:no-pr",
+            "uncertain-worker",
+            None,
+            "架空の相談",
+            "相談",
+            "same-turn",
+            wire_format="raw",
+        )
+        store.delivery(db, "uncertain", "unknown", "same-turn")
         store.setting(
             db,
             "prGraph",

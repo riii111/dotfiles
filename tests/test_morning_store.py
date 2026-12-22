@@ -15,6 +15,44 @@ spec.loader.exec_module(store)
 
 
 class MorningStoreTest(unittest.TestCase):
+    def test_migration_keeps_old_unknown_delivery_in_legacy_format(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "state.sqlite"
+            db = sqlite3.connect(path)
+            db.execute("""CREATE TABLE consultations (
+                id TEXT PRIMARY KEY, item TEXT NOT NULL, worker TEXT NOT NULL,
+                head TEXT, body TEXT NOT NULL, mode TEXT NOT NULL, state TEXT NOT NULL,
+                turn TEXT, answer TEXT, created REAL NOT NULL, baseline TEXT,
+                pr TEXT, decision TEXT, base TEXT
+            )""")
+            db.execute(
+                "INSERT INTO consultations VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    "old",
+                    "A",
+                    "worker",
+                    None,
+                    "body",
+                    "相談",
+                    "unknown",
+                    "turn",
+                    None,
+                    0,
+                    "turn",
+                    None,
+                    None,
+                    None,
+                ),
+            )
+            db.commit()
+            db.close()
+            db = store.connect(path)
+            row = db.execute(
+                "SELECT state, turn, wire_format FROM consultations WHERE id='old'"
+            ).fetchone()
+            self.assertEqual(tuple(row), ("unknown", "turn", "legacy"))
+            db.close()
+
     def test_restart_and_unrelated_answers(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "state.sqlite"

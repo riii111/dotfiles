@@ -591,7 +591,8 @@ async function testDetailAndFailedDraft() {
   probe.setState(state); probe.select(item.key); probe.render();
   const detail = elements.get("#detail");
   assert.ok(find(detail, e => e.tagName === "PRE" && e.textContent === report));
-  assert.ok(find(detail, e => e.textContent === "SHAをコピー"));
+  assert.equal(find(detail, e => e.textContent === "SHAをコピー"), undefined);
+  assert.ok(find(detail, e => e.textContent === "差分を見る ↗"));
   assert.equal(find(detail, e => e.type === "checkbox"), undefined);
   fetchImpl = async () => ({ok: false, json: async () => ({error: "保存失敗"})});
   probe.saveDraft(item.key, "相談", "相談");

@@ -29,6 +29,12 @@ test("live page uses isolated server data and preserves drafts", async ({ page }
     expect(posts).toEqual([]);
     await expect(page.getByText("初期状態に戻す")).toHaveCount(0);
     await expect(page.locator("#board article")).toHaveCount(0);
+    await page.getByRole("button", { name: "PRなしの案件の詳細を開く" }).click();
+    await expect(page.locator("#detail")).toContainText("同じターンへの送達は回答を特定できません");
+    await expect(
+      page.locator("#detail").getByRole("button", { name: "担当チャットを開く" }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
     const first = page.getByRole("button", { name: "架空の案件Aの詳細を開く" });
     await expect(first).toContainText("競合");
     await expect(first).toContainText("前回確認: CI失敗");
@@ -58,7 +64,9 @@ test("live page uses isolated server data and preserves drafts", async ({ page }
     await page
       .context()
       .grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(url).origin });
-    await detail.getByRole("button", { name: "SHAをコピー" }).click();
+    await expect(detail.getByRole("button", { name: "SHAをコピー" })).toHaveCount(0);
+    await detail.getByRole("button", { name: "担当チャットを開く" }).click();
+    await page.locator("#modal").getByRole("button", { name: "閉じる" }).click();
     await expect(page.getByRole("status").filter({ hasText: "コピーしました" })).toBeVisible();
     await detail.getByLabel("保留する").check();
     await detail.getByRole("button", { name: "担当に回答する" }).click();
@@ -66,6 +74,8 @@ test("live page uses isolated server data and preserves drafts", async ({ page }
     await detail.getByLabel("実施する", { exact: false }).check();
     await detail.getByRole("button", { name: "担当に回答する" }).click();
     await expect(detail).toContainText("回答: 実施する");
+    await expect(detail).not.toContainText("依頼時の対象版");
+    await expect(detail.getByRole("link", { name: "依頼時の差分を見る ↗" }).first()).toBeVisible();
     await detail.getByRole("button", { name: "対応した" }).click();
     await expect(detail).toContainText("回答済み: 対応した");
     await detail.getByRole("button", { name: "既読にする" }).first().click();
@@ -73,8 +83,15 @@ test("live page uses isolated server data and preserves drafts", async ({ page }
     await detail.getByRole("button", { name: "確認を終える" }).first().click();
     await expect(detail).toContainText("確認終了");
     await draft.fill("架空の修正を相談");
-    await detail.getByRole("button", { name: "送る", exact: true }).click();
+    await draft.press("Enter");
+    await expect(draft).toHaveValue("架空の修正を相談\n");
+    await draft.fill("架空の修正を相談");
+    const beforeSend = posts.filter((url) => url.endsWith("/send")).length;
+    await draft.dispatchEvent("keydown", { key: "Enter", metaKey: true, isComposing: true });
+    expect(posts.filter((url) => url.endsWith("/send"))).toHaveLength(beforeSend);
+    await draft.press("Meta+Enter");
     await expect(detail).toContainText("架空の修正を相談");
+    expect(posts.filter((url) => url.endsWith("/send"))).toHaveLength(beforeSend + 1);
     await page.screenshot({
       path: testInfo.outputPath("live-detail-light.png"),
       animations: "disabled",

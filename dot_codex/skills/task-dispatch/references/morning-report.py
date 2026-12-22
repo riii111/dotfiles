@@ -686,6 +686,7 @@ class App:
                     base,
                     question,
                     hold,
+                    "raw",
                 )
         except sqlite3.IntegrityError:
             raise ValueError("同じ担当への相談が未完了です") from None
@@ -700,6 +701,7 @@ class App:
                 pr_url or None,
                 base,
                 baseline,
+                "raw",
             )
             if synchronous:
                 self._send(*arguments)
@@ -707,9 +709,25 @@ class App:
                 threading.Thread(target=self._send, args=arguments, daemon=True).start()
         return {"id": ident, "reused": not created}
 
-    def _send(self, ident, item, worker, head, body, mode, pr, base, baseline):
+    def _send(
+        self,
+        ident,
+        item,
+        worker,
+        head,
+        body,
+        mode,
+        pr,
+        base,
+        baseline,
+        wire_format="legacy",
+    ):
         context = item["key"]
-        prompt = delivery.prompt(ident, context, head, body, mode, pr, base)
+        prompt = (
+            body
+            if wire_format == "raw"
+            else delivery.prompt(ident, context, head, body, mode, pr, base)
+        )
         try:
             outcome, turn = delivery.send(worker, prompt)
         except Exception:
@@ -738,6 +756,10 @@ class App:
                 if not row or row["state"] not in ("sent", "unknown"):
                     return
                 if row["state"] == "unknown":
+                    raw = row["wire_format"] == "raw"
+                    if raw:
+                        time.sleep(15)
+                        continue
                     prompt = delivery.prompt(
                         row["id"],
                         row["item"],
@@ -812,10 +834,14 @@ class App:
                 if status in ("answered", "stopped") and answer:
                     with self.db() as db:
                         if status == "answered":
-                            if delivery.receipt_state(answer, ident) == "conflict":
+                            if (
+                                row["wire_format"] != "raw"
+                                and delivery.receipt_state(answer, ident) == "conflict"
+                            ):
                                 store.conflict(db, ident, row["turn"])
                                 return
-                            answer = delivery.clean_receipt(answer, ident)
+                            if row["wire_format"] != "raw":
+                                answer = delivery.clean_receipt(answer, ident)
                             store.answer(
                                 db,
                                 ident,
@@ -929,16 +955,7 @@ class App:
             )
         if not answer:
             raise ValueError("回答を入力してください")
-        prefix = (
-            "本人の判断への回答"
-            if question["kind"] == "decision"
-            else "本人の操作完了の報告"
-        )
-        body = prefix + "\n対象の問い: " + question["text"] + "\n回答: " + answer
-        if hold:
-            body += "\n保留であり、変更や実行を許可するものではありません。"
-        elif question["kind"] == "action":
-            body += "\n操作の報告であり、他の判断や実行の許可ではありません。"
+        body = "対象の問い: " + question["text"] + "\n回答: " + answer
         return self.send(
             {
                 "item": key,
