@@ -52,23 +52,20 @@ class SelectionTests(unittest.TestCase):
             (
                 [
                     "dot_codex/skills/task-dispatch/references/morning-report.py",
-                    "dot_codex/skills/task-dispatch/references/morning.html",
-                    "tests/test_morning_report.py",
-                    "tests/morning-ui-test.cjs",
+                    "dot_codex/skills/task-dispatch/references/desk-launcher.py",
+                    "tests/test_desk_launcher.py",
                 ],
                 {"repo"},
             ),
             (
                 [
                     "dot_codex/skills/task-dispatch/references/dispatch-picker.py",
-                    "dot_codex/skills/task-dispatch/references/picker.html",
-                    "tests/test_dispatch_picker.py",
                     "dot_codex/skills/task-dispatch/SKILL.md",
                 ],
                 {"cloud", "repo"},
             ),
             (
-                ["tests/test_morning_report.py", "dot-tools/package.nix"],
+                ["tests/test_desk_launcher.py", "dot-tools/package.nix"],
                 selector.full(),
             ),
             (["dot_codex/skills/task-dispatch/references/unknown.py"], selector.full()),
@@ -144,11 +141,11 @@ class SelectionTests(unittest.TestCase):
 
             # A removed or renamed known dispatch input retains full coverage.
             (repo / "tests").mkdir()
-            (repo / "tests/test_morning_report.py").touch()
+            (repo / "tests/test_desk_launcher.py").touch()
             git("add", "tests")
             git("commit", "-qm", "dispatch test")
             before_rename = git("rev-parse", "HEAD")
-            git("mv", "tests/test_morning_report.py", "tests/renamed.md")
+            git("mv", "tests/test_desk_launcher.py", "tests/renamed.md")
             git("commit", "-qm", "rename dispatch test")
             self.assertIn("nix=true", run("--base", before_rename).stdout.splitlines())
 

@@ -19,22 +19,13 @@ REPO_ONLY = {
 # These dispatch inputs and their tests run in the portable repo suite.
 DISPATCH_REPO = {
     "dot_codex/skills/task-dispatch/references/dispatch-picker.py",
+    "dot_codex/skills/task-dispatch/references/desk-launcher.py",
     "dot_codex/skills/task-dispatch/references/dispatch-purpose.py",
     "dot_codex/skills/task-dispatch/references/dispatch-state.py",
     "dot_codex/skills/task-dispatch/references/morning-report.py",
-    "dot_codex/skills/task-dispatch/references/morning.html",
-    "dot_codex/skills/task-dispatch/references/morning_delivery.py",
-    "dot_codex/skills/task-dispatch/references/morning_observe.py",
-    "dot_codex/skills/task-dispatch/references/morning_store.py",
-    "dot_codex/skills/task-dispatch/references/picker.html",
-    "tests/morning-ui-test.cjs",
-    "tests/test_dispatch_picker.py",
+    "tests/test_desk_launcher.py",
     "tests/test_dispatch_purpose.py",
     "tests/test_dispatch_state.py",
-    "tests/test_morning_delivery.py",
-    "tests/test_morning_report.py",
-    "tests/test_morning_store.py",
-    "tests/test_morning_ui.py",
 }
 # These inputs are exercised by the select job's skill and cloud setup tests.
 # Keep new scripts on the full path until their consumers are known.

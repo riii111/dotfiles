@@ -1,3 +1,0 @@
-{
-  "ignorePatterns": ["dist/**", "dist-live/**", "legacy/**", "test-results/**", "package-lock.json"]
-}
