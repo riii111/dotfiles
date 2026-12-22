@@ -51,22 +51,12 @@ class SelectionTests(unittest.TestCase):
             (["scripts/build-open-apps.sh"], {"repo"}),
             (
                 [
-                    "dot_codex/skills/task-dispatch/references/dispatch-state.py",
-                    "tests/test_dispatch_state.py",
-                ],
-                {"repo"},
-            ),
-            (
-                [
-                    "dot_codex/skills/task-dispatch/references/dispatch-purpose.py",
+                    "scripts/build-open-apps.sh",
                     "dot_codex/skills/task-dispatch/SKILL.md",
                 ],
                 {"cloud", "repo"},
             ),
-            (
-                ["tests/test_dispatch_state.py", "dot-tools/package.nix"],
-                selector.full(),
-            ),
+            (["scripts/build-open-apps.sh", "dot-tools/package.nix"], selector.full()),
             (["dot_codex/skills/task-dispatch/references/unknown.py"], selector.full()),
             # Narrow categories must still pull in the integration tests they affect.
             (["darwin/hosts/personal.nix"], {"nix", "repo", "hooks", ACTIVATION}),
@@ -138,16 +128,6 @@ class SelectionTests(unittest.TestCase):
             self.assertIn("repo=true", run("--base", base).stdout.splitlines())
             self.assertNotEqual(run("--base", "bad-base").returncode, 0)
 
-            # A removed or renamed known dispatch input retains full coverage.
-            (repo / "tests").mkdir()
-            (repo / "tests/test_dispatch_state.py").touch()
-            git("add", "tests")
-            git("commit", "-qm", "dispatch test")
-            before_rename = git("rev-parse", "HEAD")
-            git("mv", "tests/test_dispatch_state.py", "tests/renamed.md")
-            git("commit", "-qm", "rename dispatch test")
-            self.assertIn("nix=true", run("--base", before_rename).stdout.splitlines())
-
             before = git("rev-parse", "HEAD")
             (repo / "renamed.md").write_text("docs\n")
             git("commit", "-qam", "docs only")
@@ -160,8 +140,8 @@ class SelectionTests(unittest.TestCase):
             git("add", "tests")
             git("commit", "-qm", "skill tests")
             before_delete = git("rev-parse", "HEAD")
-            git("rm", "tests/test_codex_cloud_worker.py")
-            git("commit", "-qm", "remove worker test")
+            git("rm", selector.SKILL_TESTS[0])
+            git("commit", "-qm", "remove skill test")
             lines = run("--before", before_delete).stdout.splitlines()
             self.assertIn("repo=true", lines)
             self.assertIn("nix=true", lines)

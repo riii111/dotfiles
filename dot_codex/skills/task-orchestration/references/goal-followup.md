@@ -37,7 +37,7 @@ harnexusの未完了案件では `autonomy-start` の30分ごとの再確認に�
 根拠と受理を確認したエージェント間の差し戻しだけをローカルのJSONLに残す。
 本人の自発的な相談は除く。
 
-`~/.codex/skills/task-orchestration/scripts/record-rework.py --input <JSONL>` の標準入力に次のJSON項目を渡す。
+ローカルの統括役が `harnexus-crew record-rework --input <JSONL>` の標準入力に次のJSON項目を渡す。
 
 - 依頼メモで固定した `case_id`（案件）、`incident_id`（同じ事件と再試行で共通）
 - `at`（UTC秒）、`cause`、`action`、`status`（`resolved` / `unresolved`）

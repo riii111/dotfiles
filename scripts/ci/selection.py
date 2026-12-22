@@ -16,24 +16,15 @@ REPO_ONLY = {
     "scripts/build-open-apps.sh",
     "scripts/setup-default-apps.sh",
 }
-# These dispatch inputs and their tests run in the portable repo suite.
-DISPATCH_REPO = {
-    "dot_codex/skills/task-dispatch/references/dispatch-purpose.py",
-    "dot_codex/skills/task-dispatch/references/dispatch-state.py",
-    "tests/test_dispatch_purpose.py",
-    "tests/test_dispatch_state.py",
-}
 # These inputs are exercised by the select job's skill and cloud setup tests.
 # Keep new scripts on the full path until their consumers are known.
 CLOUD_TESTS = ("tests/test_cloud_setup.py", "tests/test_reply_reminder_rules.py")
 SKILL_TESTS = (
-    "tests/test_codex_cloud_worker.py",
     "tests/test_test_value_audit.py",
     "tests/test_test_value_audit_bun.py",
     "tests/test_test_value_audit_gradle.py",
 )
 SKILL_TEST_INPUTS = {
-    "dot_codex/skills/task-orchestration/references/codex-cloud-worker.py",
     "dot_codex/skills/task-shaping/LICENSE.pstack",
     "dot_codex/skills/test-value-audit/scripts/bun_runner.py",
     "dot_codex/skills/test-value-audit/scripts/cargo_runner.py",
@@ -104,9 +95,7 @@ def select(paths: list[str]) -> set[str]:
                 # Any on-demand test may import a helper.
                 selected.update(all_ondemand())
             continue
-        if path in DISPATCH_REPO and not Path(path).is_file():
-            selected.update(full())
-        elif path in REPO_ONLY or path in DISPATCH_REPO:
+        if path in REPO_ONLY:
             selected.add("repo")
         # The CLI profile and both Darwin configurations consume the package recipe.
         elif path.startswith("dot-tools/") and path != "dot-tools/package.nix":

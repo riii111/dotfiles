@@ -1,9 +1,9 @@
 # Codex Cloud workerをローカルから追う
 
-[登録スクリプト](codex-cloud-worker.py)の絶対パスを使い、管理元のリポジトリとタスクIDを指定する。
+ローカルで `sqlite3` が PATH にあることを確認し、管理元のリポジトリとタスクIDを指定する。
 
 ```sh
-python3 <スクリプト> <操作> <owner/repo> <task-id> [<thread-id>]
+harnexus-crew codex-cloud-worker <操作> <owner/repo> <task-id> [<thread-id>]
 ```
 
 まず `get` で登録を読む。
