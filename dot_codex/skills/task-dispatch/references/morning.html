@@ -1590,7 +1590,7 @@
         const row = depth(entry.url.toLowerCase());
         (levels[row] ||= []).push(entry);
       }
-      const width = Math.max(1, ...levels.map((row) => row.length)) * 270 + 50;
+      const width = Math.max(1, ...levels.map((row) => row.length)) * 270 + 100;
       const height = levels.length * 196 + 20;
       const positions = new Map();
       levels.forEach((row, y) => row.forEach((entry, x) => positions.set(entry.url.toLowerCase(), {
@@ -1612,7 +1612,11 @@
         const x1 = a.x + 120 + offset, y1 = a.y + 154, x2 = b.x + 120 + offset, y2 = b.y;
         const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
         const arrow = document.createElementNS("http://www.w3.org/2000/svg", "path");
-        if (y2 > y1) {
+        if (y2 - y1 > 196) {
+          const lane = Math.min(...Array.from(positions.values(), (pos) => pos.x)) - 25;
+          path.setAttribute("d", `M ${x1} ${y1} L ${x1} ${y1 + 20} L ${lane} ${y1 + 20} L ${lane} ${y2 - 20} L ${x2} ${y2 - 20} L ${x2} ${y2 - 5}`);
+          arrow.setAttribute("d", `M ${x2 - 4} ${y2 - 10} L ${x2} ${y2 - 4} L ${x2 + 4} ${y2 - 10}`);
+        } else if (y2 > y1) {
           const middle = (y1 + y2) / 2;
           path.setAttribute("d", `M ${x1} ${y1} C ${x1} ${middle}, ${x2} ${middle}, ${x2} ${y2 - 5}`);
           arrow.setAttribute("d", `M ${x2 - 4} ${y2 - 10} L ${x2} ${y2 - 4} L ${x2 + 4} ${y2 - 10}`);
@@ -1661,7 +1665,7 @@
         const p = entry.snapshot || {}, parent = byUrl.get(parents.get(selectedGraphPr));
         const bar = node("div", undefined, "bar");
         bar.append(node("b", "PR #" + entry.url.split("/").pop() + " · " + status(entry)[1]), button("閉じる", () => { selectedGraphPr = null; detail.hidden = true; }, "link"));
-        detail.replaceChildren(bar, node("h2", entry.title || entry.branches?.title || "タイトル取得不可"));
+        detail.replaceChildren(bar, node("h2", (entry.title || entry.branches?.title || "タイトル取得不可") + (entry.titleStale ? "（前回確認）" : "")));
         if (entry.stale) detail.append(node("p", "前回確認の情報", "warn"));
         detail.append(node("p", "ブランチ: " + (entry.branches ? entry.branches.baseName + " ← " + entry.branches.headName : "未確認")));
         detail.append(node("p", "CI: " + (p.ci ? (p.ciStale ? "前回確認: " : "") + p.ci : "未確認")));
@@ -1700,9 +1704,12 @@
         const statusIcon = node("span", label.split(" ")[0], "graph-status");
         statusIcon.setAttribute("aria-label", label.slice(2));
         top.append(statusIcon, link(entry.url, "#" + entry.url.split("/").pop() + " ↗"));
-        const choose = button(entry.title || entry.branches?.title || "タイトル取得不可", () => select(entry), "graph-select");
+        const choose = button((entry.title || entry.branches?.title || "タイトル取得不可") + (entry.titleStale ? "（前回確認）" : ""), () => select(entry), "graph-select");
         const indicators = [];
-        if (p.ci) indicators.push((p.ci.includes("失敗") ? "✕ CI失敗" : /CI(?:通過|完了)/.test(p.ci) ? "✓ CI" : "◷ CI") + (p.ciStale ? "（前回）" : ""));
+        if (p.ci) {
+          const symbol = p.ci.includes("失敗") ? "✕" : /未取得|未確認|キャンセル|未完了/.test(p.ci) ? "？" : /実行中|実行待ち/.test(p.ci) ? "◷" : "✓";
+          indicators.push(symbol + " " + p.ci + (p.ciStale ? "（前回）" : ""));
+        }
         if (p.reviewDecision === "APPROVED") indicators.push("✓ レビュー");
         if (p.reviewDecision === "CHANGES_REQUESTED") indicators.push("✕ 変更依頼");
         if (p.reviewDecision === "REVIEW_REQUIRED") indicators.push("◷ レビュー待ち");
@@ -1718,6 +1725,18 @@
       if (chosen) select(chosen); else detail.hidden = true;
     }
     $("#pr-graph").onclick = renderPrGraph;
+    $("#modal").onclick = (event) => {
+      const d = $("#modal");
+      if (d.dataset.kind !== "pr-graph" || event.target !== d) return;
+      const rect = d.getBoundingClientRect();
+      if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) d.close();
+    };
+    $("#modal").onkeydown = (event) => {
+      if (event.key !== "Escape" || $("#modal").dataset.kind !== "pr-graph") return;
+      event.preventDefault();
+      event.stopPropagation();
+      $("#modal").close();
+    };
     function dialog(title, text) {
       const d = showDialog(title);
       d.append(node("p", text, "msg"));

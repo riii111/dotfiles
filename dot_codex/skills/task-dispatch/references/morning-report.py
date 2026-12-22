@@ -410,6 +410,12 @@ class App:
                 ):
                     value["error"] = "PRの現在の対象版を確認できません"
                     if snapshot.get("state") == "MERGED":
+                        prior = previous.get(url.lower(), {})
+                        if prior.get("snapshot", {}).get(
+                            "state"
+                        ) == "MERGED" and prior.get("title"):
+                            value["title"] = prior["title"]
+                            value["titleStale"] = True
                         value["stale"] = True
                     else:
                         value.pop("snapshot", None)
@@ -426,6 +432,7 @@ class App:
                 if prior.get("state") == "MERGED":
                     value["snapshot"] = prior
                     value["title"] = previous.get(url.lower(), {}).get("title")
+                    value["titleStale"] = bool(value["title"])
                     value["stale"] = True
             result.append(value)
         with self.db() as db:

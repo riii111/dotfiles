@@ -1214,6 +1214,14 @@ class MorningReportTest(unittest.TestCase):
             self.app.refresh_pr_graph(source)
         fetch.assert_called_once_with(second)
         self.assertEqual(branches.call_count, 2)
+        with (
+            patch.object(observe, "graph_branches", side_effect=ValueError),
+            patch.object(observe, "pr_snapshot", return_value={"url": second}),
+        ):
+            self.app.refresh_pr_graph(source)
+        entry = self.app.state()["prGraph"][0]
+        self.assertEqual(entry["title"], "実際のタイトル")
+        self.assertTrue(entry["titleStale"])
         with self.app.db() as db:
             store.snapshot_error(db, KEY, "offline")
         with (

@@ -8,6 +8,7 @@ class Element {
     this.children = [];
     this.dataset = {};
     this.style = {};
+    this.attributes = {};
     this.value = "";
     this.textContent = "";
     this.open = false;
@@ -24,7 +25,8 @@ class Element {
   get childNodes() {
     return this.children;
   }
-  setAttribute() {}
+  setAttribute(name, value) { this.attributes[name] = String(value); }
+  getBoundingClientRect() { return {left: 10, right: 110, top: 20, bottom: 120}; }
   addEventListener() {}
   contains() { return false; }
   querySelectorAll() {
@@ -219,6 +221,17 @@ function testPrGraphShowsCurrentEdgesAndStaleStages() {
   probe.render();
   elements.get("#pr-graph").onclick();
   const modal = elements.get("#modal");
+  modal.onclick({target: modal, clientX: 50, clientY: 50});
+  assert.equal(modal.open, true);
+  modal.onclick({target: modal, clientX: 5, clientY: 50});
+  assert.equal(modal.open, false);
+  elements.get("#pr-graph").onclick();
+  modal.onkeydown({key: "Escape", preventDefault() {}, stopPropagation() {}});
+  assert.equal(modal.open, false);
+  elements.get("#pr-graph").onclick();
+  find(modal, e => e.tagName === "BUTTON" && e.textContent === "閉じる").onclick();
+  assert.equal(modal.open, false);
+  elements.get("#pr-graph").onclick();
   const wires = find(modal, e => e.tagName === "SVG");
   assert.equal(wires.children.length, 4);
   find(modal, e => e.textContent === "Second PR" && e.tagName === "BUTTON").onclick();
@@ -243,6 +256,28 @@ function testPrGraphShowsCurrentEdgesAndStaleStages() {
   find(modal, e => e.textContent === "案件詳細: 案件").onclick();
   assert.equal(probe.selection(), "one");
   assert.equal(probe.isShowingDetail(), true);
+}
+
+function testPrGraphAvoidsIntermediateCardsAndShowsCiUncertainty() {
+  const state = emptyState(), url = n => `https://github.com/example/repo/pull/${n}`;
+  const branches = (baseName, headName) => ({baseRepository:"example/repo", headRepository:"example/repo", baseName, headName});
+  state.prGraph = [
+    {url:url(1), title:"One", snapshot:{state:"OPEN", head:"a", base:"x", merge:"CLEAN", ci:"CI未取得"}, branches:branches("main", "a")},
+    {url:url(2), title:"Two", snapshot:{state:"OPEN", head:"b", base:"a", merge:"CLEAN", ci:"CIキャンセル"}, branches:branches("a", "b")},
+    {url:url(3), title:"Three", dependsOn:[url(1)], snapshot:{state:"OPEN", head:"c", base:"b", merge:"CLEAN", ci:"CI実行中"}, branches:branches("b", "c")},
+  ];
+  probe.setState(state);
+  probe.render();
+  elements.get("#pr-graph").onclick();
+  const modal = elements.get("#modal"), wires = find(modal, e => e.tagName === "SVG");
+  const dependency = wires.children[4].attributes.d;
+  const intermediate = find(modal, e => e.className?.includes("graph-card") && find(e, child => child.textContent === "Two"));
+  const left = parseInt(intermediate.style.left, 10);
+  const lane = Number([...dependency.matchAll(/L ([\d.]+) 184/g)][1][1]);
+  assert.ok(lane < left, "dependency lane must avoid the intermediate card");
+  assert.ok(find(modal, e => e.textContent.includes("CI未取得")));
+  assert.ok(find(modal, e => e.textContent.includes("CIキャンセル")));
+  assert.ok(find(modal, e => e.textContent.includes("CI実行中")));
 }
 
 function testColumnsAndRepository() {
@@ -516,6 +551,7 @@ function testStaleWorkerWithoutReport() {
   testCompletedResearch();
   testColumnsAndRepository();
   testPrGraphShowsCurrentEdgesAndStaleStages();
+  testPrGraphAvoidsIntermediateCardsAndShowsCiUncertainty();
   testSixOutcomesAndSeparateSignals();
   testActionAndClosedConsultation();
   testFailedObservationAndExclusion();
