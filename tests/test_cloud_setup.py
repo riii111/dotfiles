@@ -657,6 +657,7 @@ class CloudSetupTest(unittest.TestCase):
     def test_legacy_python_guards_fail_without_changing_settings(self):
         hooks = self.install_python_guards()
         settings = self.home / ".claude/settings.json"
+        settings.write_text("{}")
         original = settings.read_text()
 
         with self.assertRaises(subprocess.CalledProcessError) as raised:
