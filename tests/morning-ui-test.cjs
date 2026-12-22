@@ -258,6 +258,26 @@ function testSixOutcomesAndSeparateSignals() {
   assert.equal(probe.priorityStatus(state.items[4])[0], "停止");
 }
 
+function testActionAndClosedConsultation() {
+  const state = emptyState();
+  const item = {key:"a", group:"x", title:"task", observation:{unassignedAction:"Appで起動結果を確認する", worker:{sendable:false}}};
+  state.items = [item]; probe.setState(state);
+  assert.equal(probe.column(item), "self");
+  assert.equal(probe.priorityStatus(item)[0], "操作依頼");
+  state.dismissedQuestions.a = {question:"Appで起動結果を確認する", worker:null, turn:null};
+  assert.equal(probe.column(item), "unknown");
+  item.observation = {question:"方針を選ぶ", questionKind:"decision", completion:"verified", worker:{thread:"w", turnId:"t", status:"idle"}};
+  state.consultations = [{item:"a", worker:"w", turn:"t", decision:"方針を選ぶ", state:"closed"}];
+  assert.equal(probe.column(item), "done");
+  item.observation.worker.turnId = "different-turn";
+  assert.equal(probe.column(item), "self");
+  item.observation.question = null;
+  item.observation.completion = "stopped";
+  item.observation.pr = {state:"MERGED"};
+  assert.equal(probe.column(item), "done");
+  assert.equal(probe.done(item), true);
+}
+
 function testComparisonLinks() {
   const state = emptyState();
   const item = {key: "a", group: "x", title: "Task", observation: {pr: {
@@ -308,6 +328,7 @@ function testCompletedResearch() {
   testCompletedResearch();
   testColumnsAndRepository();
   testSixOutcomesAndSeparateSignals();
+  testActionAndClosedConsultation();
   testFailedObservationAndExclusion();
   testComparisonLinks();
   testHiddenDoneCount();

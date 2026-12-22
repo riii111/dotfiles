@@ -156,13 +156,77 @@ def owner(desk, key, entry, path):
         result["turnId"] = turn.get("id")
         result["cwd"] = thread.get("cwd")
         result["createdAt"] = thread.get("createdAt")
-        result["completionTarget"] = request_data.get("completionTarget")
+        result["launchTarget"] = request_data.get("completionTarget")
+        result["launchKind"] = (
+            "research"
+            if any(
+                isinstance(ref, str)
+                and ref.endswith("/task-worker/references/research.md")
+                for ref in request_data.get("documentRefs", [])
+            )
+            else "implementation"
+        )
+        result["continuationCount"] = sum(
+            1
+            for attempt in entry.get("attempts", [])
+            if isinstance(attempt, dict) and attempt.get("result") == "continue_sent"
+        )
+        result["hasContinuation"] = result["continuationCount"] > 0
+        if result["hasContinuation"]:
+            result["turnScope"] = continuation_scope(worker, turn)
         result["turnStartedAt"] = turn.get("startedAt")
         result["reportAt"] = turn.get("completedAt") or turn.get("startedAt")
         message = latest_message(worker, turn)
         if message:
             result["report"] = message
     return result
+
+
+def continuation_scope(thread, turn):
+    ident, seen = turn.get("id"), set()
+    while True:
+        items = turn.get("items", [])
+        if not isinstance(items, list):
+            return None
+        messages = []
+        for item in items:
+            if not isinstance(item, dict) or item.get("type") != "userMessage":
+                continue
+            content = item.get("content")
+            if isinstance(content, list):
+                messages.extend(
+                    part.get("text")
+                    for part in content
+                    if isinstance(part, dict)
+                    and part.get("type") == "text"
+                    and isinstance(part.get("text"), str)
+                )
+        if messages:
+            body = "\n".join(messages)
+            targets = re.findall(
+                r"^進めてよい範囲:[ \t]*(implementation|draft_pr)[ \t]*$",
+                body,
+                re.MULTILINE,
+            )
+            kinds = re.findall(
+                r"^朝報の作業種別:[ \t]*(implementation|research)[ \t]*$",
+                body,
+                re.MULTILINE,
+            )
+            return (
+                {"target": targets[0], "kind": kinds[0]}
+                if len(targets) == len(kinds) == 1
+                else None
+            )
+        cursor = turn.get("nextItemCursor")
+        if not cursor:
+            return None
+        if not isinstance(ident, str) or cursor in seen:
+            return None
+        seen.add(cursor)
+        turn = morning_delivery.older_items(thread, ident, cursor)
+        if not turn:
+            return None
 
 
 def latest_message(thread, turn):
@@ -193,6 +257,36 @@ def latest_message(thread, turn):
         turn = morning_delivery.older_items(thread, ident, cursor)
         if not turn:
             raise ValueError("担当の報告を確認できない")
+
+
+def completion_scope(entry, worker, manual=None):
+    kind = entry.get("kind", "implementation")
+    target = entry.get("completion_target", "draft_pr")
+    if kind != "implementation" or target != "implementation":
+        return None
+    if (
+        worker.get("launchKind", "implementation") == kind
+        and worker.get("launchTarget", worker.get("completionTarget")) == target
+        and not worker.get("hasContinuation")
+    ):
+        return target
+    turn_scope = worker.get("turnScope")
+    if (
+        isinstance(turn_scope, dict)
+        and turn_scope.get("kind") == kind
+        and turn_scope.get("target") == target
+    ):
+        return target
+    scope = (manual or {}).get("scope")
+    if (
+        isinstance(scope, dict)
+        and scope.get("kind") == kind
+        and scope.get("target") == target
+        and isinstance(scope.get("evidence"), str)
+        and scope["evidence"].strip()
+    ):
+        return target
+    return None
 
 
 def completion_evidence(entry, key, worker, commit):
@@ -307,6 +401,7 @@ def completion_evidence(entry, key, worker, commit):
         "turn": worker.get("turnId"),
         "turnStartedAt": started,
         "reportAt": finished,
+        "continuationCount": worker.get("continuationCount", 0),
     }
 
 
@@ -327,12 +422,21 @@ def result_record(report):
         "unknown",
     ):
         return None
-    if "outcome" not in value and "question" not in value:
+    if "outcome" not in value and "question" not in value and "scope" not in value:
         return None
     if (
         "question" in value
         and value["question"] is not None
         and (not isinstance(value["question"], str) or not value["question"].strip())
+    ):
+        return None
+    scope = value.get("scope")
+    if scope is not None and (
+        not isinstance(scope, dict)
+        or scope.get("kind") not in ("research", "implementation")
+        or scope.get("target") not in ("implementation", "draft_pr")
+        or not isinstance(scope.get("evidence"), str)
+        or not scope["evidence"].strip()
     ):
         return None
     if value.get("questionKind") not in (None, "decision", "action"):
@@ -654,7 +758,30 @@ def observe(desk, item, previous=None, reviews=None, assessments=None):
     pr = entry.get("pr") or ""
     previous = previous or {}
     now = dt.datetime.now(dt.timezone.utc).isoformat()
+    unassigned = None
+    if not entry.get("worker_thread") and entry.get("status") == "needs_decision":
+        failures = [
+            a
+            for a in entry.get("attempts", [])
+            if isinstance(a, dict) and a.get("result") == "failed"
+        ]
+        next_action = entry.get("next_action")
+        if (
+            failures
+            and str(failures[-1].get("note", "")).startswith("起動")
+            and isinstance(next_action, str)
+            and "App" in next_action
+            and "確認" in next_action
+        ):
+            unassigned = next_action
+        elif (
+            item.get("questionKind") == "action"
+            and item.get("question")
+            and item.get("question") == entry.get("question")
+        ):
+            unassigned = item["question"]
     result = {
+        "unassignedAction": unassigned,
         "status": entry.get("status", "unknown"),
         "next": entry.get("next_action", ""),
         "pr": None,
@@ -696,6 +823,7 @@ def observe(desk, item, previous=None, reviews=None, assessments=None):
     worker = result.get("worker") or {}
     if not result.get("workerError"):
         record = result_record(worker.get("report"))
+        manual = None
         for candidate in assessments or []:
             if candidate.get("worker") == worker.get("thread") and candidate.get(
                 "turn"
@@ -706,6 +834,7 @@ def observe(desk, item, previous=None, reviews=None, assessments=None):
                         "朝報結果: "
                         + json.dumps({**(record or {}), **manual}, ensure_ascii=False)
                     )
+        worker["completionTarget"] = completion_scope(entry, worker, manual)
         if not pr:
             assessment = assess(entry, item["key"], worker, record)
         elif (
@@ -738,12 +867,17 @@ def observe(desk, item, previous=None, reviews=None, assessments=None):
                 and prior.get("worker") == worker.get("thread")
                 and isinstance(worker.get("cwd"), str)
                 and prior.get("checkout") == str(Path(worker["cwd"]).resolve())
+                and type(prior.get("continuationCount")) is int
+                and prior["continuationCount"] == worker.get("continuationCount", 0)
+                and entry.get("kind", "implementation") == "implementation"
+                and entry.get("completion_target", "draft_pr") == "implementation"
             ):
                 proof_worker = {
                     **worker,
                     "turnId": prior.get("turn"),
                     "turnStartedAt": prior.get("turnStartedAt"),
                     "reportAt": prior.get("reportAt"),
+                    "completionTarget": "implementation",
                 }
                 proof = completion_evidence(
                     entry, item["key"], proof_worker, prior.get("commit")

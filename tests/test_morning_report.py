@@ -91,7 +91,12 @@ class MorningReportTest(unittest.TestCase):
         def owner(_desk, key, _entry, _path):
             number = int(key.split("#")[1])
             if not phase[0]:
-                return {"thread": key, "turnId": "initial", "status": "active"}
+                return {
+                    "thread": key,
+                    "turnId": "same-turn",
+                    "turn": "inProgress",
+                    "status": "active",
+                }
             record = {
                 "outcome": "completed" if number <= 4 else "stopped",
                 "question": "設定を変更するか" if number == 1 else None,
@@ -101,7 +106,7 @@ class MorningReportTest(unittest.TestCase):
             )
             return {
                 "thread": key,
-                "turnId": "answer",
+                "turnId": "same-turn",
                 "turn": "completed",
                 "status": "idle",
                 "completionTarget": "implementation",
@@ -140,6 +145,12 @@ class MorningReportTest(unittest.TestCase):
             ["設定を変更するか"] + [None] * 5,
         )
         self.assertEqual(len(after["recentChanges"]), 6)
+        first_labels = next(
+            c["labels"] for c in after["recentChanges"] if c["key"].endswith("#1")
+        )
+        self.assertIn("新しい回答", first_labels)
+        self.assertIn("到達を確認", first_labels)
+        self.assertNotIn("完了", first_labels)
         self.assertTrue(all(i["summary"] == "朝報時点で進行中" for i in after["items"]))
 
     def test_completion_evidence_uses_worktree_creation_not_current_remote_head(self):
@@ -235,7 +246,10 @@ class MorningReportTest(unittest.TestCase):
                 patch.object(
                     observe,
                     "ledger",
-                    return_value=({"status": "running"}, Path("item")),
+                    return_value=(
+                        {"status": "running", "completion_target": "implementation"},
+                        Path("item"),
+                    ),
                 ),
                 patch.object(observe, "owner", side_effect=[first_worker, next_worker]),
             ):
@@ -248,6 +262,123 @@ class MorningReportTest(unittest.TestCase):
             self.assertEqual(second["evidence"]["turn"], "work-turn")
             (checkout / "file").write_text("uncommitted")
             self.assertIsNone(observe.completion_evidence({}, KEY, worker, head))
+
+    def test_completion_scope_tracks_current_request_and_continuation(self):
+        implementation = {
+            "kind": "implementation",
+            "completion_target": "implementation",
+        }
+        draft = {"kind": "implementation", "completion_target": "draft_pr"}
+        launched_implementation = {
+            "launchKind": "implementation",
+            "launchTarget": "implementation",
+        }
+        launched_draft = {
+            "launchKind": "implementation",
+            "launchTarget": "draft_pr",
+            "hasContinuation": True,
+        }
+        self.assertIsNone(observe.completion_scope(draft, launched_implementation))
+        self.assertIsNone(observe.completion_scope(implementation, launched_draft))
+        continued = {
+            **launched_draft,
+            "turnScope": {"kind": "implementation", "target": "implementation"},
+        }
+        self.assertEqual(
+            observe.completion_scope(implementation, continued), "implementation"
+        )
+        self.assertIsNone(observe.completion_scope(draft, continued))
+        turn = {
+            "id": "t",
+            "items": [
+                {
+                    "type": "userMessage",
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": "進めてよい範囲: implementation\n朝報の作業種別: implementation",
+                        }
+                    ],
+                }
+            ],
+        }
+        self.assertEqual(
+            observe.continuation_scope("worker", turn),
+            {"kind": "implementation", "target": "implementation"},
+        )
+        self.assertIsNone(
+            observe.completion_scope(
+                implementation,
+                {"launchKind": "research", "launchTarget": "implementation"},
+            )
+        )
+        manual = {
+            "scope": {
+                "kind": "implementation",
+                "target": "implementation",
+                "evidence": "担当への続行依頼を確認",
+            }
+        }
+        self.assertEqual(
+            observe.completion_scope(implementation, launched_draft, manual),
+            "implementation",
+        )
+        self.assertIsNone(
+            observe.completion_scope(draft, launched_implementation, manual)
+        )
+
+    def test_unassigned_launch_failure_action_disappears_when_owner_is_known(self):
+        entry = {
+            "status": "needs_decision",
+            "next_action": "Appで起動結果を確認する",
+            "attempts": [{"result": "failed", "note": "起動：結果不明"}],
+        }
+        with (
+            patch.object(observe, "ledger", return_value=(entry, Path("item"))),
+            patch.object(observe, "owner", return_value={"sendable": False}),
+        ):
+            result = observe.observe(self.desk, {"key": KEY}, reviews={})
+        self.assertEqual(result["unassignedAction"], "Appで起動結果を確認する")
+        with self.app.db() as db:
+            store.snapshot(db, KEY, result, result["checked"])
+        self.app.action(
+            "dismiss-question",
+            {
+                "item": KEY,
+                "question": "Appで起動結果を確認する",
+                "worker": None,
+                "turn": None,
+            },
+        )
+        self.assertEqual(
+            self.app.state()["dismissedQuestions"][KEY]["question"],
+            "Appで起動結果を確認する",
+        )
+        entry["next_action"] = "PR作成の判断待ち"
+        with (
+            patch.object(observe, "ledger", return_value=(entry, Path("item"))),
+            patch.object(observe, "owner", return_value={"sendable": False}),
+        ):
+            result = observe.observe(self.desk, {"key": KEY}, reviews={})
+        self.assertIsNone(result["unassignedAction"])
+        entry["question"] = "実行環境の設定を変更する"
+        with (
+            patch.object(observe, "ledger", return_value=(entry, Path("item"))),
+            patch.object(observe, "owner", return_value={"sendable": False}),
+        ):
+            result = observe.observe(
+                self.desk,
+                {"key": KEY, "question": entry["question"], "questionKind": "action"},
+                reviews={},
+            )
+        self.assertEqual(result["unassignedAction"], entry["question"])
+        entry["worker_thread"] = "worker"
+        with (
+            patch.object(observe, "ledger", return_value=(entry, Path("item"))),
+            patch.object(observe, "owner", return_value={"thread": "worker"}),
+        ):
+            result = observe.observe(self.desk, {"key": KEY}, reviews={})
+        self.assertIsNone(result["unassignedAction"])
 
     def test_question_and_completion_evidence_are_independent(self):
         worker = {"turn": "completed", "turnId": "t", "status": "idle"}

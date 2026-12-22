@@ -200,7 +200,7 @@ class App:
                         labels = []
                         if old.get("completion") != value.get("completion"):
                             labels.append(
-                                {"verified": "完了", "stopped": "停止"}.get(
+                                {"verified": "到達を確認", "stopped": "停止"}.get(
                                     value.get("completion"), "到達点の確認状況"
                                 )
                             )
@@ -214,10 +214,20 @@ class App:
                             value.get("questionKind"),
                         ):
                             labels.append("確認事項")
-                        if (old.get("worker") or {}).get("turnId") != (
-                            value.get("worker") or {}
-                        ).get("turnId"):
-                            labels.append("新しい報告")
+                        old_worker, new_worker = (
+                            old.get("worker") or {},
+                            value.get("worker") or {},
+                        )
+                        if (
+                            new_worker.get("turn") == "completed"
+                            and new_worker.get("report")
+                            and (
+                                old_worker.get("turn") != "completed"
+                                or old_worker.get("turnId") != new_worker.get("turnId")
+                                or old_worker.get("report") != new_worker.get("report")
+                            )
+                        ):
+                            labels.append("新しい回答")
                         if labels:
                             changes.append({"key": key, "labels": labels})
                     if (
@@ -509,7 +519,9 @@ class App:
                 )
                 else ""
             )
-            question = observation.get("question", initial)
+            question = observation.get("unassignedAction") or observation.get(
+                "question", initial
+            )
             if (
                 not question
                 or question != data.get("question")
@@ -790,6 +802,7 @@ def main():
                 "朝報結果: " + json.dumps(merged, ensure_ascii=False)
             ):
                 raise ValueError("判定の形式が不正です")
+            worker["completionTarget"] = observe.completion_scope(entry, worker, merged)
             assessed = observe.assess(entry, args.key, worker, merged)
             if not assessed or (
                 merged.get("outcome") == "completed"

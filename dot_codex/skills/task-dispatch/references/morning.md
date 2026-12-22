@@ -97,12 +97,14 @@ python3 ~/.codex/skills/task-dispatch/references/morning-report.py \
 ## 旧形式の回答の補完
 
 結果形式がない回答は、担当とターンを `worker-info` で確認し、報告と到達の根拠を照合してから補完する。
-問いの有無だけを確認できたときは `outcome` を `unknown` とする。
+問いと到達点は別々に確認・保存できる。
+続行後に依頼範囲が起動時と異なる場合は、同じ担当・ターンの依頼本文で範囲を確認し、`scope` の `kind`・`target`・`evidence` に結果と根拠を保存する。
+照合できない場合は未確認のままにする。
 `completed` ではコミットを実際の担当worktreeのHEAD・作業状態・リポジトリと照合する。
 補完後に画面を更新すると、同じ担当・ターンだけに反映する。
 
 ```sh
-printf '%s' '{"outcome":"unknown","question":null}' | \
+printf '%s' '{"question":null}' | \
   python3 ~/.codex/skills/task-dispatch/references/morning-report.py \
   --report "$HOME/agent-desk/runs/morning/$CODEX_THREAD_ID-report.json" assess '<key>' '<worker>' '<turn>'
 ```

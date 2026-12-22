@@ -944,14 +944,19 @@
     const requests = (item) =>
       state.consultations.filter((r) => r.item === item.key);
     const unread = (item) => requests(item).some((r) => r.state === "unread");
-    const questionText = (item) =>
-      Object.hasOwn(item.observation || {}, "question") ? item.observation.question :
-        (item.workerThread && item.workerThread === item.observation?.worker?.thread && item.workerTurn && item.workerTurn === item.observation?.worker?.turnId ? item.question : null);
+    const questionText = (item) => {
+      const obs = item.observation || {}, worker = obs.worker || {};
+      const q = obs.unassignedAction || (Object.hasOwn(obs, "question") ? obs.question :
+        (item.workerThread && item.workerThread === worker.thread && item.workerTurn && item.workerTurn === worker.turnId ? item.question : null));
+      if (!q) return null;
+      if (requests(item).some((r) => r.worker === worker.thread && r.turn === worker.turnId && r.decision === q)) return null;
+      return q;
+    };
     const reportQuestion = (item) => {
       const q = questionText(item), dismissed = state.dismissedQuestions?.[item.key], worker = item.observation?.worker || {};
       if (!q) return false;
       if (typeof dismissed === "string") return !(item.workerThread === worker.thread && item.workerTurn && item.workerTurn === worker.turnId && dismissed === q);
-      return !(dismissed?.question === q && dismissed?.worker === worker.thread && dismissed?.turn === worker.turnId);
+      return !(dismissed?.question === q && dismissed?.worker === (worker.thread || null) && dismissed?.turn === (worker.turnId || null));
     };
     const waiting = (item) =>
       reportQuestion(item) ||
@@ -999,7 +1004,7 @@
     }
     function priorityStatus(item) {
       const requested = requests(item).find((r) => r.decision && r.state !== "closed");
-      const kind = requested ? requested.decisionKind : (item.observation?.questionKind || item.questionKind);
+      const kind = requested ? requested.decisionKind : (item.observation?.unassignedAction ? "action" : item.observation?.questionKind || item.questionKind);
       const selfLabel = kind === "decision" ? "判断待ち" : kind === "action" ? "操作依頼" : "確認事項";
       const pull = item.observation?.pr;
       if (!["self", "stopped"].includes(column(item)) && pull?.merge === "DIRTY") return ["競合", true];
@@ -1029,9 +1034,9 @@
       const obs = item.observation || {}, p = obs.pr;
       if (obs.workerError || (!obs.worker && item.error)) return "unknown";
       if (active(item)) return "work";
+      if (done(item)) return "done";
       if (obs.completion === "stopped") return "stopped";
       if (item.error || obs.reviewError) return "unknown";
-      if (done(item)) return "done";
       if (!questionKnown(item)) return "unknown";
       if (p?.state === "OPEN" && !p.draft && p.ci && !p.ciStale && !/未取得|未確認|未完了|キャンセル|失敗/.test(p.ci) && p.merge !== "DIRTY") return "ci";
       return "unknown";
@@ -1417,7 +1422,6 @@
         section.dataset.column = key;
         section.append(node("h2", name + " · " + items.length + "件"));
         for (const item of items) section.append(card(item));
-        if (!items.length) section.append(node("p", "項目はありません", "muted"));
         fragment.append(section);
       }
       board.replaceChildren(fragment);
@@ -1644,8 +1648,8 @@
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && showingDetail && !$("#modal").open) closeDetail();
     });
-    $("#workspace").addEventListener("click", (event) => {
-      if (showingDetail && !event.target.closest("#detail") && !event.target.closest("article")) closeDetail();
+    document.addEventListener("click", (event) => {
+      if (showingDetail && !$("#modal").open && !event.target.closest("#detail, #modal, article, button, a")) closeDetail();
     });
     $("#detail").onpointerdown = () => { interacting = true; };
     document.addEventListener("click", () => { interacting = false; }, true);
