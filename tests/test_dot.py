@@ -151,11 +151,11 @@ class SyncCheckoutsTest(unittest.TestCase):
             check=True,
         )
 
-    def target(self, name, setup=(("install",),), repo=None, follows_commit=False):
+    def target(self, name, setup=(("install",),), follows_commit=False):
         return cli.SyncTarget(
             name=name,
             path=self.root / name,
-            repo=repo,
+            repo=None,
             setup=setup,
             moved_notice=f"reopen {name}",
             setup_follows_commit=follows_commit,
@@ -166,8 +166,6 @@ class SyncCheckoutsTest(unittest.TestCase):
 
         def run_command(args, cwd):
             self.calls.append(args)
-            if args[:2] == ["ghq", "get"]:
-                self.init(self.root / args[2])
             if args[:2] == ["git", "pull"] and pull_moves:
                 self.commit(cwd)
             return subprocess.CompletedProcess(args, 1 if args == failing else 0)
