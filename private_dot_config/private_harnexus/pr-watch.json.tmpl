@@ -1,6 +1,7 @@
 {
   "repositories": {
-    "{{ .gh_work_org }}/{{ .work_project }}": { "account": "{{ .gh_work_user }}" }
+    "{{ .gh_work_org }}/*": { "account": "{{ .gh_work_user }}" },
+    "{{ .gh_work_user }}/*": { "account": "{{ .gh_work_user }}" }
   },
   "reviewBots": ["coderabbit"],
   "ignore": [
