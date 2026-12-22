@@ -22,6 +22,29 @@ def response(value):
 
 
 class MorningDeliveryTest(unittest.TestCase):
+    def test_question_kinds_and_legacy_marker(self):
+        self.assertEqual(
+            delivery.decision_data("朝報の確認事項（判断）: 方針を選ぶ"),
+            ("方針を選ぶ", "decision"),
+        )
+        self.assertEqual(
+            delivery.decision_data("朝報の確認事項（操作）: 設定を変更する"),
+            ("設定を変更する", "action"),
+        )
+        self.assertEqual(
+            delivery.decision_data("朝報の確認事項: 旧形式"), ("旧形式", None)
+        )
+        self.assertEqual(
+            delivery.question_state("朝報の確認事項（なし）"), (True, None, None)
+        )
+        self.assertEqual(delivery.question_state("最終回答"), (False, None, None))
+        self.assertEqual(
+            delivery.decision_data(
+                "朝報の確認事項: 一つ目\n朝報の確認事項（操作）: 二つ目"
+            ),
+            (None, None),
+        )
+
     def test_receipt_rejects_ambiguous_markers(self):
         self.assertEqual(
             delivery.receipt_state("朝報の依頼番号: other\n朝報の依頼番号: id", "id"),

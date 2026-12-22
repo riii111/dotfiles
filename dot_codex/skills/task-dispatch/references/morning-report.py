@@ -108,7 +108,10 @@ class App:
                 for row in db.execute("SELECT * FROM drafts")
             }
             consultations = [
-                dict(row)
+                {
+                    **dict(row),
+                    "decisionKind": delivery.decision_data(row["answer"] or "")[1],
+                }
                 for row in db.execute("SELECT * FROM consultations ORDER BY created")
             ]
             team = [
@@ -151,6 +154,7 @@ class App:
             "dismissedQuestions": settings.get("dismissedQuestions", {}),
             "hideDone": settings.get("hideDone", False),
             "recentMerged": settings.get("recentMerged", []),
+            "recentChanges": settings.get("recentChanges", []),
             "refreshing": self.refresh_lock.locked(),
         }
 
@@ -163,6 +167,7 @@ class App:
         try:
             items = self.report()["items"]
             merged = []
+            changes = []
             try:
                 reviews = observe.crew_states() if items else {}
             except (
@@ -180,10 +185,51 @@ class App:
                     prior = db.execute(
                         "SELECT data FROM snapshots WHERE item=?", (key,)
                     ).fetchone()
+                    assessments = [
+                        dict(row)
+                        for row in db.execute(
+                            "SELECT worker,turn,data FROM assessments WHERE item=?",
+                            (key,),
+                        )
+                    ]
                 old = json.loads(prior["data"]) if prior else {}
                 try:
-                    value = observe.observe(self.desk, item, old, reviews)
+                    value = observe.observe(self.desk, item, old, reviews, assessments)
                     old_pr, new_pr = old.get("pr") or {}, value.get("pr") or {}
+                    if old:
+                        labels = []
+                        if old.get("completion") != value.get("completion"):
+                            labels.append(
+                                {"verified": "到達を確認", "stopped": "停止"}.get(
+                                    value.get("completion"), "到達点の確認状況"
+                                )
+                            )
+                        if (
+                            "question" in old,
+                            old.get("question"),
+                            old.get("questionKind"),
+                        ) != (
+                            "question" in value,
+                            value.get("question"),
+                            value.get("questionKind"),
+                        ):
+                            labels.append("確認事項")
+                        old_worker, new_worker = (
+                            old.get("worker") or {},
+                            value.get("worker") or {},
+                        )
+                        if (
+                            new_worker.get("turn") == "completed"
+                            and new_worker.get("report")
+                            and (
+                                old_worker.get("turn") != "completed"
+                                or old_worker.get("turnId") != new_worker.get("turnId")
+                                or old_worker.get("report") != new_worker.get("report")
+                            )
+                        ):
+                            labels.append("新しい回答")
+                        if labels:
+                            changes.append({"key": key, "labels": labels})
                     if (
                         old_pr.get("state")
                         and old_pr["state"] != "MERGED"
@@ -206,6 +252,7 @@ class App:
                 list(pool.map(one, items))
             with self.db() as db:
                 store.setting(db, "recentMerged", merged)
+                store.setting(db, "recentChanges", changes)
         finally:
             self.refresh_lock.release()
 
@@ -217,7 +264,7 @@ class App:
         displayed = data.get("displayed")
         if not isinstance(displayed, dict):
             raise ValueError("表示中の担当と対象版を確認できません")
-        if not body.strip() or mode not in ("質問", "修正依頼"):
+        if not body.strip() or mode not in ("質問", "修正依頼", "相談"):
             raise ValueError("相談内容を入力してください")
         with self.db() as db:
             existing = db.execute(
@@ -281,8 +328,8 @@ class App:
             with self.db() as db:
                 db.execute("BEGIN IMMEDIATE")
                 duplicate = db.execute(
-                    "SELECT id FROM consultations WHERE item=? AND worker=? AND head IS ? AND base IS ? AND pr IS ? AND body=? AND mode=? AND state IN ('reserved','unknown','sent','unread','read') ORDER BY created LIMIT 1",
-                    (key, worker["thread"], head, base, pr_url or None, body, mode),
+                    "SELECT id FROM consultations WHERE item=? AND worker=? AND head IS ? AND base IS ? AND pr IS ? AND body=? AND state IN ('reserved','unknown','sent','unread','read') ORDER BY created LIMIT 1",
+                    (key, worker["thread"], head, base, pr_url or None, body),
                 ).fetchone()
                 if duplicate:
                     return {"id": duplicate["id"], "reused": True}
@@ -459,15 +506,39 @@ class App:
             return self.send(data)
         if name == "dismiss-question":
             item = self.item(text(data.get("item"), 512))
-            question = item.get("question", "")
-            if not question:
+            current = next(i for i in self.state()["items"] if i["key"] == item["key"])
+            observation = current.get("observation") or {}
+            worker = observation.get("worker") or {}
+            initial = (
+                item.get("question", "")
+                if (
+                    item.get("workerThread")
+                    and item.get("workerThread") == worker.get("thread")
+                    and item.get("workerTurn")
+                    and item.get("workerTurn") == worker.get("turnId")
+                )
+                else ""
+            )
+            question = observation.get("unassignedAction") or observation.get(
+                "question", initial
+            )
+            if (
+                not question
+                or question != data.get("question")
+                or data.get("worker") != worker.get("thread")
+                or data.get("turn") != worker.get("turnId")
+            ):
                 raise ValueError("確認事項がありません")
             with self.db() as db:
                 row = db.execute(
                     "SELECT value FROM settings WHERE key='dismissedQuestions'"
                 ).fetchone()
                 dismissed = json.loads(row["value"]) if row else {}
-                dismissed[item["key"]] = question
+                dismissed[item["key"]] = {
+                    "question": question,
+                    "worker": worker.get("thread"),
+                    "turn": worker.get("turnId"),
+                }
                 store.setting(db, "dismissedQuestions", dismissed)
             return {}
         if name in ("mark", "team-mark"):
@@ -672,6 +743,10 @@ def main():
     reply.add_argument("id")
     worker = sub.add_parser("worker-info")
     worker.add_argument("key")
+    assessment = sub.add_parser("assess")
+    assessment.add_argument("key")
+    assessment.add_argument("worker")
+    assessment.add_argument("turn")
     args = parser.parse_args()
     report = report_at(args.report)
     thread = report_thread(report)
@@ -699,6 +774,51 @@ def main():
         if not line.startswith("http://127.0.0.1:"):
             raise ValueError("画面を開始できません")
         print(line)
+    elif args.operation == "assess":
+        item = next((i for i in report["items"] if i["key"] == args.key), None)
+        if not item:
+            raise ValueError("報告対象ではありません")
+        entry, path = observe.ledger(args.desk, args.key)
+        worker = observe.owner(args.desk, args.key, entry, path)
+        if (
+            worker.get("thread") != args.worker
+            or worker.get("turnId") != args.turn
+            or worker.get("turn") != "completed"
+            or worker.get("status") in ("active", "inProgress")
+        ):
+            raise ValueError("担当または対象ターンが一致しません")
+        source = sys.stdin.read(LIMIT + 1)
+        record = observe.result_record("朝報結果: " + source.strip())
+        if len(source) > LIMIT or not record:
+            raise ValueError("判定の形式が不正です")
+        with store.connect(database(args.desk, thread)) as db:
+            db.execute("BEGIN IMMEDIATE")
+            old = db.execute(
+                "SELECT data FROM assessments WHERE item=? AND worker=? AND turn=?",
+                (args.key, args.worker, args.turn),
+            ).fetchone()
+            merged = {**(json.loads(old["data"]) if old else {}), **record}
+            if not observe.result_record(
+                "朝報結果: " + json.dumps(merged, ensure_ascii=False)
+            ):
+                raise ValueError("判定の形式が不正です")
+            worker["completionTarget"] = observe.completion_scope(entry, worker, merged)
+            assessed = observe.assess(entry, args.key, worker, merged)
+            if not assessed or (
+                merged.get("outcome") == "completed"
+                and assessed["completion"] != "verified"
+            ):
+                raise ValueError("到達の根拠を照合できません")
+            db.execute(
+                "INSERT INTO assessments VALUES (?, ?, ?, ?) ON CONFLICT(item,worker,turn) DO UPDATE SET data=excluded.data",
+                (
+                    args.key,
+                    args.worker,
+                    args.turn,
+                    json.dumps(merged, ensure_ascii=False),
+                ),
+            )
+        print(json.dumps(assessed, ensure_ascii=False))
     elif args.operation == "worker-info":
         if not any(item["key"] == args.key for item in report["items"]):
             raise ValueError("報告対象ではありません")

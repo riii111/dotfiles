@@ -2,6 +2,7 @@
 
 import datetime as dt
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -54,9 +55,17 @@ def validate_report(report):
         for field in ("group", "title", "summary"):
             if not isinstance(item.get(field), str) or not item[field].strip():
                 raise ValueError("報告の必須項目が空")
-        for field in ("question", "detail"):
+        for field in (
+            "question",
+            "detail",
+            "workerTurn",
+            "workerThread",
+            "questionKind",
+        ):
             if field in item and not isinstance(item[field], str):
                 raise ValueError("報告項目が不正")
+        if item.get("questionKind") not in (None, "decision", "action"):
+            raise ValueError("確認事項の種別が不正")
         if not isinstance(item.get("dependencies", []), list):
             raise ValueError("依存関係が不正")
     for item in report["items"]:
@@ -144,11 +153,80 @@ def owner(desk, key, entry, path):
         if not isinstance(turn, dict):
             raise ValueError("担当のターンを確認できない")
         result["turn"] = turn.get("status", "unknown")
+        result["turnId"] = turn.get("id")
+        result["cwd"] = thread.get("cwd")
+        result["createdAt"] = thread.get("createdAt")
+        result["launchTarget"] = request_data.get("completionTarget")
+        result["launchKind"] = (
+            "research"
+            if any(
+                isinstance(ref, str)
+                and ref.endswith("/task-worker/references/research.md")
+                for ref in request_data.get("documentRefs", [])
+            )
+            else "implementation"
+        )
+        result["continuationCount"] = sum(
+            1
+            for attempt in entry.get("attempts", [])
+            if isinstance(attempt, dict) and attempt.get("result") == "continue_sent"
+        )
+        result["hasContinuation"] = result["continuationCount"] > 0
+        if result["hasContinuation"]:
+            result["turnScope"] = continuation_scope(worker, turn)
+        result["turnStartedAt"] = turn.get("startedAt")
         result["reportAt"] = turn.get("completedAt") or turn.get("startedAt")
         message = latest_message(worker, turn)
         if message:
             result["report"] = message
     return result
+
+
+def continuation_scope(thread, turn):
+    ident, seen = turn.get("id"), set()
+    while True:
+        items = turn.get("items", [])
+        if not isinstance(items, list):
+            return None
+        messages = []
+        for item in items:
+            if not isinstance(item, dict) or item.get("type") != "userMessage":
+                continue
+            content = item.get("content")
+            if isinstance(content, list):
+                messages.extend(
+                    part.get("text")
+                    for part in content
+                    if isinstance(part, dict)
+                    and part.get("type") == "text"
+                    and isinstance(part.get("text"), str)
+                )
+        if messages:
+            body = "\n".join(messages)
+            targets = re.findall(
+                r"^進めてよい範囲:[ \t]*(implementation|draft_pr)[ \t]*$",
+                body,
+                re.MULTILINE,
+            )
+            kinds = re.findall(
+                r"^朝報の作業種別:[ \t]*(implementation|research)[ \t]*$",
+                body,
+                re.MULTILINE,
+            )
+            return (
+                {"target": targets[0], "kind": kinds[0]}
+                if len(targets) == len(kinds) == 1
+                else None
+            )
+        cursor = turn.get("nextItemCursor")
+        if not cursor:
+            return None
+        if not isinstance(ident, str) or cursor in seen:
+            return None
+        seen.add(cursor)
+        turn = morning_delivery.older_items(thread, ident, cursor)
+        if not turn:
+            return None
 
 
 def latest_message(thread, turn):
@@ -179,6 +257,235 @@ def latest_message(thread, turn):
         turn = morning_delivery.older_items(thread, ident, cursor)
         if not turn:
             raise ValueError("担当の報告を確認できない")
+
+
+def completion_scope(entry, worker, manual=None):
+    kind = entry.get("kind", "implementation")
+    target = entry.get("completion_target", "draft_pr")
+    if kind != "implementation" or target != "implementation":
+        return None
+    if (
+        worker.get("launchKind", "implementation") == kind
+        and worker.get("launchTarget", worker.get("completionTarget")) == target
+        and not worker.get("hasContinuation")
+    ):
+        return target
+    turn_scope = worker.get("turnScope")
+    if (
+        isinstance(turn_scope, dict)
+        and turn_scope.get("kind") == kind
+        and turn_scope.get("target") == target
+    ):
+        return target
+    scope = (manual or {}).get("scope")
+    if (
+        isinstance(scope, dict)
+        and scope.get("kind") == kind
+        and scope.get("target") == target
+        and isinstance(scope.get("evidence"), str)
+        and scope["evidence"].strip()
+    ):
+        return target
+    return None
+
+
+def completion_evidence(entry, key, worker, commit):
+    if (
+        worker.get("completionTarget") != "implementation"
+        or entry.get("kind", "implementation") != "implementation"
+    ):
+        return None
+    cwd, created, started, finished = (
+        worker.get("cwd"),
+        worker.get("createdAt"),
+        worker.get("turnStartedAt"),
+        worker.get("reportAt"),
+    )
+    if (
+        not isinstance(cwd, str)
+        or not isinstance(commit, str)
+        or not SHA.fullmatch(commit)
+        or any(
+            isinstance(value, bool) or not isinstance(value, (int, float))
+            for value in (created, started, finished)
+        )
+    ):
+        return None
+    path = Path(cwd).resolve()
+    root = (Path.home() / ".codex" / "worktrees").resolve()
+    if root not in path.parents or not (path / ".git").is_file():
+        return None
+    repo = entry.get("implementation_repo") or (
+        key[3:].partition("#")[0] if key.startswith("gh:") else ""
+    )
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
+        return None
+    env = {
+        **os.environ,
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_OPTIONAL_LOCKS": "0",
+    }
+
+    def git(*args):
+        return subprocess.run(
+            ["git", "-c", "core.fsmonitor=false", "-C", str(path), *args],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+            env=env,
+        ).stdout.rstrip("\n")
+
+    try:
+        origin = git("remote", "get-url", "origin")
+        allowed = (
+            f"https://github.com/{repo}",
+            f"https://github.com/{repo}.git",
+            f"git@github.com:{repo}",
+            f"git@github.com:{repo}.git",
+        )
+        if (
+            origin not in allowed
+            or Path(git("rev-parse", "--show-toplevel")).resolve() != path
+        ):
+            return None
+        if git("rev-parse", "HEAD") != commit or git(
+            "status", "--porcelain", "--untracked-files=normal"
+        ):
+            return None
+        branch = git("branch", "--show-current")
+        lines = git(
+            "reflog", "show", "--date=unix", "--format=%H%x09%gD%x09%gs", "HEAD"
+        ).splitlines()
+        rows = [line.split("\t", 2) for line in reversed(lines)]
+        if not branch or not rows or any(len(row) != 3 for row in rows):
+            return None
+        base, selector, initial_message = rows[0]
+        time_match = re.fullmatch(r"HEAD@\{([0-9]+)\}", selector)
+        if (
+            not SHA.fullmatch(base)
+            or initial_message
+            or not time_match
+            or abs(int(time_match.group(1)) - created) > 300
+            or base == commit
+        ):
+            return None
+        switches = [row for row in rows[1:] if row[2].startswith("checkout:")]
+        if (
+            len(switches) != 1
+            or switches[0][0] != base
+            or switches[0][2] != f"checkout: moving from {base} to {branch}"
+        ):
+            return None
+        matching_commits = [
+            row for row in rows[1:] if row[0] == commit and row[2].startswith("commit")
+        ]
+        if not matching_commits:
+            return None
+        commit_time = re.fullmatch(r"HEAD@\{([0-9]+)\}", matching_commits[-1][1])
+        if (
+            not commit_time
+            or not started - 1 <= int(commit_time.group(1)) <= finished + 1
+        ):
+            return None
+        git("merge-base", "--is-ancestor", base, commit)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return {
+        "checkout": str(path),
+        "commit": commit,
+        "base": base,
+        "source": "worktree-reflog",
+        "worker": worker.get("thread"),
+        "turn": worker.get("turnId"),
+        "turnStartedAt": started,
+        "reportAt": finished,
+        "continuationCount": worker.get("continuationCount", 0),
+    }
+
+
+def result_record(report):
+    if not isinstance(report, str):
+        return None
+    lines = re.findall(r"^朝報結果: ([^\r\n]+)$", report, re.MULTILINE)
+    if len(lines) != 1:
+        return None
+    try:
+        value = json.loads(lines[0])
+    except ValueError:
+        return None
+    if not isinstance(value, dict) or value.get("outcome") not in (
+        None,
+        "completed",
+        "stopped",
+        "unknown",
+    ):
+        return None
+    if "outcome" not in value and "question" not in value and "scope" not in value:
+        return None
+    if (
+        "question" in value
+        and value["question"] is not None
+        and (not isinstance(value["question"], str) or not value["question"].strip())
+    ):
+        return None
+    scope = value.get("scope")
+    if scope is not None and (
+        not isinstance(scope, dict)
+        or scope.get("kind") not in ("research", "implementation")
+        or scope.get("target") not in ("implementation", "draft_pr")
+        or not isinstance(scope.get("evidence"), str)
+        or not scope["evidence"].strip()
+    ):
+        return None
+    if value.get("questionKind") not in (None, "decision", "action"):
+        return None
+    if value.get("outcome") == "stopped" and (
+        not isinstance(value.get("reason"), str) or not value["reason"].strip()
+    ):
+        return None
+    return value
+
+
+def assess(entry, key, worker, record):
+    if (
+        worker.get("turn") != "completed"
+        or worker.get("status") in ("active", "inProgress")
+        or not worker.get("turnId")
+        or not isinstance(record, dict)
+    ):
+        return None
+    question = (
+        {"question": record["question"], "questionKind": record.get("questionKind")}
+        if "question" in record
+        else {}
+    )
+    if record.get("outcome") in (None, "unknown"):
+        return {
+            "completion": "unknown",
+            "completionReason": "到達点を確認できません",
+            **question,
+        }
+    if record.get("outcome") == "stopped":
+        return {
+            "completion": "stopped",
+            "completionReason": record["reason"],
+            **question,
+        }
+    proof = completion_evidence(entry, key, worker, record.get("commit"))
+    if not proof:
+        return {
+            "completion": "unknown",
+            "completionReason": "コミットの到達を照合できません",
+            **question,
+        }
+    return {
+        "completion": "verified",
+        "completionReason": "コミット確認済み " + proof["commit"][:12],
+        "evidence": proof,
+        **question,
+    }
 
 
 def crew_states():
@@ -446,12 +753,39 @@ def keep_previous_review(previous, current, reviewer=None):
     current["reviewChecked"] = previous.get("reviewChecked")
 
 
-def observe(desk, item, previous=None, reviews=None):
+def observe(desk, item, previous=None, reviews=None, assessments=None):
     entry, path = ledger(desk, item["key"])
     pr = entry.get("pr") or ""
     previous = previous or {}
     now = dt.datetime.now(dt.timezone.utc).isoformat()
+    unassigned = None
+    if not entry.get("worker_thread") and entry.get("status") == "needs_decision":
+        attempts = [a for a in entry.get("attempts", []) if isinstance(a, dict)]
+        failures = [a for a in attempts if a.get("result") == "failed"]
+        statuses = [a for a in attempts if a.get("result") == "status"]
+        pending_launch = bool(
+            statuses
+            and statuses[-1].get("note") == "running→needs_decision: 起動結果不明"
+        )
+        next_action = entry.get("next_action")
+        if (
+            (
+                pending_launch
+                or (failures and str(failures[-1].get("note", "")).startswith("起動"))
+            )
+            and isinstance(next_action, str)
+            and "App" in next_action
+            and "確認" in next_action
+        ):
+            unassigned = next_action
+        elif (
+            item.get("questionKind") == "action"
+            and item.get("question")
+            and item.get("question") == entry.get("question")
+        ):
+            unassigned = item["question"]
     result = {
+        "unassignedAction": unassigned,
         "status": entry.get("status", "unknown"),
         "next": entry.get("next_action", ""),
         "pr": None,
@@ -491,6 +825,83 @@ def observe(desk, item, previous=None, reviews=None):
             result["pr"] = old if old and old.get("url") == pr else None
             result["prError"] = "PRまたはCIを取得できません"
     worker = result.get("worker") or {}
+    if not result.get("workerError"):
+        record = result_record(worker.get("report"))
+        manual = None
+        for candidate in assessments or []:
+            if candidate.get("worker") == worker.get("thread") and candidate.get(
+                "turn"
+            ) == worker.get("turnId"):
+                manual = result_record("朝報結果: " + candidate.get("data", ""))
+                if manual:
+                    record = result_record(
+                        "朝報結果: "
+                        + json.dumps({**(record or {}), **manual}, ensure_ascii=False)
+                    )
+        worker["completionTarget"] = completion_scope(entry, worker, manual)
+        if not pr:
+            assessment = assess(entry, item["key"], worker, record)
+        elif (
+            record
+            and worker.get("turn") == "completed"
+            and worker.get("status") not in ("active", "inProgress")
+        ):
+            assessment = (
+                {
+                    "question": record["question"],
+                    "questionKind": record.get("questionKind"),
+                }
+                if "question" in record
+                else {}
+            )
+            if record.get("outcome") == "stopped":
+                assessment.update(
+                    completion="stopped", completionReason=record["reason"]
+                )
+        else:
+            assessment = None
+        if assessment:
+            result.update(assessment)
+        elif worker.get("turn") == "completed":
+            result["completionReason"] = "到達点と問いの有無を確認できません"
+        if not pr and (not record or record.get("outcome") is None):
+            prior = previous.get("evidence") or {}
+            if (
+                previous.get("completion") == "verified"
+                and prior.get("worker") == worker.get("thread")
+                and isinstance(worker.get("cwd"), str)
+                and prior.get("checkout") == str(Path(worker["cwd"]).resolve())
+                and type(prior.get("continuationCount")) is int
+                and prior["continuationCount"] == worker.get("continuationCount", 0)
+                and entry.get("kind", "implementation") == "implementation"
+                and entry.get("completion_target", "draft_pr") == "implementation"
+            ):
+                proof_worker = {
+                    **worker,
+                    "turnId": prior.get("turn"),
+                    "turnStartedAt": prior.get("turnStartedAt"),
+                    "reportAt": prior.get("reportAt"),
+                    "completionTarget": "implementation",
+                }
+                proof = completion_evidence(
+                    entry, item["key"], proof_worker, prior.get("commit")
+                )
+                if proof:
+                    result.update(
+                        completion="verified",
+                        completionReason="コミット確認済み " + proof["commit"][:12],
+                        evidence=proof,
+                    )
+        if (
+            not record
+            and worker.get("turn") == "completed"
+            and worker.get("status") not in ("active", "inProgress")
+        ):
+            known, question, kind = morning_delivery.question_state(
+                worker.get("report") or ""
+            )
+            if known:
+                result.update(question=question, questionKind=kind)
     if result.get("workerError") or result.get("prError"):
         keep_previous_review(previous, result)
         result["reviewError"] = (

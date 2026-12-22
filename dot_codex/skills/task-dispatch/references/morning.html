@@ -762,11 +762,12 @@
     #back { display: none; }
     .thread { border-radius: 4px; }
     .workspace { display: block; position: relative; }
-    #board { display: grid; grid-template-columns: repeat(4, minmax(14rem, 1fr)); gap: 12px; height: 100%; overflow: auto; }
-    .column { min-width: 0; overflow-y: auto; padding: 10px; background: var(--panel); }
+    #board { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); align-content: start; gap: 12px; height: 100%; overflow: auto; }
+    .column { min-width: 0; padding: 10px; background: var(--panel); }
     .column h2 { font-size: .9rem; margin-bottom: 8px; }
     .column article { border-top: 1px solid var(--line); padding: 4px; }
-    #detail { display: none; position: absolute; inset: 0 0 0 auto; width: min(42rem, 65%); background: var(--panel); box-shadow: -8px 0 20px #11111b22; z-index: 2; }
+    #detail { display: none; background: var(--panel); }
+    .workspace.show-detail { display: grid; grid-template-columns: minmax(0, 1fr) minmax(20rem, 40%); }
     .workspace.show-detail #detail { display: block; }
     #back { display: inline-flex; }
     #filters { display: none; }
@@ -775,6 +776,7 @@
     .column h2 { padding: 4px 5px; }
     .column article { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 9px; }
     .column article.selected { border-color: var(--accent); }
+    .column article:hover, .column article:focus-visible { outline: 2px solid var(--accent); cursor: pointer; }
     .column .line { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 8px; padding: 0; }
     .line .card-group { color: var(--subtle); font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .line .openrow { grid-column: 1 / -1; font-size: 1rem; font-weight: 650; }
@@ -789,20 +791,20 @@
     .conversation > a { display: inline-flex; margin-right: 12px; }
     .conversation .actions { margin: 8px 0; }
     .conversation .links { display: flex; gap: 5px 12px; flex-wrap: wrap; }
-    @media (max-width: 760px) {
-      #filters { display: flex; }
+    @media (max-width: 600px) {
+      #filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
       #board { display: block; }
       .column { display: none; height: 100%; }
-      .column.current { display: block; }
+      .column.current { display: block; overflow-y: auto; }
       .column h2 { display: none; }
       #filters button { min-width: 0; white-space: nowrap; }
       #filters span { font-size: .75rem; }
       #filters strong { padding: 1px 4px; }
       #detail { position: fixed; inset: 0; width: 100%; height: 100dvh; box-shadow: none; z-index: 4; }
     }
-    @media (max-width: 760px) {
+    @media (max-width: 600px) {
       body { padding: 15px 10px; }
-      .workspace { display: block; height: max(280px, calc(100dvh - 225px)); }
+      .workspace, .workspace.show-detail { display: block; height: max(280px, calc(100dvh - 225px)); }
       #board { height: 100%; }
       #detail { display: none; border: 0; padding: 0 10px; }
       .workspace.show-detail #board { visibility: hidden; }
@@ -815,14 +817,14 @@
       <h1>今日の状況</h1>
       <div class="row">
         <small id="stamp"></small>
-        <button class="secondary" id="refresh">更新</button>
+        <button class="icon" id="refresh" aria-label="一覧を更新" title="担当・PR・CIの情報を更新">↻</button>
         <button class="icon" id="theme" aria-label="配色を切り替える">◐</button>
       </div>
     </div>
   </header>
   <nav id="filters" aria-label="表示の切り替え"></nav>
   <div class="bar">
-    <button id="scope" class="muted">フィルター</button>
+    <button id="scope" class="secondary">フィルター</button>
     <button id="next-unread" class="link">次の未読</button>
     <button id="missing" class="warn"></button>
   </div>
@@ -882,8 +884,9 @@
       selected = null,
       showingDetail = false,
       activeColumn = "self";
-    const openReports = new Set(),
+    const closedReports = new Set(),
       columnScroll = new Map(),
+      detailPositions = new Map(),
       sending = new Set(),
       dirty = new Map(),
       timers = new Map(),
@@ -941,16 +944,25 @@
     const requests = (item) =>
       state.consultations.filter((r) => r.item === item.key);
     const unread = (item) => requests(item).some((r) => r.state === "unread");
-    const reportQuestion = (item) =>
-      !!item.question && state.dismissedQuestions?.[item.key] !== item.question;
+    const questionText = (item) => {
+      const obs = item.observation || {}, worker = obs.worker || {};
+      const q = obs.unassignedAction || (Object.hasOwn(obs, "question") ? obs.question :
+        (item.workerThread && item.workerThread === worker.thread && item.workerTurn && item.workerTurn === worker.turnId ? item.question : null));
+      if (!q) return null;
+      if (requests(item).some((r) => r.worker === worker.thread && r.turn === worker.turnId && r.decision === q)) return null;
+      return q;
+    };
+    const reportQuestion = (item) => {
+      const q = questionText(item), dismissed = state.dismissedQuestions?.[item.key], worker = item.observation?.worker || {};
+      if (!q) return false;
+      if (typeof dismissed === "string") return !(item.workerThread === worker.thread && item.workerTurn && item.workerTurn === worker.turnId && dismissed === q);
+      return !(dismissed?.question === q && dismissed?.worker === (worker.thread || null) && dismissed?.turn === (worker.turnId || null));
+    };
     const waiting = (item) =>
       reportQuestion(item) ||
       requests(item).some((r) => r.decision && r.state !== "closed");
     const active = (item) =>
-      ["active", "inProgress"].includes(item.observation?.worker?.status) ||
-      requests(item).some((r) =>
-        ["reserved", "sent", "unknown"].includes(r.state),
-      );
+      ["active", "inProgress"].includes(item.observation?.worker?.status);
     const hasSuccessor = (item) =>
       state.items.some(
         (i) =>
@@ -958,17 +970,12 @@
           i.dependencies?.includes(item.key) &&
           i.observation?.pr?.state !== "MERGED",
       );
+    const questionKnown = (item) => Object.hasOwn(item.observation || {}, "question") ||
+      !!(item.workerThread && item.workerThread === item.observation?.worker?.thread && item.workerTurn && item.workerTurn === item.observation?.worker?.turnId);
     const done = (item) =>
-      !item.error && !item.observation?.workerError && !item.observation?.reviewError &&
-      (item.observation?.pr?.state === "MERGED" ||
-        (!item.observation?.pr &&
-          item.observation?.status === "done" &&
-          !item.error)) &&
-      !unread(item) &&
-      !waiting(item) &&
-      !active(item) &&
-      !draft(item.key).body &&
-      !hasSuccessor(item);
+      questionKnown(item) && !item.error && !item.observation?.workerError && !item.observation?.reviewError &&
+      (item.observation?.pr?.state === "MERGED" || item.observation?.completion === "verified") &&
+      !waiting(item) && !active(item);
     function status(item) {
       const obs = item.observation || {},
         p = obs.pr,
@@ -988,21 +995,22 @@
           (obs.workerError ? "前回確認: " : "") +
             "担当の報告あり",
         );
+      if (requests(item).some((r) => ["reserved", "unknown"].includes(r.state))) parts.push("相談の送達を確認中");
+      else if (requests(item).some((r) => r.state === "sent")) parts.push("相談の回答待ち");
       if (obs.review?.stage)
         parts.push((obs.reviewError ? "前回確認: " : "") + obs.review.stage);
       if (item.error) parts.push("取得できません");
       return parts.join(" · ");
     }
     function priorityStatus(item) {
-      const p = item.observation?.pr;
-      if (p?.merge === "DIRTY") return ["競合", true];
-      if (p?.ci?.includes("CI失敗")) return [(p.ciStale ? "前回確認: " : "") + "CI失敗", true];
-      if (unread(item)) return ["未読の回答", false];
-      if (waiting(item)) return ["判断待ち", false];
-      if (active(item)) return ["対応中", false];
-      if (done(item)) return ["完了", false];
-      if (column(item) === "ci") return ["CI・マージ待ち", false];
-      return ["要確認", false];
+      const requested = requests(item).find((r) => r.decision && r.state !== "closed");
+      const kind = requested ? requested.decisionKind : (item.observation?.unassignedAction ? "action" : item.observation?.questionKind || item.questionKind);
+      const selfLabel = kind === "decision" ? "判断待ち" : kind === "action" ? "操作依頼" : "確認事項";
+      const pull = item.observation?.pr;
+      if (!["self", "stopped"].includes(column(item)) && pull?.merge === "DIRTY") return ["競合", true];
+      if (!["self", "stopped"].includes(column(item)) && pull?.ci?.includes("CI失敗")) return [(pull.ciStale ? "前回確認: " : "") + "CI失敗", true];
+      const labels = {self: selfLabel, work: "対応中", stopped: "停止", ci: "CI・マージ待ち", done: "完了", unknown: "状態未確認"};
+      return [labels[column(item)], column(item) === "stopped"];
     }
     function repository(pr) {
       try {
@@ -1020,24 +1028,27 @@
       a.rel = "noopener noreferrer";
       return a;
     }
-    const columns = [["self", "自分の番"], ["work", "担当が対応中"], ["ci", "CI・マージ待ち"], ["done", "完了"]];
+    const columns = [["self", "自分の番"], ["work", "担当が対応中"], ["stopped", "停止"], ["ci", "CI・マージ待ち"], ["done", "完了"], ["unknown", "状態未確認"]];
     function column(item) {
-      if (unread(item) || waiting(item)) return "self";
+      if (waiting(item)) return "self";
       const obs = item.observation || {}, p = obs.pr;
-      if (item.error || obs.workerError || obs.reviewError) return "self";
+      if (obs.workerError || (!obs.worker && item.error)) return "unknown";
       if (active(item)) return "work";
       if (done(item)) return "done";
-      if (!p || p.state !== "OPEN" || p.draft || !p.ci || p.ciStale || /未取得|未確認|未完了|キャンセル|失敗/.test(p.ci) || p.merge === "DIRTY") return "self";
-      if (/CI実行中|CI実行待ち/.test(p.ci)) return "ci";
-      return ["CLEAN", "BLOCKED", "BEHIND", "UNSTABLE", "HAS_HOOKS"].includes(p.merge) ? "ci" : "self";
+      if (obs.completion === "stopped") return "stopped";
+      if (item.error || obs.reviewError) return "unknown";
+      if (!questionKnown(item)) return "unknown";
+      if (p?.state === "OPEN" && !p.draft && p.ci && !p.ciStale && !/未取得|未確認|未完了|キャンセル|失敗/.test(p.ci) && p.merge !== "DIRTY") return "ci";
+      return "unknown";
     }
     function boardItems(key) {
       return state.items.filter((i) => !state.excluded.includes(i.group) && column(i) === key && (!state.hideDone || key !== "done"));
     }
     function head() {
       const all = state.items.filter((i) => !state.excluded.includes(i.group));
-      const shortNames = {self: "自分の番", work: "対応中", ci: "CI待ち", done: "完了"};
-      const filters = columns.map(([key]) => [key, shortNames[key], boardItems(key).length]);
+      const shortNames = {self: "自分の番", work: "対応中", stopped: "停止", ci: "CI待ち", done: "完了", unknown: "未確認"};
+      const filters = columns.map(([key]) => [key, shortNames[key], boardItems(key).length]).filter(([, , count]) => count);
+      if (!filters.some(([key]) => key === activeColumn) && filters.length) activeColumn = filters[0][0];
       $("#filters").replaceChildren(
         ...filters.map(([key, name, count]) => {
           const b = button(
@@ -1056,10 +1067,11 @@
       $("#stamp").textContent = state.refreshing
         ? "更新中"
         : lastStamp
-          ? "一覧更新 " + shortTime(lastStamp)
+          ? shortTime(lastStamp)
           : "未確認";
       $("#stamp").title = lastStamp ? new Date(lastStamp).toLocaleString() : "";
       $("#refresh").disabled = state.refreshing;
+      $("#next-unread").hidden = !all.some(unread);
       const errors = all.filter((i) => i.error).length;
       $("#missing").textContent = errors ? "未取得 " + errors + "件" : "";
       $("#missing").onclick = () =>
@@ -1075,16 +1087,15 @@
       const merged = all.filter((i) =>
         (state.recentMerged || []).includes(i.key),
       ).length;
-      $("#notice").textContent = merged
-        ? "前回からマージ済み " + merged + "件"
-        : "";
+      const changed = (state.recentChanges || []).filter((change) => change && typeof change === "object" && all.some((i) => i.key === change.key));
+      $("#notice").textContent = [merged ? "マージ済み " + merged + "件" : "", changed.length ? "更新: " + changed.map((change) => all.find((i) => i.key === change.key).title + "（" + change.labels.join("・") + "）").join("、") : ""].filter(Boolean).join(" · ");
       $("#total").replaceChildren(
         node(
           "b",
           "残り " + all.filter((i) => !done(i)).length + "件",
           "purple",
         ),
-        node("small", "　対象 " + all.length + "件"),
+        node("small", "　自分の番 " + all.filter((i) => column(i) === "self").length + "件　対象 " + all.length + "件"),
       );
       $("#team").textContent = state.team.some((r) => r.state === "unread")
         ? "統括役から回答"
@@ -1158,8 +1169,7 @@
         if (["unread", "read"].includes(r.state)) {
           const actions = node("div", undefined, "row actions");
           actions.append(
-            button("追加で質問", () => compose("質問")),
-            button("修正を依頼", () => compose("修正依頼")),
+            button("続けて相談", () => compose()),
             button("確認を終える", () => transition(r.id, "closed")),
           );
           if (r.state === "unread")
@@ -1186,7 +1196,7 @@
         bar = node("div", undefined, "bar");
       bar.append(
         node("b", "担当との相談"),
-        node("small", worker.title || "担当未確定"),
+        node("small", worker.title || (worker.thread ? "担当" : "担当未確定")),
       );
       thread.append(bar);
       if (worker.thread) {
@@ -1204,37 +1214,14 @@
         );
         thread.append(name);
       }
-      history(item, thread, (name) => {
-        mode = name;
-        pendingSubmission = null;
-        saveDraft(item.key, textarea.value, mode);
-        for (const b of choices.children)
-          b.className = b.textContent === mode ? "secondary" : "muted";
-        textarea.focus();
-      });
-      const d = draft(item.key),
-        choices = node("div", undefined, "choices"),
-        textarea = node("textarea");
+      history(item, thread, () => textarea.focus());
+      const d = draft(item.key), textarea = node("textarea");
       textarea.setAttribute("aria-label", item.title + "への相談");
       textarea.value = d.body;
       textarea.placeholder = "相談内容を書く";
-      let mode = d.mode;
+      const mode = "相談";
       let pendingSubmission = null;
-      for (const name of ["質問", "修正依頼"])
-        choices.append(
-          button(
-            name,
-            () => {
-              mode = name;
-              pendingSubmission = null;
-              saveDraft(item.key, textarea.value, mode);
-              for (const b of choices.children)
-                b.className = b.textContent === mode ? "secondary" : "muted";
-            },
-            mode === name ? "secondary" : "muted",
-          ),
-        );
-      thread.append(choices, textarea);
+      thread.append(textarea);
       const tools = node("div", undefined, "bar"),
         saved = node("small", d.body ? "下書きあり" : "この端末に保存");
       const send = button(
@@ -1253,6 +1240,7 @@
               displayed,
             };
           try {
+            saveDraft(item.key, textarea.value, mode);
             await flushDraft(item.key);
             const result = await post("send", pendingSubmission);
             if (result.reused)
@@ -1286,12 +1274,13 @@
       textarea.onblur = () => {
         flushDraft(item.key).catch(() => {});
       };
-      tools.append(saved, send);
+      tools.append(saved);
+      if (worker.sendable) tools.append(send);
       if (busy) thread.append(node("p", "同じ担当への依頼が回答待ちです。下書きは保存できます。", "warn"));
-      else if (!worker.sendable) thread.append(node("p", worker.reason || "担当に送信できません。", "warn"));
+      else if (!worker.sendable) thread.append(node("p", worker.reason || "担当が未確定です。統括役に相談してください。", "warn"));
       if (!worker.sendable)
         tools.append(
-          button("質問をコピー", () => copyText(textarea.value), "link"),
+          button("相談をコピー", () => copyText(textarea.value), "link"),
         );
       thread.append(tools);
       container.append(thread);
@@ -1312,50 +1301,58 @@
             ? link(issue, "#" + item.key.split("#").pop() + " ↗")
             : node("small", "調査"),
       );
-      const title = button(
-        item.title,
-        () => {
-          if (selected !== item.key) $("#detail").scrollTop = 0;
-          selected = item.key;
-          showingDetail = true;
-          render();
-        },
-        "openrow",
-      );
-      title.setAttribute("aria-current", String(selected === item.key));
+      const open = () => {
+        if (selected && showingDetail) detailPositions.set(selected, $("#detail").scrollTop);
+        const position = selected === item.key && showingDetail ? $("#detail").scrollTop : detailPositions.get(item.key) || 0;
+        selected = item.key;
+        showingDetail = true;
+        interacting = false;
+        render();
+        $("#detail").scrollTop = position;
+      };
+      const title = node("span", item.title, "openrow");
+      if (!detailOnly) {
+        article.tabIndex = 0;
+        article.setAttribute("role", "button");
+        article.setAttribute("aria-label", item.title + "の詳細を開く");
+        article.onclick = (event) => { if (!event.target.closest("a")) open(); };
+        article.onkeydown = (event) => {
+          if (event.target === article && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); open(); }
+        };
+      }
       const [label, error] = priorityStatus(item);
-      row.append(title, node("span", label, error ? "stage error" : "stage " + (label === "判断待ち" ? "wait" : label === "対応中" ? "work" : "")));
+      row.append(title, node("span", label, error ? "stage error" : "stage " + (["判断待ち", "操作依頼", "確認事項"].includes(label) ? "wait" : label === "対応中" ? "work" : "")));
+      if (item.error) row.append(node("small", "情報未取得", "warn"));
+      if (["self", "stopped"].includes(column(item)) && p?.merge === "DIRTY") row.append(node("small", "競合", "warn"));
+      if (["self", "stopped"].includes(column(item)) && p?.ci?.includes("CI失敗")) row.append(node("small", (p.ciStale ? "前回確認: " : "") + "CI失敗", "warn"));
       if (selected === item.key) article.className = "selected";
       article.append(row);
       const decisions = requests(item).filter((r) => r.decision && r.state !== "closed");
-      const summary = decisions[0]?.decision || (reportQuestion(item) && item.question) || item.summary;
+      const summary = decisions[0]?.decision || (reportQuestion(item) && questionText(item)) || (column(item) === "work" ? item.observation?.review?.stage : column(item) === "stopped" ? item.observation?.completionReason : column(item) === "unknown" ? item.error || (item.observation?.pr?.merge === "DIRTY" ? "競合を解消する必要があります" : item.observation?.pr?.ci?.includes("CI失敗") ? item.observation.pr.ci : "") || item.observation?.completionReason || "到達点を確認できません" : column(item) === "ci" ? item.observation?.pr?.ci : "");
       if (summary) article.append(node("p", summary, "hint excerpt"));
-      for (const r of requests(item).filter((r) => r.state === "unread" && r.answer))
-        article.append(node("p", "未読の回答: " + r.answer, "hint excerpt"));
+
       if (detailOnly) {
         article.replaceChildren();
         article.className = "";
         const heading = node("div", undefined, "detail-head");
-        const back = button("← 一覧に戻る", () => { showingDetail = false; render(); }, "link");
+        const back = button("← 一覧に戻る", () => { closeDetail(); }, "link");
         back.id = "back";
         heading.append(back, node("h2", item.title));
         article.append(heading);
         const body = node("div", undefined, "body");
+        if (item.observation?.completionReason) body.append(node("p", item.observation.completionReason, "hint"));
         body.append(node("p", status(item), "hint"));
-        if (item.summary) body.append(node("p", item.summary, "hint"));
         if (reportQuestion(item)) {
           const question = node("div", undefined, "hint wait");
-          question.append(node("p", item.question), button("この問いを解決済みにする", async () => {
-            await post("dismiss-question", { item: item.key });
+          question.append(node("p", questionText(item)), button("この問いを解決済みにする", async () => {
+            await post("dismiss-question", { item: item.key, question: questionText(item), worker: item.observation?.worker?.thread, turn: item.observation?.worker?.turnId });
             await load();
           }));
           body.append(question);
         }
         for (const r of decisions) body.append(node("p", r.decision, "hint wait"));
         if (item.dependencies?.length) body.append(node("p", "依存関係: " + item.dependencies.map((key) => state.items.find((i) => i.key === key)?.title || key).join("、"), "hint"));
-        if (item.observation?.next)
-          body.append(node("p", "次の対応：" + item.observation.next, "desc"));
-        if (item.detail) body.append(node("p", item.detail, "desc"));
+
         if (item.error)
           body.append(node("p", "取得失敗：" + item.error, "warn"));
         if (p) {
@@ -1379,17 +1376,23 @@
           );
         if (item.observation?.worker?.report) {
           const report = node("details", undefined, "thread");
-          report.open = openReports.has(item.key);
+          report.open = !closedReports.has(item.key);
           report.ontoggle = () => {
             if (!report.isConnected) return;
-            report.open ? openReports.add(item.key) : openReports.delete(item.key);
+            report.open ? closedReports.delete(item.key) : closedReports.add(item.key);
           };
           report.append(
             node("summary", "担当の最新報告（取得分）"),
-            node("p", item.observation.worker.report, "msg"),
+            node("p", item.observation.worker.report.replace(/^朝報結果: [^\r\n]*\r?\n?/gm, "").trim(), "msg"),
           );
           body.append(report);
         }
+        const original = node("details", undefined, "thread");
+        original.append(node("summary", "朝報作成時の記録"), node("p", item.summary || "", "msg"));
+        if (item.question) original.append(node("p", "朝報時の確認事項：" + item.question, "msg"));
+        if (item.detail) original.append(node("p", item.detail, "msg"));
+        if (item.observation?.next) original.append(node("p", "台帳の着手指示：" + item.observation.next, "msg"));
+        body.append(original);
         editor(item, body);
         article.append(body);
       }
@@ -1409,16 +1412,16 @@
         return;
       }
       const boardScroll = board.scrollTop, detailScroll = detail.scrollTop;
-      for (const section of board.querySelectorAll(".column")) columnScroll.set(section.dataset.column, section.scrollTop);
+      for (const section of board.querySelectorAll(".column")) if (section.offsetParent !== null) columnScroll.set(section.dataset.column, section.scrollTop);
       $("#workspace").classList.toggle("show-detail", showingDetail);
       const fragment = document.createDocumentFragment();
       for (const [key, name] of columns) {
         const items = boardItems(key);
+        if (!items.length) continue;
         const section = node("section", undefined, "column" + (activeColumn === key ? " current" : ""));
         section.dataset.column = key;
         section.append(node("h2", name + " · " + items.length + "件"));
         for (const item of items) section.append(card(item));
-        if (!items.length) section.append(node("p", "項目はありません", "muted"));
         fragment.append(section);
       }
       board.replaceChildren(fragment);
@@ -1635,6 +1638,19 @@
         notify(e);
       }
     }
+    function closeDetail() {
+      if (selected) detailPositions.set(selected, $("#detail").scrollTop);
+      showingDetail = false;
+      selected = null;
+      interacting = false;
+      render();
+    }
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && showingDetail && !$("#modal").open) closeDetail();
+    });
+    document.addEventListener("click", (event) => {
+      if (showingDetail && !$("#modal").open && !event.target.closest("#detail, #modal, article, button, a")) closeDetail();
+    });
     $("#detail").onpointerdown = () => { interacting = true; };
     document.addEventListener("click", () => { interacting = false; }, true);
     document.addEventListener("pointerup", () => { setTimeout(() => { interacting = false; }, 0); });
@@ -1643,11 +1659,13 @@
       const items = state.items.filter((i) => !state.excluded.includes(i.group) && unread(i));
       if (!items.length) return;
       const index = items.findIndex((i) => i.key === selected);
-      $("#detail").scrollTop = 0;
+      if (selected && showingDetail) detailPositions.set(selected, $("#detail").scrollTop);
       selected = items[(index + 1) % items.length].key;
+      const position = detailPositions.get(selected) || 0;
       activeColumn = column(items[(index + 1) % items.length]);
       showingDetail = true;
       render();
+      $("#detail").scrollTop = position;
     };
     $("#scope").onclick = scope;
     $("#team").onclick = team;

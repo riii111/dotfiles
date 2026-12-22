@@ -30,6 +30,10 @@ def connect(path):
             error TEXT
         );
         CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS assessments (
+            item TEXT NOT NULL, worker TEXT NOT NULL, turn TEXT NOT NULL, data TEXT NOT NULL,
+            PRIMARY KEY (item, worker, turn)
+        );
         CREATE TABLE IF NOT EXISTS team_requests (
             id TEXT PRIMARY KEY, report_thread TEXT NOT NULL, targets TEXT NOT NULL,
             body TEXT NOT NULL, state TEXT NOT NULL, answer TEXT, created REAL NOT NULL,
@@ -42,7 +46,7 @@ def connect(path):
 
 
 def save_draft(db, item, body, mode="質問"):
-    if mode not in ("質問", "修正依頼"):
+    if mode not in ("質問", "修正依頼", "相談"):
         raise ValueError("invalid mode")
     with db:
         db.execute(
@@ -67,7 +71,7 @@ def reserve(
         isinstance(v, str) and v.strip() for v in (request_id, item, worker, body)
     ):
         raise ValueError("missing consultation field")
-    if mode not in ("質問", "修正依頼"):
+    if mode not in ("質問", "修正依頼", "相談"):
         raise ValueError("invalid mode")
     with db:
         old = db.execute(

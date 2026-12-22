@@ -86,17 +86,44 @@ def prompt(ident, item, head, body, mode, pr=None, base=None):
         + "\n\nこの相談からGitHubへの投稿やマージの許可を推測しないでください。"
         + "方針が変わった場合や合意が他のPRに影響する場合は、対象PR・決定・影響を元の正規の統括役に報告し、会話全文は転送しないでください。"
         + "報告を届けられなかった場合は最終回答で明示してください。"
-        + "\n\n本人が決める具体的な問いが残る場合は、最終回答に「朝報の確認事項: 」から始まる1行で示してください。"
+        + (
+            "\n質問には回答し、明確な修正依頼は許可範囲で実施してください。変更意図が曖昧な場合は着手前に確認してください。本人の判断が必要なら「朝報の確認事項（判断）: 」、操作が必要なら「朝報の確認事項（操作）: 」で1行にしてください。いずれもなければ「朝報の確認事項（なし）」と1行で書いてください。"
+            if mode == "相談"
+            else ""
+        )
+        + (
+            ""
+            if mode == "相談"
+            else "\n\n本人が決める具体的な問いが残る場合は、最終回答に「朝報の確認事項: 」から始まる1行で示してください。"
+        )
         + "\n最後に次の1行をそのまま添えてください。\n朝報の依頼番号: "
         + ident
     )
 
 
-def decision(text):
+def question_state(text):
     matches = re.findall(
-        r"^朝報の確認事項[:：][ \t]*(\S[^\r\n]{0,159})[ \t]*$", text, re.MULTILINE
+        r"^朝報の確認事項(?:（(判断|操作|なし)）)?(?:[:：][ \t]*(\S[^\r\n]{0,159})[ \t]*)?$",
+        text,
+        re.MULTILINE,
     )
-    return matches[0].strip() if len(matches) == 1 else None
+    if len(matches) != 1:
+        return False, None, None
+    kind, body = matches[0]
+    if kind == "なし" and not body:
+        return True, None, None
+    if kind == "なし" or not body:
+        return False, None, None
+    return True, body.strip(), {"判断": "decision", "操作": "action"}.get(kind)
+
+
+def decision_data(text):
+    _, body, kind = question_state(text)
+    return body, kind
+
+
+def decision(text):
+    return decision_data(text)[0]
 
 
 def receipt_state(text, ident):

@@ -27,7 +27,8 @@
 
 - 台帳処理が返す `last_kind` と今の `kind` が違えば新しい到達点と、調査なら[調査手順](../../task-worker/references/research.md)の絶対パス、実装なら調査限定の解除を明記する。
 - 実装は毎回[到達点](item.md#completion_target)と決定メモの通知条件を伝える。
-  `implementation` なら実装・検証・commitまででPRを作らないと明示する。
+  `進めてよい範囲: <到達点>` と `朝報の作業種別: <kind>` をそれぞれ1行に記し、`implementation` なら実装・検証・commitまででPRを作らないと明示する。
+- [朝報用の結果](morning-result.md)の絶対パスを参照文書に含める。
 
 ## 送信
 
