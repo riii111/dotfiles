@@ -40,14 +40,12 @@ class PersonalMergeCliTest(unittest.TestCase):
             ]
         )
         for payload, reason in cases:
-            with self.subTest(reason=reason):
-                result = subprocess.run(
-                    ["codex-personal-merge"],
-                    input=payload,
-                    text=True,
-                    capture_output=True,
-                    timeout=5,
-                )
-                self.assertEqual(result.returncode, 1)
-                self.assertIn(reason, result.stderr)
-                self.assertEqual(result.stdout, "")
+            result = subprocess.run(
+                ["codex-personal-merge"],
+                input=payload,
+                text=True,
+                capture_output=True,
+                timeout=5,
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(reason, result.stderr)

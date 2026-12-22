@@ -82,16 +82,21 @@ async test "merge and auto preserve the receipt and verify every head" {
             let head = if failure == "before" && snapshots == 2 { b } else { a }
             response(head, "riii111/example", false)
           }
-          Merge(_) => {
+          Merge(_) | Auto(_, _) => {
+            if !sent.is_empty() {
+              raise Refused("duplicate submission")
+            }
             sent = gh_args(op)
-            { "uuid": "request-id" }
-          }
-          Auto(_, _) => {
-            sent = gh_args(op)
-            {
-              "data": {
-                "enablePullRequestAutoMerge": { "pullRequest": { "id": "pr2" } },
-              },
+            if mode == "merge" {
+              { "uuid": "request-id" }
+            } else {
+              {
+                "data": {
+                  "enablePullRequestAutoMerge": {
+                    "pullRequest": { "id": "pr2" },
+                  },
+                },
+              }
             }
           }
           Result(_, target) => {
