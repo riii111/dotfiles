@@ -224,7 +224,11 @@ class MorningReportTest(unittest.TestCase):
             action["id"] = str(uuid.uuid4())
             self.app.action("question-answer", action)
             with self.app.db() as db:
+                sent = db.execute(
+                    "SELECT body FROM consultations WHERE id=?", (action["id"],)
+                ).fetchone()
                 store.delivery(db, action["id"], "sent", "reply-turn")
+            self.assertEqual(sent["body"], "対象の問い: 変更する？\n回答: 保留する")
             row = self.app.state()["questions"][0]
             self.assertEqual(row["state"], "open")
             self.assertTrue(row["answer"]["hold"])
@@ -1176,9 +1180,16 @@ class MorningReportTest(unittest.TestCase):
             self.assertTrue(sent.wait(2))
             self.app.send(data)
             deadline = time.monotonic() + 2
-            while not poll.called and time.monotonic() < deadline:
+            while time.monotonic() < deadline:
+                with self.app.db() as db:
+                    state = db.execute(
+                        "SELECT state FROM consultations WHERE id=?", (ident,)
+                    ).fetchone()["state"]
+                if state == "unknown":
+                    break
                 time.sleep(0.01)
-            self.assertTrue(poll.called)
+            self.assertEqual(state, "unknown")
+            poll.assert_not_called()
             with self.app.db() as db:
                 db.execute(
                     "UPDATE consultations SET state='unread' WHERE id=?", (ident,)
@@ -1214,8 +1225,6 @@ class MorningReportTest(unittest.TestCase):
             store.delivery(db, ident, "unknown", "same-turn")
         with (
             patch.object(report.delivery, "observe_turn") as observe_turn,
-            patch.object(report.time, "sleep", side_effect=InterruptedError),
-            self.assertRaises(InterruptedError),
         ):
             self.app._poll(ident)
         observe_turn.assert_not_called()
@@ -1247,8 +1256,6 @@ class MorningReportTest(unittest.TestCase):
         with (
             patch.object(report.delivery, "find_delivery") as find_delivery,
             patch.object(report.delivery, "find_receipt") as find_receipt,
-            patch.object(report.time, "sleep", side_effect=InterruptedError),
-            self.assertRaises(InterruptedError),
         ):
             self.app._poll(ident)
         find_delivery.assert_not_called()
@@ -1259,42 +1266,43 @@ class MorningReportTest(unittest.TestCase):
             ).fetchone()
         self.assertEqual((row["state"], row["answer"]), ("unknown", None))
 
-    def test_question_answer_sends_only_question_and_answer(self):
-        ident = str(uuid.uuid4())
-        body = "対象の問い: 続けますか？\n回答: 保留する"
-        with self.app.db() as db:
-            store.reserve(
-                db,
-                ident,
-                KEY,
-                "worker",
-                HEAD,
-                body,
-                "相談",
-                "before",
-                PR,
-                BASE,
-                wire_format="raw",
+    def test_only_recoverable_deliveries_are_polled(self):
+        rows = [
+            (str(uuid.uuid4()), state, fmt)
+            for state, fmt in (
+                ("unknown", "raw"),
+                ("unknown", "legacy"),
+                ("sent", "raw"),
             )
+        ]
+        with self.app.db() as db:
+            for ident, state, fmt in rows:
+                store.reserve(db, ident, KEY, ident, HEAD, "body", wire_format=fmt)
+                store.delivery(db, ident, state, "after")
+        expected = {rows[1][0], rows[2][0]}
+        with patch.object(self.app, "start_poll") as poll:
+            self.app.state()
+            self.assertEqual({call.args[0] for call in poll.call_args_list}, expected)
+        with patch.object(report.App, "start_poll") as poll:
+            report.App(self.desk, self.path, "thread")
+            self.assertEqual({call.args[0] for call in poll.call_args_list}, expected)
         with (
-            patch.object(
-                report.delivery, "send", return_value=("sent", "after")
-            ) as send,
-            patch.object(self.app, "start_poll"),
+            patch.object(report.delivery, "send", return_value=("unknown", None)),
+            patch.object(self.app, "start_poll") as poll,
         ):
             self.app._send(
-                ident,
+                rows[0][0],
                 {"key": KEY},
                 "worker",
                 HEAD,
-                body,
+                "body",
                 "相談",
                 PR,
                 BASE,
                 "before",
                 "raw",
             )
-        send.assert_called_once_with("worker", body)
+            poll.assert_not_called()
 
     def test_raw_distinct_turn_accepts_plain_final_answer(self):
         ident = str(uuid.uuid4())

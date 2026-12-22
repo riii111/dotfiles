@@ -59,6 +59,10 @@ def text(value, maximum=16000):
     return value
 
 
+def should_poll(state, wire_format):
+    return state == "sent" or (state == "unknown" and wire_format != "raw")
+
+
 def reconciliation_target(item, row):
     if not row:
         return None
@@ -112,10 +116,11 @@ class App:
                 "UPDATE reconciliation SET state='delivery_unknown', reason='統括役への送達を確認できないため、送達を確認してから照合を再開する' WHERE state='reserved'"
             )
             rows = db.execute(
-                "SELECT id FROM consultations WHERE state IN ('sent', 'unknown')"
+                "SELECT id, state, wire_format FROM consultations WHERE state IN ('sent', 'unknown')"
             ).fetchall()
         for row in rows:
-            self.start_poll(row["id"])
+            if should_poll(row["state"], row["wire_format"]):
+                self.start_poll(row["id"])
 
     @contextlib.contextmanager
     def db(self):
@@ -180,7 +185,7 @@ class App:
                 for row in db.execute("SELECT * FROM reconciliation")
             }
         for consultation in consultations:
-            if consultation["state"] in ("sent", "unknown"):
+            if should_poll(consultation["state"], consultation["wire_format"]):
                 self.start_poll(consultation["id"])
         items = []
         for source in report["items"]:
@@ -736,7 +741,7 @@ class App:
             outcome = "unknown"
         with self.db() as db:
             store.delivery(db, ident, outcome, turn)
-        if outcome in ("sent", "unknown"):
+        if should_poll(outcome, wire_format):
             self.start_poll(ident)
 
     def start_poll(self, ident):
@@ -753,13 +758,9 @@ class App:
                     row = db.execute(
                         "SELECT * FROM consultations WHERE id=?", (ident,)
                     ).fetchone()
-                if not row or row["state"] not in ("sent", "unknown"):
+                if not row or not should_poll(row["state"], row["wire_format"]):
                     return
                 if row["state"] == "unknown":
-                    raw = row["wire_format"] == "raw"
-                    if raw:
-                        time.sleep(15)
-                        continue
                     prompt = delivery.prompt(
                         row["id"],
                         row["item"],
