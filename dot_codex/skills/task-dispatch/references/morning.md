@@ -29,7 +29,7 @@
    画面を閉じても下書き・送信記録・未読と除外は残る。
 
 ```sh
-python3 ~/.codex/skills/task-dispatch/references/morning-report.py \
+harnexus-desk-morning-report \
   --report "$HOME/agent-desk/runs/morning/$CODEX_THREAD_ID-report.json" start
 ```
 
@@ -97,10 +97,10 @@ python3 ~/.codex/skills/task-dispatch/references/morning-report.py \
 引き取り中も、同じ案件の本人宛ての問いは対応待ちに残る。
 
 ```sh
-python3 ~/.codex/skills/task-dispatch/references/morning-report.py --report "$HOME/agent-desk/runs/morning/$CODEX_THREAD_ID-report.json" question-list
-python3 ~/.codex/skills/task-dispatch/references/morning-report.py --report "$HOME/agent-desk/runs/morning/$CODEX_THREAD_ID-report.json" question-claim '<item>' '<worker>' '<turn>' '<id>'
-python3 ~/.codex/skills/task-dispatch/references/morning-report.py --report "$HOME/agent-desk/runs/morning/$CODEX_THREAD_ID-report.json" question-reply '<item>' '<worker>' '<turn>' '<id>' < '<回答ファイル>'
-python3 ~/.codex/skills/task-dispatch/references/morning-report.py --report "$HOME/agent-desk/runs/morning/$CODEX_THREAD_ID-report.json" question-escalate '<item>' '<worker>' '<turn>' '<id>' < '<確認事項JSON>'
+harnexus-desk-morning-report --report "$HOME/agent-desk/runs/morning/$CODEX_THREAD_ID-report.json" question-list
+harnexus-desk-morning-report --report "$HOME/agent-desk/runs/morning/$CODEX_THREAD_ID-report.json" question-claim '<item>' '<worker>' '<turn>' '<id>'
+harnexus-desk-morning-report --report "$HOME/agent-desk/runs/morning/$CODEX_THREAD_ID-report.json" question-reply '<item>' '<worker>' '<turn>' '<id>' < '<回答ファイル>'
+harnexus-desk-morning-report --report "$HOME/agent-desk/runs/morning/$CODEX_THREAD_ID-report.json" question-escalate '<item>' '<worker>' '<turn>' '<id>' < '<確認事項JSON>'
 ```
 
 回答は担当に届け、送達不明なら再送せず履歴を確認する。
@@ -114,7 +114,7 @@ python3 ~/.codex/skills/task-dispatch/references/morning-report.py --report "$HO
 番号を指定するときは `team-read` の後ろに付ける。
 
 ```sh
-python3 ~/.codex/skills/task-dispatch/references/morning-report.py \
+harnexus-desk-morning-report \
   --report "$HOME/agent-desk/runs/morning/$CODEX_THREAD_ID-report.json" team-read
 ```
 
@@ -123,7 +123,7 @@ python3 ~/.codex/skills/task-dispatch/references/morning-report.py \
 本人が選んだ対象だけを相談の範囲とし、マージやGitHub投稿は行わない。
 
 ```sh
-python3 ~/.codex/skills/task-dispatch/references/morning-report.py \
+harnexus-desk-morning-report \
   --report "$HOME/agent-desk/runs/morning/$CODEX_THREAD_ID-report.json" team-reply <依頼番号> < <回答ファイル>
 ```
 
@@ -132,7 +132,7 @@ python3 ~/.codex/skills/task-dispatch/references/morning-report.py \
 不一致・取得不能なら開かず理由を返す。
 
 ```sh
-python3 ~/.codex/skills/task-dispatch/references/morning-report.py \
+harnexus-desk-morning-report \
   --report "$HOME/agent-desk/runs/morning/$CODEX_THREAD_ID-report.json" worker-info '<key>'
 ```
 
@@ -146,9 +146,9 @@ python3 ~/.codex/skills/task-dispatch/references/morning-report.py \
 照合できない場合は、阻害要因・次の担当・再開条件を `reconcile-stop` に保存する。
 
 ```sh
-python3 ~/.codex/skills/task-dispatch/references/morning-report.py --report "$HOME/agent-desk/runs/morning/$CODEX_THREAD_ID-report.json" reconcile-list
-python3 ~/.codex/skills/task-dispatch/references/morning-report.py --report "$HOME/agent-desk/runs/morning/$CODEX_THREAD_ID-report.json" reconcile-claim '<key>' '<worker>' '<turn>'
-python3 ~/.codex/skills/task-dispatch/references/morning-report.py --report "$HOME/agent-desk/runs/morning/$CODEX_THREAD_ID-report.json" reconcile-stop '<key>' '<worker>' '<turn>' '対象テストの結果がないため、担当が再実行すると再開できる'
+harnexus-desk-morning-report --report "$HOME/agent-desk/runs/morning/$CODEX_THREAD_ID-report.json" reconcile-list
+harnexus-desk-morning-report --report "$HOME/agent-desk/runs/morning/$CODEX_THREAD_ID-report.json" reconcile-claim '<key>' '<worker>' '<turn>'
+harnexus-desk-morning-report --report "$HOME/agent-desk/runs/morning/$CODEX_THREAD_ID-report.json" reconcile-stop '<key>' '<worker>' '<turn>' '対象テストの結果がないため、担当が再実行すると再開できる'
 ```
 
 結果形式がない回答は、担当とターンを `worker-info` で確認し、報告と到達の根拠を照合してから補完する。
@@ -161,6 +161,6 @@ python3 ~/.codex/skills/task-dispatch/references/morning-report.py --report "$HO
 
 ```sh
 printf '%s' '{"question":null}' | \
-  python3 ~/.codex/skills/task-dispatch/references/morning-report.py \
+  harnexus-desk-morning-report \
   --report "$HOME/agent-desk/runs/morning/$CODEX_THREAD_ID-report.json" assess '<key>' '<worker>' '<turn>'
 ```

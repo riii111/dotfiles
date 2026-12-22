@@ -18,7 +18,7 @@
    タブを閉じた場合や再読み込み後もチャットで選べる。
 
 ```sh
-python3 ~/.codex/skills/task-dispatch/references/dispatch-picker.py ~/agent-desk/runs/<日付>-picker.json
+harnexus-desk-dispatch-picker ~/agent-desk/runs/<日付>-picker.json
 ```
 
 | 項目      | 値                                                                                                                  |

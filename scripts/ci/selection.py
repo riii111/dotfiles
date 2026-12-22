@@ -18,12 +18,8 @@ REPO_ONLY = {
 }
 # These dispatch inputs and their tests run in the portable repo suite.
 DISPATCH_REPO = {
-    "dot_codex/skills/task-dispatch/references/dispatch-picker.py",
-    "dot_codex/skills/task-dispatch/references/desk-launcher.py",
     "dot_codex/skills/task-dispatch/references/dispatch-purpose.py",
     "dot_codex/skills/task-dispatch/references/dispatch-state.py",
-    "dot_codex/skills/task-dispatch/references/morning-report.py",
-    "tests/test_desk_launcher.py",
     "tests/test_dispatch_purpose.py",
     "tests/test_dispatch_state.py",
 }
