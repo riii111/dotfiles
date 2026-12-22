@@ -415,6 +415,49 @@ function testCompletedReportPreservesEvidence() {
   assert.equal(find(detail, e => e.tagName === "SUMMARY" && e.textContent === "担当の報告"), undefined);
 }
 
+async function testStaleDetailsAndDraftAfterSend() {
+  const state = emptyState();
+  const checked = "2026-12-22T05:30:00Z", ciChecked = "2026-12-22T04:15:00Z", reviewChecked = "2026-12-22T03:10:00Z";
+  const item = {key: "stale", group: "x", title: "Stale", error: "更新失敗", observation: {
+    question: "判断する？", completion: "stopped", completionReason: "権限不足",
+    prError: "PR取得失敗", reviewError: "レビュー取得失敗", reviewChecked, review: {stage: "LGTM"},
+    worker: {thread: "w", turnId: "t", status: "idle", sendable: true},
+    pr: {url: "https://github.com/example/repo/pull/1", head: "a".repeat(40), state: "MERGED", ci: "CI成功", checked, ciChecked}
+  }};
+  state.items = [item];
+  state.dismissedQuestions.stale = {question: "判断する？", worker: "w", turn: "t"};
+  probe.setState(state); probe.select(item.key); probe.render();
+  const detail = elements.get("#detail");
+  const body = find(detail, e => e.className === "body");
+  const texts = body.children.map(e => e.textContent);
+  assert.ok(texts.indexOf("権限不足") < texts.indexOf("再開に必要な操作が分からない場合は統括役に相談してください。"));
+  assert.ok(body.children.findIndex(e => e.textContent.includes("統括役に相談してください")) < body.children.findIndex(e => e.className === "thread"));
+  const status = find(detail, e => e.textContent.includes("時点のPRの状態"));
+  assert.ok(status.textContent.includes("時点のCI結果") && status.textContent.includes("時点のレビュー"));
+  delete item.observation.prError;
+  item.observation.pr.ciStale = true;
+  probe.render();
+  assert.ok(find(detail, e => e.textContent.includes("時点のCI結果")));
+  assert.equal(find(detail, e => e.textContent.includes("時点のPRの状態")), undefined);
+  fetchImpl = async (path, options) => {
+    if (path === "state") return response(state);
+    const payload = JSON.parse(options.body);
+    if (path === "draft") state.drafts[payload.item] = {body: payload.body, mode: payload.mode};
+    if (path === "send") delete state.drafts[payload.item];
+    return response({});
+  };
+  const area = find(detail, e => e.tagName === "TEXTAREA");
+  area.value = "架空の相談"; area.oninput();
+  await find(detail, e => e.tagName === "BUTTON" && e.textContent === "送る").onclick();
+  assert.equal(find(detail, e => e.textContent === "下書きを保存しました"), undefined);
+  assert.equal(find(detail, e => e.tagName === "TEXTAREA").value, "");
+  probe.saveDraft(item.key, "", "相談");
+  fetchImpl = async () => ({ok: false, json: async () => ({error: "保存失敗"})});
+  await assert.rejects(probe.flushDraft(item.key));
+  probe.render();
+  assert.ok(find(detail, e => e.textContent === "下書きを保存できませんでした"));
+}
+
 (async () => {
   await testDraftSurvivesOldFetch();
   await testTeamSelectionAndRetry();
@@ -429,6 +472,7 @@ function testCompletedReportPreservesEvidence() {
   testHiddenDoneCount();
   await testDetailAndFailedDraft();
   testCompletedReportPreservesEvidence();
+  await testStaleDetailsAndDraftAfterSend();
 })().catch((error) => {
   console.error(error);
   process.exitCode = 1;
