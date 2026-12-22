@@ -10,6 +10,11 @@
     originalNotify(...args);
     changed();
   };
+  const originalCopy = copyText;
+  copyText = async (...args) => {
+    await originalCopy(...args);
+    changed();
+  };
   const originalClose = closeDetail;
   const originalSaveDraft = saveDraft;
   saveDraft = (...args) => {
@@ -32,6 +37,7 @@
       columns,
       stamp: lastStamp,
       failure: $("#failure").textContent,
+      notice: $("#notice").textContent,
       items: state.items.map((item) => ({
         item,
         column: column(item),

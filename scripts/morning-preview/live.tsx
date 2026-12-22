@@ -8,6 +8,9 @@ import {
   MarkerType,
   Handle,
   Position,
+  BaseEdge,
+  type Edge,
+  type EdgeProps,
   type Node,
   type NodeProps,
 } from "@xyflow/react";
@@ -37,7 +40,14 @@ type Item = {
   title: string;
   error?: string;
   observation?: {
-    pr?: { url?: string; state?: string; draft?: boolean };
+    pr?: {
+      url?: string;
+      state?: string;
+      draft?: boolean;
+      merge?: string;
+      ci?: string;
+      ciStale?: boolean;
+    };
     prUrl?: string;
     prRequired?: boolean;
   };
@@ -65,6 +75,7 @@ type Snapshot = {
   columns: [string, string][];
   stamp: string;
   failure: string;
+  notice: string;
   items: Row[];
 };
 type Bridge = {
@@ -143,6 +154,29 @@ function LiveNode({ data: { entry, onSelect, cyclic } }: NodeProps<GraphNode>) {
 }
 const graphNodeTypes = { live: LiveNode };
 
+type DependencyEdge = Edge<{ lane: number }, "dependency">;
+function DependencyWire({
+  id,
+  sourceX,
+  sourceY,
+  targetX,
+  targetY,
+  markerEnd,
+  data,
+}: EdgeProps<DependencyEdge>) {
+  const lane = data!.lane;
+  const path = `M ${sourceX} ${sourceY} H ${sourceX + 16} V ${sourceY + 95} H ${lane} V ${targetY + 95} H ${targetX - 16} V ${targetY} H ${targetX}`;
+  return (
+    <BaseEdge
+      id={id}
+      path={path}
+      markerEnd={markerEnd}
+      style={{ stroke: "#9974ee", strokeDasharray: "5 4", strokeWidth: 2 }}
+    />
+  );
+}
+const graphEdgeTypes = { dependency: DependencyWire };
+
 function PrGraph({
   entries,
   items,
@@ -167,10 +201,7 @@ function PrGraph({
       const id = entry.url.toLowerCase();
       return {
         id,
-        parents: [
-          parents.get(id),
-          ...dependencies.filter((edge) => edge.to === id).map((edge) => edge.from),
-        ].filter((value): value is string => !!value),
+        parents: [parents.get(id)].filter((value): value is string => !!value),
       };
     }),
   );
@@ -184,6 +215,8 @@ function PrGraph({
       data: { entry, onSelect: () => select(id), cyclic: cyclic.has(id) },
     };
   });
+  let dependencyLane = 282;
+  for (const [x] of positions.values()) dependencyLane = Math.max(dependencyLane, x + 282);
   const edges = [
     ...[...parents].map(([to, from]) => ({
       id: `branch:${from}:${to}`,
@@ -198,7 +231,8 @@ function PrGraph({
       target: to,
       sourceHandle: "right",
       targetHandle: "left",
-      style: { stroke: "#9974ee", strokeDasharray: "5 4" },
+      type: "dependency",
+      data: { lane: dependencyLane },
       markerEnd: { type: MarkerType.ArrowClosed },
     })),
   ];
@@ -247,8 +281,9 @@ function PrGraph({
         nodes={nodes}
         edges={edges}
         nodeTypes={graphNodeTypes}
+        edgeTypes={graphEdgeTypes}
         fitView
-        fitViewOptions={{ padding: 0.16, maxZoom: 1.15 }}
+        fitViewOptions={{ padding: 0.35, maxZoom: 1.15 }}
         nodesDraggable={false}
         nodesConnectable={false}
         onPaneClick={() => select(undefined)}
@@ -289,7 +324,16 @@ function PrGraph({
           {children.map((child) => (
             <button key={child.url} onClick={() => select(child.url.toLowerCase())}>
               #{child.url.split("/").pop()}{" "}
-              {child.title || child.branches?.title || "タイトル取得不可"}
+              {child.title || child.branches?.title || "タイトル取得不可"}（
+              {[
+                parents.get(child.url.toLowerCase()) === selected ? "子ブランチ" : "",
+                (child.dependsOn || []).some((url) => url.toLowerCase() === selected)
+                  ? "作業依存"
+                  : "",
+              ]
+                .filter(Boolean)
+                .join("・")}
+              ）
             </button>
           ))}
           {!!chosen.dependsOn?.length && (
@@ -357,27 +401,54 @@ function App() {
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, []);
-  const visible = snapshot.items.filter(
-    ({ item, column, priority, summary, status, kinds }) =>
-      !snapshot.state.excluded.includes(item.group) &&
-      !(snapshot.state.hideDone && column === "done") &&
-      [
-        item.title,
-        item.group,
-        item.key,
-        item.observation?.pr?.url,
-        item.observation?.prUrl,
-        `PR #${(item.observation?.pr?.url || item.observation?.prUrl || "").split("/").pop()}`,
-        priority[0],
-        summary,
-        status,
-        kinds.includes("action") ? "操作依頼" : "",
-        kinds.includes("decision") ? "判断待ち" : "",
-      ]
-        .join(" ")
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()),
+  const term = query.trim().toLowerCase();
+  const matchesRow = ({ item, priority, summary, status, kinds }: Row) =>
+    [
+      item.title,
+      item.group,
+      item.key,
+      item.observation?.pr?.url,
+      item.observation?.prUrl,
+      `PR #${(item.observation?.pr?.url || item.observation?.prUrl || "").split("/").pop()}`,
+      priority[0],
+      summary,
+      status,
+      kinds.includes("action") ? "操作依頼" : "",
+      kinds.includes("decision") ? "判断待ち" : "",
+    ]
+      .join(" ")
+      .toLowerCase()
+      .includes(term);
+  const eligible = snapshot.items.filter(
+    ({ item }) => !snapshot.state.excluded.includes(item.group),
   );
+  const visible = eligible.filter(
+    (row) => !(snapshot.state.hideDone && row.column === "done") && matchesRow(row),
+  );
+  const graph = (snapshot.state.prGraph || []).filter((entry) => {
+    const url = entry.url.toLowerCase();
+    const matchesEntry = [
+      entry.url,
+      `PR #${entry.url.split("/").pop()}`,
+      entry.title,
+      entry.branches?.title,
+      entry.branches?.baseRepository,
+      entry.branches?.headRepository,
+      entry.snapshot?.state,
+      entry.snapshot?.ci,
+    ]
+      .join(" ")
+      .toLowerCase()
+      .includes(term);
+    return (
+      matchesEntry ||
+      eligible.some(
+        (row) =>
+          (row.item.observation?.pr?.url || row.item.observation?.prUrl || "").toLowerCase() ===
+            url && matchesRow(row),
+      )
+    );
+  });
   const done = visible.filter((row) => row.column === "done").length;
   const colors = ["orange", "blue", "red", "cyan", "green"];
   return (
@@ -399,6 +470,11 @@ function App() {
           </div>
           <h1>朝のレポート</h1>
           <div className="ml-auto flex items-center gap-2">
+            {snapshot.notice && (
+              <small role="status" className="copy-notice">
+                {snapshot.notice}
+              </small>
+            )}
             <small role="status">
               {snapshot.state.refreshing
                 ? "更新中"
@@ -475,11 +551,7 @@ function App() {
           </div>
           {snapshot.failure && <p role="alert">{snapshot.failure}</p>}
           {map ? (
-            <PrGraph
-              entries={snapshot.state.prGraph || []}
-              items={visible}
-              open={morningLive.open}
-            />
+            <PrGraph entries={graph} items={eligible} open={morningLive.open} />
           ) : (
             <LayoutGroup>
               <div className="board">
@@ -565,6 +637,14 @@ function App() {
                               </span>
                             )}
                             {summary && <p>{summary}</p>}
+                            {["self", "stopped"].includes(key) && pull?.merge === "DIRTY" && (
+                              <small className="red">競合</small>
+                            )}
+                            {["self", "stopped"].includes(key) && pull?.ci?.includes("CI失敗") && (
+                              <small className="red">
+                                {pull.ciStale ? "前回確認: " : ""}CI失敗
+                              </small>
+                            )}
                             {item.error && <small> 更新できない情報あり</small>}
                           </motion.article>
                         );

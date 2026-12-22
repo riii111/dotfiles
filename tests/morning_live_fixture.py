@@ -17,6 +17,7 @@ store = importlib.import_module("morning_store")
 
 first = "https://github.com/example/first/pull/1"
 second = "https://github.com/example/second/pull/1"
+third = "https://github.com/example/third/pull/2"
 with tempfile.TemporaryDirectory() as temp:
     path = Path(temp) / "report.json"
     path.write_text(
@@ -51,10 +52,46 @@ with tempfile.TemporaryDirectory() as temp:
     original_action = app.action
 
     def safe_action(name, data):
-        if name not in {"draft", "settings"}:
+        if name not in {
+            "draft",
+            "exclude",
+            "team-selection",
+            "team",
+            "team-mark",
+            "mark",
+            "question-draft",
+            "question-answer",
+            "send",
+        }:
             raise ValueError("fixture blocks external actions")
         return original_action(name, data)
 
+    def fake_send(data, question=None, hold=False):
+        with app.db() as db:
+            store.reserve(
+                db,
+                data["id"],
+                data["item"],
+                "fixture-worker",
+                "a" * 40,
+                data["body"],
+                "相談",
+                pr=first,
+                base="b" * 40,
+                question=question,
+                hold=hold,
+            )
+            store.delivery(db, data["id"], "sent", "fixture-next")
+            store.answer(db, data["id"], "fixture-next", "架空の回答")
+        return {}
+
+    app.send = fake_send
+    report.observe.ledger = lambda *_: ({}, Path(temp))
+    report.observe.owner = lambda *_: {
+        "thread": "fixture-worker",
+        "turnId": "fixture-turn",
+        "sendable": True,
+    }
     app.action = safe_action
     with app.db() as db:
         for key, pr in [
@@ -68,7 +105,56 @@ with tempfile.TemporaryDirectory() as temp:
             }
             if pr:
                 observation["pr"] = {"url": pr, "state": "OPEN"}
+            if key == "gh:example/second#1":
+                observation["worker"] = {"status": "done", "sendable": False}
+                observation["completion"] = "verified"
+            if key == "gh:example/first#1":
+                observation["worker"] = {
+                    "thread": "fixture-worker",
+                    "turnId": "fixture-turn",
+                    "status": "active",
+                    "sendable": True,
+                    "report": "実行した検証の証拠",
+                }
+                observation["testEvidence"] = "テスト成功"
+                observation["pr"] = {
+                    "url": pr,
+                    "state": "OPEN",
+                    "head": "a" * 40,
+                    "base": "b" * 40,
+                    "merge": "DIRTY",
+                    "ci": "CI失敗",
+                    "ciStale": True,
+                }
             store.snapshot(db, key, observation, "2026-01-01T00:00:00Z")
+        for question in [
+            {
+                "id": "decision",
+                "kind": "decision",
+                "text": "実施方法を選ぶ",
+                "recipient": "person",
+                "notify": True,
+                "options": [{"text": "実施する", "recommended": True}],
+            },
+            {
+                "id": "action",
+                "kind": "action",
+                "text": "架空の操作をする",
+                "recipient": "person",
+                "notify": False,
+                "options": [],
+            },
+        ]:
+            db.execute(
+                "INSERT INTO questions(item, worker, turn, id, data) VALUES (?, ?, ?, ?, ?)",
+                (
+                    "gh:example/first#1",
+                    "fixture-worker",
+                    "fixture-turn",
+                    question["id"],
+                    json.dumps(question),
+                ),
+            )
         store.setting(
             db,
             "prGraph",
@@ -76,12 +162,25 @@ with tempfile.TemporaryDirectory() as temp:
                 {
                     "url": first,
                     "title": "親PR",
+                    "dependsOn": [third],
                     "snapshot": {"state": "OPEN", "head": "a"},
                     "branches": {
                         "baseRepository": "example/first",
                         "headRepository": "example/first",
                         "baseName": "main",
                         "headName": "first",
+                    },
+                },
+                {
+                    "url": third,
+                    "title": "案件なしPR",
+                    "dependsOn": [first],
+                    "snapshot": {"state": "OPEN", "head": "c", "base": "b"},
+                    "branches": {
+                        "baseRepository": "example/second",
+                        "headRepository": "example/third",
+                        "baseName": "second",
+                        "headName": "third",
                     },
                 },
                 {
