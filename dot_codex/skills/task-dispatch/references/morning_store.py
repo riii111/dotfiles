@@ -269,10 +269,10 @@ def snapshot(db, item, data, checked):
             for question in data.get("questions", []):
                 encoded = json.dumps(question, ensure_ascii=False)
                 existing = db.execute(
-                    "SELECT 1 FROM questions WHERE item=? AND worker=? AND id=? AND data=? AND state IN ('open','claimed')",
-                    (item, worker["thread"], question["id"], encoded),
-                ).fetchone()
-                if existing:
+                    "SELECT data FROM questions WHERE item=? AND worker=? AND id=? AND state IN ('open','claimed')",
+                    (item, worker["thread"], question["id"]),
+                ).fetchall()
+                if any(json.loads(row["data"]) == question for row in existing):
                     continue
                 db.execute(
                     "INSERT OR IGNORE INTO questions(item,worker,turn,id,data) VALUES (?,?,?,?,?)",

@@ -231,6 +231,93 @@ class MorningReportTest(unittest.TestCase):
             self.assertEqual(row["state"], "open")
             self.assertTrue(row["answer"]["hold"])
 
+    def test_question_dedup_and_cli_do_not_disturb_inflight_delivery(self):
+        question = {
+            "id": "q",
+            "kind": "decision",
+            "text": "変更する？",
+            "notify": True,
+            "recipient": "person",
+            "options": [],
+        }
+        worker = {"thread": "worker", "turnId": "first"}
+        with self.app.db() as db:
+            store.snapshot(db, KEY, {"worker": worker, "questions": [question]}, "now")
+            db.execute(
+                "UPDATE questions SET draft=? WHERE id='q'",
+                (json.dumps({"other": "保存した下書き"}, ensure_ascii=False),),
+            )
+            store.snapshot(
+                db,
+                KEY,
+                {
+                    "worker": {**worker, "turnId": "second"},
+                    "questions": [dict(reversed(list(question.items())))],
+                },
+                "later",
+            )
+            self.assertEqual(
+                db.execute("SELECT count(*) FROM questions").fetchone()[0], 1
+            )
+            self.assertEqual(
+                json.loads(db.execute("SELECT draft FROM questions").fetchone()[0])[
+                    "other"
+                ],
+                "保存した下書き",
+            )
+            store.reserve(db, "in-flight", KEY, "worker", None, "本文")
+        report.App(self.desk, self.path, "thread", recover=False)
+        with self.app.db() as db:
+            self.assertTrue(store.delivery(db, "in-flight", "not_sent"))
+            self.assertEqual(
+                db.execute(
+                    "SELECT state FROM consultations WHERE id='in-flight'"
+                ).fetchone()[0],
+                "not_sent",
+            )
+
+    def test_question_options_reject_hidden_values_and_reserved_choices(self):
+        q = {
+            "id": "q",
+            "kind": "decision",
+            "text": "変更する？",
+            "notify": True,
+            "recipient": "person",
+            "options": [{"text": "保留する", "kind": "hold", "value": "変更する"}],
+        }
+        self.assertFalse(observe.valid_questions([q]))
+        q["options"] = [{"text": "__other__"}]
+        self.assertFalse(observe.valid_questions([q]))
+
+    def test_action_without_notification_can_finish_for_unsendable_worker(self):
+        question = {
+            "id": "login",
+            "kind": "action",
+            "text": "再ログインする",
+            "notify": False,
+            "recipient": "person",
+            "options": [],
+        }
+        worker = {"thread": "worker", "turnId": "turn", "sendable": False}
+        with self.app.db() as db:
+            store.snapshot(db, KEY, {"worker": worker, "questions": [question]}, "now")
+        data = {
+            "item": KEY,
+            "worker": "worker",
+            "turn": "turn",
+            "questionId": "login",
+            "currentTurn": "turn",
+            "displayed": {"worker": "worker"},
+        }
+        with (
+            patch.object(observe, "ledger", return_value=({}, Path("item"))),
+            patch.object(observe, "owner", return_value=worker),
+            patch.object(report.delivery, "send") as sender,
+        ):
+            self.app.action("question-answer", data)
+        self.assertEqual(self.app.state()["questions"][0]["state"], "completed")
+        sender.assert_not_called()
+
     def test_coordinator_claim_reply_and_escalate(self):
         questions = [
             {
@@ -1644,6 +1731,32 @@ class MorningObservationTest(unittest.TestCase):
             ("MERGED", "DIRTY", "CI未取得"),
         )
 
+    def test_required_ci_is_independent_of_optional_checks(self):
+        required = [{"state": "SUCCESS", "bucket": "pass"}]
+        optional = [{"state": "IN_PROGRESS", "bucket": "pending"}]
+
+        def command(args):
+            if args[2] == "overview":
+                return self.overview()
+            if args[2] == "review-threads":
+                return {"data": {"reviewThreads": []}}
+            return {
+                "data": {
+                    "checks": required if "--required" in args else required + optional
+                }
+            }
+
+        with patch.object(observe, "command", side_effect=command):
+            result = observe.pr_snapshot(PR)
+            self.assertEqual(result["ciState"], "success")
+            self.assertIn("CI実行中", result["ci"])
+            optional[0] = {"state": "FAILURE", "bucket": "fail"}
+            self.assertEqual(observe.pr_snapshot(PR)["ciState"], "success")
+            required[0] = {"state": "FAILURE", "bucket": "fail"}
+            self.assertEqual(observe.pr_snapshot(PR)["ciState"], "failure")
+            required[0] = {"state": "IN_PROGRESS", "bucket": "pending"}
+            self.assertEqual(observe.pr_snapshot(PR)["ciState"], "pending")
+
     def test_retries_if_head_changes(self):
         rows = {"data": {"checks": [{"state": "SUCCESS", "bucket": "pass"}]}}
         changed = self.overview("b" * 40)
@@ -1866,6 +1979,54 @@ class MorningObservationTest(unittest.TestCase):
             observed = observe.observe("/tmp", {"key": KEY}, reviews={})
         self.assertEqual(observed["review"]["status"], "waiting")
         self.assertEqual(evidence.call_args.args[-1], {"url": None, "head": HEAD})
+
+    def test_review_refusal_pending_matches_target_and_unknown_stays_unknown(self):
+        candidate = {
+            "taskId": "example/repo#1",
+            "workerChatId": "worker",
+            "head": HEAD,
+            "base": BASE,
+            "prUrl": PR,
+        }
+        pending = {
+            "status": "refused",
+            "candidate": candidate,
+            "answer": {"outcome": "model_mismatch"},
+        }
+        states = {"/review/one/pending.json": pending}
+        evidence = observe.review_evidence(
+            states, KEY, "worker", {"url": PR, "head": HEAD}
+        )
+        self.assertEqual(evidence["status"], "failed")
+        self.assertIn("モデル", evidence["stage"])
+        self.assertEqual(
+            observe.review_evidence(states, KEY, "other", {"url": PR, "head": HEAD})[
+                "stage"
+            ],
+            "レビュー未確認",
+        )
+        pending["status"] = "unknown"
+        self.assertEqual(
+            observe.review_evidence(states, KEY, "worker", {"url": PR, "head": HEAD})[
+                "stage"
+            ],
+            "レビュー依頼の送達を確認中",
+        )
+
+    def test_reported_unsent_review_is_stopped(self):
+        worker = {
+            "thread": "worker",
+            "turnId": "t",
+            "turn": "completed",
+            "status": "idle",
+            "report": '朝報結果: {"outcome":"stopped","reason":"レビュー依頼の送信に失敗","questions":[]}',
+        }
+        with (
+            patch.object(observe, "ledger", return_value=({}, Path("item"))),
+            patch.object(observe, "owner", return_value=worker),
+        ):
+            result = observe.observe("/tmp", {"key": KEY}, reviews={})
+        self.assertEqual(result["review"]["status"], "failed")
 
     def test_draft_completion_rechecks_ci_and_head(self):
         worker = {

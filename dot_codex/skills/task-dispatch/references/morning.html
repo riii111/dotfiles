@@ -1068,7 +1068,7 @@
       const selfLabel = openQuestions(item).length && !openQuestions(item).some(q => q.data.recipient === "person") ? "振り分け待ち" : kind === "decision" ? "判断待ち" : kind === "action" ? "操作依頼" : "確認事項";
       const pull = item.observation?.pr;
       if (!["self", "stopped"].includes(column(item)) && pull?.merge === "DIRTY") return ["競合", true];
-      if (!["self", "stopped"].includes(column(item)) && pull?.ci?.includes("CI失敗")) return [(pull.ciStale ? "前回確認: " : "") + "CI失敗", true];
+      if (!["self", "stopped"].includes(column(item)) && pull?.ci?.includes("CI失敗") && pull?.ciState !== "success") return [(pull.ciStale ? "前回確認: " : "") + "CI失敗", true];
       const labels = {self: selfLabel, work: "対応中", stopped: "停止", ci: "CI・マージ待ち", done: "完了"};
       if (column(item) === "work" && item.observation?.review?.status === "waiting") return ["レビュー待ち", false];
       if (column(item) === "ci" && item.observation?.draftPhase === "ci_pending") return ["CI待ち", false];
@@ -1398,7 +1398,8 @@
         container.append(box); return;
       }
       const current = item.observation?.worker || {};
-      const disabled = !current.sendable || current.thread !== row.worker || item.error;
+      const needsDelivery = q.kind !== "action" || q.notify;
+      const disabled = (needsDelivery && (!current.sendable || item.error)) || item.observation?.workerError || current.thread !== row.worker || !current.turnId;
       const draft = questionDrafts.get(key) || {...row.draft};
       questionDrafts.set(key, draft);
       const persist = () => {
@@ -1411,7 +1412,7 @@
       if (q.kind === "decision") {
         const choices = node("div", undefined, "question-options");
         let otherRadio;
-        for (const option of [...(q.options || []), {text: "その他（自由入力）", value: "__other__"}, ...((q.options || []).some(o => o.kind === "hold") ? [] : [{text: "保留する", value: "__hold__"}])]) {
+        for (const option of [...(q.options || []).map(o => ({...o, value: o.text})), {text: "その他（自由入力）", value: "__other__"}, ...((q.options || []).some(o => o.kind === "hold") ? [] : [{text: "保留する", value: "__hold__"}])]) {
           const label = node("label"), input = node("input"), value = option.value || option.text;
           input.type = "radio"; input.name = key; input.value = value; input.checked = draft.choice === value;
           if (value === "__other__") otherRadio = input;

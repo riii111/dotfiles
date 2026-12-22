@@ -91,7 +91,7 @@ def reconciliation_target(item, row):
 
 
 class App:
-    def __init__(self, desk, report_path, thread):
+    def __init__(self, desk, report_path, thread, recover=True):
         self.desk = Path(desk)
         self.report_path = Path(report_path).resolve()
         self.thread = thread
@@ -99,6 +99,8 @@ class App:
         self.refresh_lock = threading.Lock()
         self.poll_lock = threading.Lock()
         self.polling = set()
+        if not recover:
+            return
         with self.db() as db:
             db.execute(
                 "UPDATE consultations SET state='unknown' WHERE state='reserved'"
@@ -843,6 +845,8 @@ class App:
         if not row:
             raise ValueError("確認事項が見つかりません")
         question = json.loads(row["data"])
+        if not observe.valid_questions([question]):
+            raise ValueError("確認事項の形式を確認してください")
         if name == "question-draft":
             draft = data.get("draft")
             if (
@@ -1269,7 +1273,7 @@ def main():
             raise ValueError("画面を開始できません")
         print(line)
     elif args.operation == "question-list":
-        with store.connect(database(args.desk, thread)) as db:
+        with contextlib.closing(store.connect(database(args.desk, thread))) as db:
             rows = [
                 dict(row)
                 for row in db.execute(
@@ -1284,7 +1288,7 @@ def main():
         if not any(item["key"] == args.key for item in report["items"]):
             raise ValueError("報告対象ではありません")
         target = (args.key, args.worker, args.turn, args.id)
-        with store.connect(database(args.desk, thread)) as db:
+        with contextlib.closing(store.connect(database(args.desk, thread))) as db, db:
             row = db.execute(
                 "SELECT * FROM questions WHERE item=? AND worker=? AND turn=? AND id=?",
                 target,
@@ -1340,7 +1344,7 @@ def main():
                     "head": pr.get("head"),
                 }
         if args.operation == "question-reply":
-            app = App(args.desk, args.report, thread)
+            app = App(args.desk, args.report, thread, recover=False)
             result = app.send(
                 {
                     "item": args.key,

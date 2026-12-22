@@ -326,6 +326,9 @@ function testColumnsAndRepository() {
   item.observation.draftPhase = null;
   item.observation.completion = "verified";
   assert.equal(probe.column(item), "done");
+  item.observation.pr.ci = "CI失敗・必須CI通過";
+  item.observation.pr.ciState = "success";
+  assert.equal(probe.priorityStatus(item)[0], "完了");
 }
 
 function testFailedObservationAndExclusion() {
@@ -405,6 +408,21 @@ async function testSeparateQuestionsAndCoordinatorClaim() {
   state.questions[1].state = "open";
   assert.equal(probe.column(item), "self");
   fetchImpl = async (path) => response(path === "state" ? emptyState() : {});
+}
+
+function testUnsendableWorkerAllowsLocalActionAndIgnoresHiddenOptionValue() {
+  const state = emptyState(), item = {key: "local-action", group: "x", title: "Local", observation: {question: null, worker: {thread: "w", turnId: "t", status: "idle", sendable: false}}};
+  state.items = [item];
+  state.questions = [{item: item.key, worker: "w", turn: "t", id: "q", state: "open", pending: null, draft: {}, data: {kind: "action", recipient: "person", text: "再ログイン", options: [], notify: false}}];
+  probe.setState(state); probe.select(item.key); probe.render();
+  let detail = elements.get("#detail");
+  assert.equal(find(detail, e => e.textContent === "対応した").disabled, false);
+  state.questions[0].data = {kind: "decision", recipient: "person", text: "変更？", options: [{text: "保留する", kind: "hold", value: "変更する"}], notify: true};
+  state.items[0].observation.worker.sendable = true;
+  probe.setState(state); probe.render();
+  detail = elements.get("#detail");
+  assert.equal(find(detail, e => e.type === "radio" && e.value === "保留する").value, "保留する");
+  assert.equal(find(detail, e => e.type === "radio" && e.value === "変更する"), undefined);
 }
 
 function testActionAndClosedConsultation() {
@@ -650,6 +668,7 @@ function testStaleWorkerWithoutReport() {
   testPrGraphAvoidsIntermediateCardsAndShowsCiUncertainty();
   testSixOutcomesAndSeparateSignals();
   await testSeparateQuestionsAndCoordinatorClaim();
+  testUnsendableWorkerAllowsLocalActionAndIgnoresHiddenOptionValue();
   testActionAndClosedConsultation();
   testFailedObservationAndExclusion();
   testComparisonLinks();

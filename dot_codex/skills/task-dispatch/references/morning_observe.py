@@ -504,8 +504,10 @@ def valid_questions(questions):
         for option in options:
             if (
                 not isinstance(option, dict)
+                or set(option) - {"text", "kind", "recommended", "reason"}
                 or not isinstance(option.get("text"), str)
                 or not option["text"].strip()
+                or option["text"] in ("__other__", "__hold__")
                 or len(option["text"]) > 1000
                 or option["text"] in labels
                 or option.get("kind", "choice") not in ("choice", "hold")
@@ -516,6 +518,18 @@ def valid_questions(questions):
                 return False
             labels.add(option["text"])
     return True
+
+
+def legacy_question(body, kind, reason=""):
+    return {
+        "id": "legacy",
+        "kind": kind or "decision",
+        "text": body,
+        "reason": reason,
+        "options": [],
+        "notify": True,
+        "recipient": "unknown",
+    }
 
 
 def result_record(report):
@@ -670,15 +684,23 @@ def crew_states():
 
 def review_evidence(states, key, worker, pr):
     matches = []
-    for path, record in states.items():
-        if (
-            not isinstance(path, str)
-            or Path(path).name != "state.json"
-            or Path(path).parent.parent.name != "review"
-            or not isinstance(record, dict)
+    directories = {
+        Path(path).parent
+        for path in states
+        if isinstance(path, str)
+        and Path(path).name in ("state.json", "pending.json")
+        and Path(path).parent.parent.name == "review"
+    }
+    for directory in directories:
+        record = states.get(str(directory / "state.json")) or {}
+        pending = states.get(str(directory / "pending.json"))
+        if not isinstance(record, dict) or (
+            pending is not None and not isinstance(pending, dict)
         ):
             continue
-        candidate = record.get("candidate")
+        candidate = (
+            pending.get("candidate") if pending is not None else record.get("candidate")
+        )
         if not isinstance(candidate, dict):
             continue
         if (
@@ -693,14 +715,22 @@ def review_evidence(states, key, worker, pr):
         reviewer = record.get("reviewer")
         base = candidate.get("base")
         if isinstance(base, str) and SHA.fullmatch(base):
-            pending = str(Path(path).with_name("pending.json")) in states
             matches.append((record, reviewer, pending, base))
     if not matches:
         return {"stage": "レビュー未確認"}
     if len(matches) != 1:
         return {"stage": "レビュー担当を特定できません"}
     record, reviewer, pending, base = matches[0]
-    if pending:
+    if pending is not None:
+        if pending.get("status") == "refused":
+            answer = pending.get("answer") or {}
+            reason = (
+                "レビュー担当のモデルが一致しません"
+                if isinstance(answer, dict)
+                and answer.get("outcome") == "model_mismatch"
+                else "レビュー依頼が拒否されました"
+            )
+            return {"stage": reason, "status": "failed"}
         return {"stage": "レビュー依頼の送達を確認中"}
     sent = record.get("sent")
     if not isinstance(sent, dict):
@@ -1115,26 +1145,21 @@ def pr_snapshot_once(pr):
         for row in rows
     ):
         labels.append("CI未確認")
-    if not labels:
-        if not isinstance(count, int) or count < 1 or len(required_rows) != count:
-            labels.append("必須CI未確認")
-        elif any(
-            row.get("bucket") not in ("pass", "skipping") for row in required_rows
-        ):
-            labels.append("必須CI未完了")
-        elif any(row.get("bucket") == "skipping" for row in required_rows):
-            labels.append("必須CI完了（スキップあり）")
-        else:
-            labels.append("必須CI通過")
-    ci_state = (
-        "failure"
-        if any(label in labels for label in ("CI失敗", "CIキャンセル"))
-        else "pending"
-        if any(label in labels for label in ("CI実行中", "CI実行待ち", "必須CI未完了"))
-        else "success"
-        if labels in (["必須CI通過"], ["必須CI完了（スキップあり）"])
-        else "unknown"
-    )
+    buckets = {row.get("bucket") for row in required_rows}
+    if type(count) is not int or count < 1 or len(required_rows) != count:
+        ci_state, required_label = "unknown", "必須CI未確認"
+    elif buckets & {"fail", "cancel"}:
+        ci_state, required_label = "failure", "必須CI失敗"
+    elif "pending" in buckets:
+        ci_state, required_label = "pending", "必須CI実行中"
+    elif buckets <= {"pass", "skipping"}:
+        ci_state = "success"
+        required_label = (
+            "必須CI完了（スキップあり）" if "skipping" in buckets else "必須CI通過"
+        )
+    else:
+        ci_state, required_label = "unknown", "必須CI未確認"
+    labels.append(required_label)
     return {
         "url": pr,
         "head": head,
@@ -1346,15 +1371,7 @@ def observe(desk, item, previous=None, reviews=None, assessments=None):
             result["question"] = None
         elif record and record.get("question"):
             result["questions"] = [
-                {
-                    "id": "legacy",
-                    "kind": record.get("questionKind") or "decision",
-                    "text": record["question"],
-                    "reason": "",
-                    "options": [],
-                    "notify": True,
-                    "recipient": "unknown",
-                }
+                legacy_question(record["question"], record.get("questionKind"))
             ]
         if not pr and (not record or record.get("outcome") is None):
             prior = previous.get("evidence") or {}
@@ -1409,17 +1426,11 @@ def observe(desk, item, previous=None, reviews=None, assessments=None):
                 legacy = item.get("question")
             if legacy:
                 result["questions"] = [
-                    {
-                        "id": "legacy",
-                        "kind": result.get("questionKind")
-                        or item.get("questionKind")
-                        or "decision",
-                        "text": legacy,
-                        "reason": item.get("questionReason", ""),
-                        "options": [],
-                        "notify": True,
-                        "recipient": "unknown",
-                    }
+                    legacy_question(
+                        legacy,
+                        result.get("questionKind") or item.get("questionKind"),
+                        item.get("questionReason", ""),
+                    )
                 ]
     if result.get("workerError") or result.get("prError"):
         keep_previous_review(previous, result)
@@ -1456,6 +1467,16 @@ def observe(desk, item, previous=None, reviews=None, assessments=None):
             reviewer = exc.reviewer if isinstance(exc, ReviewUnavailable) else None
             keep_previous_review(previous, result, reviewer)
             result["reviewError"] = "レビュー工程を取得できません"
+    if (
+        record
+        and record.get("outcome") == "stopped"
+        and re.search(
+            r"レビュー(?:の)?依頼.*(?:失敗|拒否|未送信)", record.get("reason", "")
+        )
+        and (result.get("review") or {}).get("status") != "waiting"
+    ):
+        result["review"] = {"status": "failed", "stage": record["reason"]}
+        result.pop("reviewError", None)
     if (
         entry.get("kind", "implementation") == "implementation"
         and entry.get("completion_target", "draft_pr") == "draft_pr"
