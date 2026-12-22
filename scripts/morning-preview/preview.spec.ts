@@ -5,7 +5,16 @@ test.use({ viewport: { width: 1440, height: 900 }, channel: process.env.BROWSER_
 test("local preview: board, independent actions, graph and reset", async ({ page, request }) => {
   const server = spawn(process.execPath, ["serve.mjs"]);
   try {
-    const url = String((await once(server.stdout, "data"))[0]).trim();
+    let stderr = "";
+    server.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
+    const url = await Promise.race([
+      once(server.stdout, "data").then(([data]) => String(data).trim()),
+      once(server, "close").then(([code]) => {
+        throw new Error("Preview exited (" + code + "): " + stderr);
+      }),
+    ]);
     expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/[a-f0-9]{48}\/$/);
     expect((await request.get(new URL("/", url).href)).status()).toBe(404);
     expect((await request.post(url)).status()).toBe(404);
