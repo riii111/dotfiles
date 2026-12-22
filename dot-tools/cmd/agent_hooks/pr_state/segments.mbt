@@ -1,5 +1,61 @@
 // The command is split into the simple commands it runs so a pull request's identity comes from its own arguments.
-// Shell syntax that could change what runs, such as a heredoc or an unbalanced quote, is an error, never a guess.
+// Shell syntax that could change what runs, such as an unsupported heredoc or an unbalanced quote, is an error, never a guess.
+
+///|
+fn strip_literal_file_heredocs(command : String) -> String {
+  let lines = command.split("\n").map(line => line.to_owned()).collect()
+  guard lines.get(0) is Some(first) &&
+    literal_file_delimiter(first) is Some(delimiter) else {
+    return command
+  }
+  let mut end = 1
+  while end < lines.length() && lines[end] != delimiter {
+    end += 1
+  }
+  // Later commands could execute the saved file, so only a standalone save can discard its body.
+  if end == lines.length() - 1 ||
+    (end == lines.length() - 2 && lines[end + 1] == "") {
+    "cat"
+  } else {
+    command
+  }
+}
+
+///|
+fn literal_file_delimiter(line : String) -> String? {
+  guard line.strip_prefix("cat > ") is Some(rest) &&
+    rest.to_owned().split_once(" <<") is Some((path, quoted)) else {
+    return None
+  }
+  guard path != "" &&
+    path
+    .iter()
+    .all(char => {
+      char.is_ascii_alphabetic() ||
+      char.is_ascii_digit() ||
+      "_./-".contains_char(char)
+    }) else {
+    return None
+  }
+  let quoted = quoted.to_owned()
+  guard quoted.length() >= 2 else { return None }
+  let delimiter = if quoted.has_prefix("'") && quoted.has_suffix("'") {
+    quoted.view(start_offset=1, end_offset=quoted.length() - 1).to_owned()
+  } else if quoted.has_prefix("\"") && quoted.has_suffix("\"") {
+    quoted.view(start_offset=1, end_offset=quoted.length() - 1).to_owned()
+  } else {
+    return None
+  }
+  guard delimiter != "" &&
+    delimiter
+    .iter()
+    .all(char => {
+      char.is_ascii_alphabetic() || char.is_ascii_digit() || char == '_'
+    }) else {
+    return None
+  }
+  Some(delimiter)
+}
 
 ///|
 /// Raised when the command or the pull request it names cannot be determined.

@@ -144,6 +144,31 @@ async test "unrelated commands do not look anything up" {
 }
 
 ///|
+async test "literal file heredocs do not hide executed PR changes" {
+  let save = "cat > report.py <<'PY'\ncommand = [\"gh-loupe\", \"pr\", \"overview\"]\nmerge = None\nPY"
+  let requests = []
+  assert_eq(decide(save, None, requests~), None)
+  assert_eq(decide(save + "\n", None, requests~), None)
+  assert_true(requests.is_empty())
+  for
+    command in [
+      "gh pr edit 42 --base main\n" + save,
+      save + "\ngh pr edit 42 --base main",
+    ] {
+    assert_eq(decide(command, Some(draft(false))), Some("deny"))
+  }
+  for
+    command in [
+      "cat > report.py <<PY\n$(gh pr merge 42)\nPY", "bash <<'PY'\ngh pr merge 42\nPY",
+      "cat > report.py <<'PY'\ngh pr merge 42", "cat <<'FIRST'\ncat > report.py <<'PY'\ngh pr merge 42\nPY\nFIRST",
+      "echo '\ncat > report.py <<'PY'\ngh pr merge 42\nPY", "cat > report.py <<'PY' | bash\ngh pr merge 42\nPY",
+      "cat > job.sh <<'EOF'\ngh pr merge 42\nEOF\nbash job.sh", "cat > report.py <<'PY'\nx=1\nPY\nbash -c 'gh pr merge 42'",
+    ] {
+    assert_true(decide(command, None) is Some(_))
+  }
+}
+
+///|
 async test "an unknown draft state or a dynamic identity is denied" {
   for
     output in [
