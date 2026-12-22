@@ -24,6 +24,7 @@ class Element {
     return this.children;
   }
   setAttribute() {}
+  addEventListener() {}
   contains() { return false; }
   querySelectorAll() {
     return [];
@@ -90,7 +91,7 @@ let script = html.split("<script>")[1].split("</script>")[0];
 script = script.replace("    load();\n    setInterval(load, 2000);", "");
 vm.runInContext(
   script +
-    "\nglobalThis.probe = { setState: (value) => { state = value; lastState = ''; }, getState: () => state, saveDraft, flushDraft, draft, load, done, team, column, repository, render, select: (key) => { selected = key; showingDetail = true; }, selection: () => selected };",
+    "\nglobalThis.probe = { setState: (value) => { state = value; lastState = ''; }, getState: () => state, saveDraft, flushDraft, draft, load, done, team, column, priorityStatus, repository, render, select: (key) => { selected = key; showingDetail = true; }, selection: () => selected };",
   context,
 );
 const probe = context.probe;
@@ -206,17 +207,17 @@ async function testTeamSelectionAndRetry() {
 
 function testColumnsAndRepository() {
   const state = emptyState();
-  const item = {key: "a", group: "x", observation: {pr: {state: "OPEN", ci: "CI成功", merge: "CLEAN"}}};
+  const item = {key: "a", group: "x", observation: {question: null, pr: {state: "OPEN", ci: "CI成功", merge: "CLEAN"}}};
   state.items = [item];
   probe.setState(state);
   assert.equal(probe.column(item), "ci");
   item.error = "unavailable";
-  assert.equal(probe.column(item), "self");
+  assert.equal(probe.column(item), "unknown");
   delete item.error;
   item.observation.worker = {status: "active"};
   assert.equal(probe.column(item), "work");
   state.consultations = [{item: "a", state: "unread"}];
-  assert.equal(probe.column(item), "self");
+  assert.equal(probe.column(item), "work");
   assert.equal(probe.repository("https://github.com/acme/app/pull/2"), "https://github.com/acme/app");
   assert.equal(probe.repository("https://github.com.evil.test/acme/app/pull/2"), null);
 }
@@ -228,7 +229,7 @@ function testFailedObservationAndExclusion() {
   state.items = [item];
   probe.setState(state);
   assert.equal(probe.done(item), false);
-  assert.equal(probe.column(item), "self");
+  assert.equal(probe.column(item), "unknown");
   probe.select(item.key);
   probe.render();
   assert.equal(elements.get("#total").children[0].textContent, "残り 1件");
@@ -236,6 +237,25 @@ function testFailedObservationAndExclusion() {
   probe.render();
   assert.equal(probe.selection(), null);
   assert.equal(elements.get("#detail").children[0].textContent, "一覧から項目を選んでください。");
+}
+
+function testSixOutcomesAndSeparateSignals() {
+  const state = emptyState();
+  state.items = Array.from({length: 6}, (_, i) => ({key: String(i), group: "x", title: String(i), summary: "朝報時点で進行中", observation: {
+    completion: i < 4 ? "verified" : "stopped", completionReason: "理由", question: i === 0 ? "設定を変更する" : null,
+    questionKind: i === 0 ? "action" : null, worker: {thread: "w" + i, turnId: "t" + i, status: "idle"}
+  }}));
+  state.consultations = [{item: "1", state: "unread"}];
+  probe.setState(state);
+  assert.deepEqual(Array.from(state.items, item => probe.column(item)), ["self", "done", "done", "done", "stopped", "stopped"]);
+  assert.equal(probe.priorityStatus(state.items[0])[0], "操作依頼");
+  state.items[0].observation.questionKind = "decision";
+  assert.equal(probe.priorityStatus(state.items[0])[0], "判断待ち");
+  state.items[1].error = "取得失敗";
+  assert.equal(probe.column(state.items[1]), "unknown");
+  state.items[4].observation.pr = {state: "OPEN", ci: "CI失敗", merge: "DIRTY", url: "https://github.com/acme/app/pull/2", head: "a".repeat(40)};
+  assert.equal(probe.column(state.items[4]), "stopped");
+  assert.equal(probe.priorityStatus(state.items[4])[0], "停止");
 }
 
 function testComparisonLinks() {
@@ -258,15 +278,14 @@ function testComparisonLinks() {
 
 function testHiddenDoneCount() {
   const state = emptyState();
-  state.items = [{key: "hidden-done", group: "x", title: "Done", observation: {status: "done"}}];
+  state.items = [{key: "hidden-done", group: "x", title: "Done", observation: {completion: "verified", question: null}}];
   state.hideDone = true;
   probe.setState(state);
   probe.render();
-  assert.equal(elements.get("#filters").children[3].children[1].textContent, "0");
-  assert.equal(elements.get("#board").children[0].children[3].children[1].textContent, "項目はありません");
+  assert.equal(elements.get("#filters").children.length, 0);
   state.hideDone = false;
   probe.render();
-  assert.equal(elements.get("#filters").children[3].children[1].textContent, "1");
+  assert.equal(elements.get("#filters").children[0].children[1].textContent, "1");
 }
 
 function testCompletedResearch() {
@@ -274,13 +293,13 @@ function testCompletedResearch() {
   const item = {
     key: "research",
     group: "x",
-    observation: { status: "done", pr: null },
+    observation: { completion: "verified", question: null, pr: null },
   };
   state.items = [item];
   probe.setState(state);
   assert.equal(probe.done(item), true);
   state.consultations = [{ item: "research", state: "unread" }];
-  assert.equal(probe.done(item), false);
+  assert.equal(probe.done(item), true);
 }
 
 (async () => {
@@ -288,6 +307,7 @@ function testCompletedResearch() {
   await testTeamSelectionAndRetry();
   testCompletedResearch();
   testColumnsAndRepository();
+  testSixOutcomesAndSeparateSignals();
   testFailedObservationAndExclusion();
   testComparisonLinks();
   testHiddenDoneCount();

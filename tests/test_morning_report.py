@@ -64,6 +64,240 @@ class MorningReportTest(unittest.TestCase):
         with self.app.db() as db:
             store.snapshot(db, KEY, observation, observation["checked"])
 
+    def test_refresh_observes_six_completed_and_stopped_workers(self):
+        items = [
+            {
+                "key": f"gh:example/repo#{n}",
+                "group": "project",
+                "title": str(n),
+                "summary": "朝報時点で進行中",
+                "workerTurn": "initial",
+            }
+            for n in range(1, 7)
+        ]
+        self.path.write_text(json.dumps({"reportThread": "thread", "items": items}))
+        phase = [False]
+
+        def ledger(_desk, key):
+            return (
+                {
+                    "status": "running",
+                    "worker_thread": key,
+                    "completion_target": "implementation",
+                },
+                Path("item"),
+            )
+
+        def owner(_desk, key, _entry, _path):
+            number = int(key.split("#")[1])
+            if not phase[0]:
+                return {"thread": key, "turnId": "initial", "status": "active"}
+            record = {
+                "outcome": "completed" if number <= 4 else "stopped",
+                "question": "設定を変更するか" if number == 1 else None,
+            }
+            record.update(
+                {"commit": HEAD} if number <= 4 else {"reason": "環境を準備できない"}
+            )
+            return {
+                "thread": key,
+                "turnId": "answer",
+                "turn": "completed",
+                "status": "idle",
+                "completionTarget": "implementation",
+                "report": "朝報結果: " + json.dumps(record, ensure_ascii=False),
+            }
+
+        with (
+            patch.object(observe, "ledger", side_effect=ledger),
+            patch.object(observe, "owner", side_effect=owner),
+            patch.object(observe, "crew_states", return_value={}),
+            patch.object(
+                observe,
+                "completion_evidence",
+                return_value={"commit": HEAD, "base": BASE, "checkout": "/tmp/fake"},
+            ),
+        ):
+            self.app.refresh_lock.acquire()
+            self.app._refresh()
+            before = self.app.state()
+            self.assertTrue(
+                all(
+                    i["observation"]["worker"]["status"] == "active"
+                    for i in before["items"]
+                )
+            )
+            phase[0] = True
+            self.app.refresh_lock.acquire()
+            self.app._refresh()
+            after = self.app.state()
+        self.assertEqual(
+            [i["observation"].get("completion") for i in after["items"]],
+            ["verified"] * 4 + ["stopped"] * 2,
+        )
+        self.assertEqual(
+            [i["observation"].get("question") for i in after["items"]],
+            ["設定を変更するか"] + [None] * 5,
+        )
+        self.assertEqual(len(after["recentChanges"]), 6)
+        self.assertTrue(all(i["summary"] == "朝報時点で進行中" for i in after["items"]))
+
+    def test_completion_evidence_uses_worktree_creation_not_current_remote_head(self):
+        home = self.desk / "home"
+        repo = home / "repository"
+        checkout = home / ".codex/worktrees/abcd/repo"
+        repo.mkdir(parents=True)
+        checkout.parent.mkdir(parents=True)
+
+        def git(cwd, *args):
+            return subprocess.run(
+                ["git", "-C", str(cwd), *args],
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+
+        git(repo, "init", "-b", "main")
+        git(repo, "config", "user.name", "Example")
+        git(repo, "config", "user.email", "example@example.test")
+        git(repo, "remote", "add", "origin", "https://github.com/example/repo.git")
+        (repo / "file").write_text("base")
+        git(repo, "add", "file")
+        git(repo, "commit", "-m", "base")
+        base = git(repo, "rev-parse", "HEAD")
+        git(repo, "worktree", "add", "--detach", str(checkout), base)
+        created = time.time()
+        git(checkout, "switch", "-c", "task-branch")
+        (checkout / "file").write_text("task")
+        git(checkout, "commit", "-am", "task")
+        head = git(checkout, "rev-parse", "HEAD")
+        (repo / "file").write_text("unrelated main change")
+        git(repo, "commit", "-am", "advance main")
+        git(
+            repo,
+            "update-ref",
+            "refs/remotes/origin/main",
+            git(repo, "rev-parse", "HEAD"),
+        )
+        git(
+            repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"
+        )
+        worker = {
+            "cwd": str(checkout),
+            "createdAt": created,
+            "turnStartedAt": created,
+            "reportAt": time.time(),
+            "completionTarget": "implementation",
+            "thread": "worker",
+            "turnId": "work-turn",
+            "turn": "completed",
+            "status": "idle",
+        }
+        with patch.object(Path, "home", return_value=home):
+            proof = observe.completion_evidence({}, KEY, worker, head)
+            self.assertEqual((proof["base"], proof["commit"]), (base, head))
+            self.assertIsNone(
+                observe.completion_evidence(
+                    {}, KEY, {**worker, "createdAt": created + 1000}, head
+                )
+            )
+            self.assertIsNone(
+                observe.completion_evidence(
+                    {},
+                    KEY,
+                    {
+                        **worker,
+                        "turnStartedAt": time.time() + 10,
+                        "reportAt": time.time() + 20,
+                    },
+                    head,
+                )
+            )
+            self.assertIsNone(observe.completion_evidence({}, KEY, worker, base))
+            self.assertIsNone(
+                observe.completion_evidence({}, "gh:other/repo#1", worker, head)
+            )
+            first_worker = {
+                **worker,
+                "report": "朝報結果: "
+                + json.dumps(
+                    {"outcome": "completed", "commit": head, "question": None}
+                ),
+            }
+            next_worker = {
+                **worker,
+                "turnId": "consultation",
+                "turnStartedAt": time.time() + 10,
+                "reportAt": time.time() + 20,
+                "report": "回答です\n朝報の確認事項（なし）",
+            }
+            with (
+                patch.object(
+                    observe,
+                    "ledger",
+                    return_value=({"status": "running"}, Path("item")),
+                ),
+                patch.object(observe, "owner", side_effect=[first_worker, next_worker]),
+            ):
+                first = observe.observe(self.desk, {"key": KEY}, reviews={})
+                second = observe.observe(
+                    self.desk, {"key": KEY}, previous=first, reviews={}
+                )
+            self.assertEqual(second["completion"], "verified")
+            self.assertIsNone(second["question"])
+            self.assertEqual(second["evidence"]["turn"], "work-turn")
+            (checkout / "file").write_text("uncommitted")
+            self.assertIsNone(observe.completion_evidence({}, KEY, worker, head))
+
+    def test_question_and_completion_evidence_are_independent(self):
+        worker = {"turn": "completed", "turnId": "t", "status": "idle"}
+        question_only = observe.result_record(
+            '朝報結果: {"question":"設定を変える", "questionKind":"action"}'
+        )
+        assessed = observe.assess({}, KEY, worker, question_only)
+        self.assertEqual(assessed["completion"], "unknown")
+        self.assertEqual(
+            (assessed["question"], assessed["questionKind"]), ("設定を変える", "action")
+        )
+        completion_only = observe.result_record(
+            '朝報結果: {"outcome":"completed", "commit":"' + HEAD + '"}'
+        )
+        with patch.object(
+            observe, "completion_evidence", return_value={"commit": HEAD}
+        ):
+            assessed = observe.assess({}, KEY, worker, completion_only)
+        self.assertEqual(assessed["completion"], "verified")
+        self.assertNotIn("question", assessed)
+        self.assertIsNone(
+            observe.assess({}, KEY, {**worker, "status": "active"}, question_only)
+        )
+
+    def test_stopped_with_pr_preserves_reason_and_ci_evidence(self):
+        worker = {
+            "thread": "worker",
+            "turnId": "t",
+            "turn": "completed",
+            "status": "idle",
+            "report": '朝報結果: {"outcome":"stopped","reason":"環境を準備できない","question":null}',
+        }
+        pull = {
+            "url": PR,
+            "head": HEAD,
+            "base": BASE,
+            "state": "OPEN",
+            "ci": "CI失敗",
+            "merge": "DIRTY",
+        }
+        with (
+            patch.object(observe, "ledger", return_value=({"pr": PR}, Path("item"))),
+            patch.object(observe, "owner", return_value=worker),
+            patch.object(observe, "pr_snapshot", return_value=pull),
+        ):
+            value = observe.observe(self.desk, {"key": KEY}, reviews={})
+        self.assertEqual(value["completion"], "stopped")
+        self.assertEqual(value["completionReason"], "環境を準備できない")
+        self.assertEqual((value["pr"]["ci"], value["pr"]["merge"]), ("CI失敗", "DIRTY"))
+
     def test_send_resolves_target_and_rejects_stale_head(self):
         sent = threading.Event()
         calls = []
@@ -130,7 +364,7 @@ class MorningReportTest(unittest.TestCase):
                 db.execute(
                     "UPDATE consultations SET state='unread' WHERE id=?", (ident,)
                 )
-            repeated = self.app.send({**data, "id": str(uuid.uuid4())})
+            repeated = self.app.send({**data, "id": str(uuid.uuid4()), "mode": "相談"})
             self.assertEqual(repeated, {"id": ident, "reused": True})
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0][0], "worker")

@@ -216,6 +216,7 @@ def launch_request(item, facts, memo):
         refs.append(str(memo))
     if not refs:
         raise ValueError("missing task reference")
+    refs.append(str(Path(__file__).resolve().with_name("morning-result.md")))
     if kind == "research":
         refs.append(str(RESEARCH))
     if any(

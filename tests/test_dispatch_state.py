@@ -120,7 +120,14 @@ class DispatchState(unittest.TestCase):
         facts = {**LAUNCH, "handoff": True, "starting_branch": "feature"}
         self.assertEqual(self.invoke("prepare_launch", facts).returncode, 0)
         data = json.loads(self.request.read_text())
-        self.assertEqual(data["documentRefs"], [self.item["pr"], str(self.memo)])
+        self.assertEqual(
+            data["documentRefs"],
+            [
+                self.item["pr"],
+                str(self.memo),
+                str(SCRIPT.with_name("morning-result.md")),
+            ],
+        )
         self.assertEqual(data["startingBranch"], "feature")
         self.assertEqual(data["taskId"], "manual/sample")
         self.assertEqual(data["completionTarget"], "draft_pr")
@@ -350,6 +357,7 @@ class DispatchState(unittest.TestCase):
                     "https://github.com/org/issues/issues/1",
                     "https://github.com/org/app/pull/12",
                     str(self.memo),
+                    str(SCRIPT.with_name("morning-result.md")),
                     str(SCRIPT.parents[2] / "task-worker/references/research.md"),
                 ],
             },
