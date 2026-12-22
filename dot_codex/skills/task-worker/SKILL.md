@@ -88,7 +88,7 @@ Codexでは本人の委任を確認し、[マージ手順](../task-orchestration
 
 指摘・コンフリクト・必須CI失敗の通知とLGTM後の指摘修正は[指摘の判定・pushの許可・完了条件](references/pr-feedback.md)に従う。
 人の指摘への修正はcommitまで進め、pushは本人のOKを待つ。
-Approve済みなら自動指摘・競合・必須CI失敗の修正もpushは本人のOKを待つ。
+人の有効なApproveがある場合や承認状態を確認できない場合は、自動指摘・競合・必須CI失敗の修正もpushを保留する。
 返信・投稿・resolveはしない。
 
 ## Claude CodeのCloud
