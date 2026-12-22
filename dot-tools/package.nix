@@ -4,7 +4,6 @@
   fetchurl,
   git,
   moonbit,
-  python3,
   gh,
 }:
 
@@ -77,10 +76,9 @@ stdenv.mkDerivation {
     install -Dm755 _build/native/release/build/cmd/review_metrics/review_metrics.exe "$out/bin/review-metrics"
     install -Dm755 _build/native/release/build/cmd/pending_review/pending_review.exe "$out/bin/pending-review"
     install -Dm755 _build/native/release/build/cmd/check_writing_spacing/check_writing_spacing.exe "$out/bin/check-writing-spacing"
-    substitute cmd/codex_personal_merge.py "$out/bin/codex-personal-merge" \
-      --replace-fail '@python@' '${python3}/bin/python3' \
-      --replace-fail '@gh@' '${gh}/bin/gh'
-    chmod 755 "$out/bin/codex-personal-merge"
+    substituteInPlace cmd/codex_personal_merge/main.mbt --replace-fail '@gh@' '${gh}/bin/gh'
+    moon build --release --target native
+    install -Dm755 _build/native/release/build/cmd/codex_personal_merge/codex_personal_merge.exe "$out/bin/codex-personal-merge"
     runHook postInstall
   '';
 
