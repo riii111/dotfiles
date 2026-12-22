@@ -75,3 +75,8 @@ bin/git-tree
 .codex/skills/code-review
 .codex/skills/review-draft/references/voice.md
 .codex/skills/suggested-issue
+.codex/skills/task-dispatch/references/morning_delivery.py
+.codex/skills/task-dispatch/references/morning_observe.py
+.codex/skills/task-dispatch/references/morning_store.py
+.codex/skills/task-dispatch/references/morning.html
+.codex/skills/task-dispatch/references/picker.html

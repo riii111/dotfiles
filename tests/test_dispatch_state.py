@@ -78,6 +78,25 @@ class DispatchState(unittest.TestCase):
         self.assertNotEqual(self.invoke("reconcile", {"issue": "open"}).returncode, 0)
         self.assertEqual(self.path.read_bytes(), before)
 
+    def test_pending_launch_reconciliation_records_reason(self):
+        self.item.pop("worker_thread")
+        self.save()
+        result = self.invoke(
+            "reconcile",
+            {
+                "issue": "open",
+                "discovered_pr": "",
+                "pr": "none",
+                "launch_state": "pending",
+            },
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        item = self.read()
+        self.assertEqual(item["status"], "needs_decision")
+        self.assertEqual(
+            item["attempts"][-1]["note"], "running→needs_decision: 起動結果不明"
+        )
+
     def test_closed_issue_takes_precedence(self):
         self.assertEqual(
             self.invoke(
