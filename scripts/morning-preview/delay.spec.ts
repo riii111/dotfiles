@@ -33,7 +33,12 @@ test("shows a delayed response while preserving the focused draft", async ({ pag
     const detail = page.locator("#detail"),
       input = detail.getByLabel("遅延回答の案件への相談");
     await input.fill("相談テスト");
-    await input.press("Meta+Enter");
+    await input.evaluate((element) => {
+      for (let i = 0; i < 2; i++)
+        element.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true }),
+        );
+    });
     await expect(detail).toContainText("回答待ち");
     await input.fill("下書きの続き");
     await input.press("ArrowLeft");
@@ -47,6 +52,9 @@ test("shows a delayed response while preserving the focused draft", async ({ pag
         scroll: input.closest("#detail")!.scrollTop,
       };
     });
+    expect(before.focus).toBe(true);
+    expect(before.start).toBe(5);
+    expect(before.scroll).toBeGreaterThan(0);
     await input.dispatchEvent("compositionstart");
     await input.dispatchEvent("keydown", { key: "Enter", metaKey: true, isComposing: true });
     await expect
