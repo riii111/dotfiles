@@ -1217,10 +1217,9 @@
       for (const r of requests(item)) {
         const box = node("div", undefined, "conversation"),
           question = node("div", undefined, "message user");
-        question.append(node("b", "自分 · " + r.mode), timeLabel(r.created * 1000), linkedText(r.body));
+        question.append(node("b", "自分"), timeLabel(r.created * 1000), linkedText(r.body));
         box.append(question);
         if (r.head) {
-          box.append(node("small", "依頼時の対象版 " + r.head.slice(0, 12)));
           if (
             r.pr &&
             r.base &&
@@ -1248,9 +1247,14 @@
           )
             box.append(node("small", "現在の対象版とは異なります", "warn"));
         }
+        const workerMatches = r.worker && r.worker === item.observation?.worker?.thread && !item.observation?.workerError;
+        const guidance = workerMatches ? "担当チャットを開いて確認してください。" : "朝報のチャットで送達先を確認してください。";
         const names = {
           reserved: "送信結果を確認中",
-          unknown: "送信状況を確認中です。自動で再送はしません",
+          unknown: r.turn && r.turn === r.baseline
+            ? "同じターンへの送達は回答を特定できません。自動で再送せず、" + guidance
+            : r.wire_format === "raw" ? "送達結果を特定できません。同じ本文の別の相談と区別できないため、自動で再送せず、" + guidance
+            : "送信状況を確認中です。自動で再送せず、" + guidance,
           not_sent: "送信できませんでした",
           sent: "送信済み · 回答待ち",
           stopped: "応答を確認できません",
@@ -1307,9 +1311,10 @@
           },
           "link",
         );
-        thread.append(name);
+        bar.append(name);
       }
-      history(item, thread, () => textarea.focus());
+      const conversation = node("div", undefined, "conversation-history");
+      thread.append(conversation);
       const d = draft(item.key), textarea = node("textarea");
       textarea.setAttribute("aria-label", item.title + "への相談");
       textarea.value = d.body;
@@ -1350,30 +1355,45 @@
           } finally {
             textarea.disabled = false;
             sending.delete(item.key);
-            send.disabled = !worker.sendable || busy || !textarea.value.trim();
+            updateComposer();
             render();
           }
         },
         "primary",
       );
-      const busy = state.consultations.some(
-        (r) =>
-          r.worker === worker.thread &&
-          ["reserved", "sent", "unknown"].includes(r.state),
-      );
-      send.disabled = !worker.sendable || busy || !d.body.trim();
+      const warning = node("p", "", "warn");
+      const updateComposer = () => {
+        const current = state.items.find((i) => i.key === item.key)?.observation?.worker || {};
+        const sameWorker = current.thread === worker.thread && current.sendable;
+        const busy = state.consultations.some((r) => r.worker === worker.thread && ["reserved", "sent", "unknown"].includes(r.state));
+        send.disabled = !sameWorker || busy || sending.has(item.key) || !textarea.value.trim();
+        warning.textContent = busy ? "同じ担当への依頼が回答待ちです。下書きは保存できます。" : !sameWorker ? current.reason || "担当が未確定です。統括役に相談してください。" : "";
+        warning.hidden = !warning.textContent;
+      };
+      thread.dataset.consultation = item.key;
+      thread.refreshHistory = () => {
+        conversation.replaceChildren();
+        history(state.items.find((i) => i.key === item.key) || item, conversation, () => textarea.focus());
+        updateComposer();
+      };
+      thread.refreshHistory();
       textarea.oninput = () => {
         pendingSubmission = null;
         saveDraft(item.key, textarea.value, mode);
-        send.disabled = !worker.sendable || busy || !textarea.value.trim();
+        updateComposer();
+      };
+      textarea.onkeydown = (event) => {
+        if (event.key === "Enter" && event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
+          event.preventDefault();
+          if (!send.disabled) send.click();
+        }
       };
       textarea.onblur = () => {
         flushDraft(item.key).catch(() => {});
       };
       tools.append(saved);
       if (worker.sendable) tools.append(send);
-      if (busy) thread.append(node("p", "同じ担当への依頼が回答待ちです。下書きは保存できます。", "warn"));
-      else if (!worker.sendable) thread.append(node("p", worker.reason || "担当が未確定です。統括役に相談してください。", "warn"));
+      thread.append(warning);
       if (!worker.sendable)
         tools.append(
           button("相談をコピー", () => copyText(textarea.value), "link"),
@@ -1541,7 +1561,6 @@
           const versionDetails = node("details", undefined, "thread");
           versionDetails.append(node("summary", "対象版を比較"));
           const line = node("div", undefined, "bar");
-          if (p.head) line.append(node("small", "対象版 " + p.head.slice(0, 12)), button("SHAをコピー", () => copyText(p.head), "link"));
           line.append(link(p.url + "/files", "差分を見る ↗"));
           versionDetails.append(line);
           body.append(versionDetails);
@@ -1586,6 +1605,12 @@
         showingDetail = false;
       }
       if (!force && selected && (interacting || sending.size || (focus?.tagName === "TEXTAREA" && detail.contains(focus)))) {
+        if (!interacting && !sending.size && focus?.tagName === "TEXTAREA" && detail.contains(focus)) {
+          const top = detail.scrollTop;
+          const thread = detail.querySelector("[data-consultation]");
+          if (thread?.dataset.consultation === selected) thread.refreshHistory?.();
+          detail.scrollTop = top;
+        }
         lastState = "";
         return;
       }

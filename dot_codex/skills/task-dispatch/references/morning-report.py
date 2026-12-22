@@ -59,6 +59,10 @@ def text(value, maximum=16000):
     return value
 
 
+def should_poll(state, wire_format):
+    return state == "sent" or (state == "unknown" and wire_format != "raw")
+
+
 def reconciliation_target(item, row):
     if not row:
         return None
@@ -112,10 +116,11 @@ class App:
                 "UPDATE reconciliation SET state='delivery_unknown', reason='統括役への送達を確認できないため、送達を確認してから照合を再開する' WHERE state='reserved'"
             )
             rows = db.execute(
-                "SELECT id FROM consultations WHERE state IN ('sent', 'unknown')"
+                "SELECT id, state, wire_format FROM consultations WHERE state IN ('sent', 'unknown')"
             ).fetchall()
         for row in rows:
-            self.start_poll(row["id"])
+            if should_poll(row["state"], row["wire_format"]):
+                self.start_poll(row["id"])
 
     @contextlib.contextmanager
     def db(self):
@@ -180,7 +185,7 @@ class App:
                 for row in db.execute("SELECT * FROM reconciliation")
             }
         for consultation in consultations:
-            if consultation["state"] in ("sent", "unknown"):
+            if should_poll(consultation["state"], consultation["wire_format"]):
                 self.start_poll(consultation["id"])
         items = []
         for source in report["items"]:
@@ -686,6 +691,7 @@ class App:
                     base,
                     question,
                     hold,
+                    "raw",
                 )
         except sqlite3.IntegrityError:
             raise ValueError("同じ担当への相談が未完了です") from None
@@ -700,6 +706,7 @@ class App:
                 pr_url or None,
                 base,
                 baseline,
+                "raw",
             )
             if synchronous:
                 self._send(*arguments)
@@ -707,9 +714,25 @@ class App:
                 threading.Thread(target=self._send, args=arguments, daemon=True).start()
         return {"id": ident, "reused": not created}
 
-    def _send(self, ident, item, worker, head, body, mode, pr, base, baseline):
+    def _send(
+        self,
+        ident,
+        item,
+        worker,
+        head,
+        body,
+        mode,
+        pr,
+        base,
+        baseline,
+        wire_format="legacy",
+    ):
         context = item["key"]
-        prompt = delivery.prompt(ident, context, head, body, mode, pr, base)
+        prompt = (
+            body
+            if wire_format == "raw"
+            else delivery.prompt(ident, context, head, body, mode, pr, base)
+        )
         try:
             outcome, turn = delivery.send(worker, prompt)
         except Exception:
@@ -718,7 +741,7 @@ class App:
             outcome = "unknown"
         with self.db() as db:
             store.delivery(db, ident, outcome, turn)
-        if outcome in ("sent", "unknown"):
+        if should_poll(outcome, wire_format):
             self.start_poll(ident)
 
     def start_poll(self, ident):
@@ -735,7 +758,7 @@ class App:
                     row = db.execute(
                         "SELECT * FROM consultations WHERE id=?", (ident,)
                     ).fetchone()
-                if not row or row["state"] not in ("sent", "unknown"):
+                if not row or not should_poll(row["state"], row["wire_format"]):
                     return
                 if row["state"] == "unknown":
                     prompt = delivery.prompt(
@@ -812,10 +835,14 @@ class App:
                 if status in ("answered", "stopped") and answer:
                     with self.db() as db:
                         if status == "answered":
-                            if delivery.receipt_state(answer, ident) == "conflict":
+                            if (
+                                row["wire_format"] != "raw"
+                                and delivery.receipt_state(answer, ident) == "conflict"
+                            ):
                                 store.conflict(db, ident, row["turn"])
                                 return
-                            answer = delivery.clean_receipt(answer, ident)
+                            if row["wire_format"] != "raw":
+                                answer = delivery.clean_receipt(answer, ident)
                             store.answer(
                                 db,
                                 ident,
@@ -929,16 +956,7 @@ class App:
             )
         if not answer:
             raise ValueError("回答を入力してください")
-        prefix = (
-            "本人の判断への回答"
-            if question["kind"] == "decision"
-            else "本人の操作完了の報告"
-        )
-        body = prefix + "\n対象の問い: " + question["text"] + "\n回答: " + answer
-        if hold:
-            body += "\n保留であり、変更や実行を許可するものではありません。"
-        elif question["kind"] == "action":
-            body += "\n操作の報告であり、他の判断や実行の許可ではありません。"
+        body = "対象の問い: " + question["text"] + "\n回答: " + answer
         return self.send(
             {
                 "item": key,
