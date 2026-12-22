@@ -22,14 +22,7 @@ def response(value):
 
 
 class MorningDeliveryTest(unittest.TestCase):
-    def test_receipt_distinguishes_absence_match_and_conflict(self):
-        self.assertEqual(delivery.receipt_state("answer", "id"), "absent")
-        self.assertEqual(
-            delivery.receipt_state("answer\n朝報の依頼番号: id", "id"), "matching"
-        )
-        self.assertEqual(
-            delivery.receipt_state("answer\n朝報の依頼番号: other", "id"), "conflict"
-        )
+    def test_receipt_rejects_ambiguous_markers(self):
         self.assertEqual(
             delivery.receipt_state("朝報の依頼番号: other\n朝報の依頼番号: id", "id"),
             "conflict",

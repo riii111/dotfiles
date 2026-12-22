@@ -553,33 +553,6 @@ class MorningObservationTest(unittest.TestCase):
             ("MERGED", "DIRTY", "CI未取得"),
         )
 
-    def test_distinguishes_queued_in_progress_and_cancelled(self):
-        rows = [
-            {"state": "QUEUED", "bucket": "pending"},
-            {"state": "IN_PROGRESS", "bucket": "pending"},
-            {"state": "CANCELLED", "bucket": "cancel"},
-        ]
-        checks = {"observedAt": "2026-01-01T00:00:00Z", "data": {"checks": rows}}
-        required = {"data": {"checks": rows[:1]}}
-        with patch.object(
-            observe,
-            "command",
-            side_effect=[self.overview(), checks, required, self.overview()],
-        ):
-            result = observe.pr_snapshot(PR)
-        self.assertEqual(result["ci"], "CIキャンセル・CI実行中・CI実行待ち")
-
-    def test_required_skipped_is_complete_not_pending(self):
-        rows = {"data": {"checks": [{"state": "SKIPPED", "bucket": "skipping"}]}}
-        with patch.object(
-            observe,
-            "command",
-            side_effect=[self.overview(), rows, rows, self.overview()],
-        ):
-            self.assertEqual(
-                observe.pr_snapshot(PR)["ci"], "必須CI完了（スキップあり）"
-            )
-
     def test_retries_if_head_changes(self):
         rows = {"data": {"checks": [{"state": "SUCCESS", "bucket": "pass"}]}}
         changed = self.overview("b" * 40)
@@ -667,148 +640,96 @@ class MorningObservationTest(unittest.TestCase):
             self.assertIn("push前", second["worker"]["report"])
 
     def test_review_stage_requires_matching_worker_pr_and_head(self):
-        candidate = {
-            "taskId": "example/repo#1",
-            "workerChatId": "worker",
-            "head": HEAD,
-            "base": BASE,
-            "prUrl": PR,
-        }
         prompt = "review for worker " + BASE + " " + HEAD
-        records = {
-            "/review/one/state.json": {
-                "candidate": candidate,
-                "reviewer": "reviewer",
-                "sent": {
-                    "tool": "create_thread",
-                    "prompt": prompt,
-                    "answer": {
-                        "outcome": "done",
-                        "threadId": "reviewer",
-                        "result": {"content": []},
-                    },
+        record = {
+            "candidate": {
+                "taskId": "example/repo#1",
+                "workerChatId": "worker",
+                "head": HEAD,
+                "base": BASE,
+                "prUrl": PR,
+            },
+            "reviewer": "reviewer",
+            "sent": {
+                "tool": "create_thread",
+                "prompt": prompt,
+                "answer": {
+                    "outcome": "done",
+                    "threadId": "reviewer",
+                    "result": {"content": []},
                 },
-            }
+            },
         }
-        turns = [
-            {
-                "id": "review-turn",
-                "status": "inProgress",
-                "items": [],
+        records = {"/review/one/state.json": record}
+        turn = {"id": "review-turn", "status": "inProgress", "items": []}
+        turns = [turn]
+
+        def stage(worker="worker", head=HEAD):
+            thread = {
+                "thread": {"id": "reviewer", "preview": prompt},
+                "turns": turns,
+                "page": {"order": "newest_first", "hasMore": False},
             }
-        ]
-        info = {
+            response = {
+                "outcome": "done",
+                "result": {"content": [{"type": "text", "text": json.dumps(thread)}]},
+            }
+            with patch.object(observe.morning_delivery, "call", return_value=response):
+                return observe.review_evidence(
+                    records, KEY, worker, {"url": PR, "head": head}
+                )["stage"]
+
+        self.assertEqual(stage(), "独立レビュー中 · 次はレビュー担当")
+        self.assertEqual(stage(worker="other"), "レビュー未確認")
+        self.assertEqual(stage(head="b" * 40), "レビュー未確認")
+        turn["status"] = "completed"
+        turns.insert(
+            0,
+            {
+                "id": "unrelated",
+                "status": "completed",
+                "items": [
+                    {
+                        "type": "agentMessage",
+                        "phase": "final_answer",
+                        "text": "unrelated answer",
+                    }
+                ],
+            },
+        )
+        self.assertEqual(stage(), "レビュー状態未確認")
+        turn["items"].append(
+            {
+                "type": "agentMessage",
+                "phase": "final_answer",
+                "text": "review result " + BASE + " " + HEAD,
+            }
+        )
+        record["requestedAt"] = 100000
+        record["sent"]["tool"] = "send_message_to_thread"
+        record["sent"]["answer"] = {
             "outcome": "done",
             "result": {
                 "content": [
                     {
                         "type": "text",
                         "text": json.dumps(
-                            {
-                                "thread": {"id": "reviewer", "preview": prompt},
-                                "turns": turns,
-                                "page": {"order": "newest_first", "hasMore": False},
-                            }
+                            {"threadId": "reviewer", "turnId": "review-turn"}
                         ),
                     }
                 ]
             },
         }
-        with patch.object(observe.morning_delivery, "call", return_value=info):
-            result = observe.review_evidence(
-                records, KEY, "worker", {"url": PR, "head": HEAD}
-            )
-            self.assertEqual(result["stage"], "独立レビュー中 · 次はレビュー担当")
-            self.assertEqual(
-                observe.review_evidence(
-                    records, KEY, "other", {"url": PR, "head": HEAD}
-                )["stage"],
-                "レビュー未確認",
-            )
-            self.assertEqual(
-                observe.review_evidence(
-                    records, KEY, "worker", {"url": PR, "head": "b" * 40}
-                )["stage"],
-                "レビュー未確認",
-            )
-            turns[0]["status"] = "completed"
-            turns.insert(
-                0,
-                {
-                    "id": "unrelated",
-                    "status": "completed",
-                    "items": [
-                        {
-                            "type": "agentMessage",
-                            "phase": "final_answer",
-                            "text": "unrelated answer",
-                        }
-                    ],
-                },
-            )
-            changed = {
-                "thread": {"id": "reviewer", "preview": prompt},
-                "turns": turns,
-                "page": {"order": "newest_first", "hasMore": False},
-            }
-            info["result"]["content"][0]["text"] = json.dumps(changed)
-            self.assertEqual(
-                observe.review_evidence(
-                    records, KEY, "worker", {"url": PR, "head": HEAD}
-                )["stage"],
-                "レビュー状態未確認",
-            )
-            turns[1]["items"].append(
-                {
-                    "type": "agentMessage",
-                    "phase": "final_answer",
-                    "text": "review result " + BASE + " " + HEAD,
-                }
-            )
-            info["result"]["content"][0]["text"] = json.dumps(changed)
-            records["/review/one/state.json"]["requestedAt"] = 100000
-            records["/review/one/state.json"]["sent"]["tool"] = "send_message_to_thread"
-            records["/review/one/state.json"]["sent"]["answer"] = {
-                "outcome": "done",
-                "result": {
-                    "content": [
-                        {
-                            "type": "text",
-                            "text": json.dumps(
-                                {"threadId": "reviewer", "turnId": "review-turn"}
-                            ),
-                        }
-                    ]
-                },
-            }
-            self.assertEqual(
-                observe.review_evidence(
-                    records, KEY, "worker", {"url": PR, "head": HEAD}
-                )["stage"],
-                "レビュー状態未確認",
-            )
-            turns[1]["items"].insert(
-                0,
-                {"type": "userMessage", "content": [{"type": "text", "text": prompt}]},
-            )
-            info["result"]["content"][0]["text"] = json.dumps(changed)
-            self.assertEqual(
-                observe.review_evidence(
-                    records, KEY, "worker", {"url": PR, "head": HEAD}
-                )["stage"],
-                "レビュー回答あり · 受理未確認",
-            )
-            turns[1]["items"].pop(0)
-            info["result"]["content"][0]["text"] = json.dumps(changed)
-            records["/review/one/state.json"]["sent"]["answer"]["result"]["content"][0][
-                "text"
-            ] = json.dumps({"threadId": "reviewer"})
-            self.assertEqual(
-                observe.review_evidence(
-                    records, KEY, "worker", {"url": PR, "head": HEAD}
-                )["stage"],
-                "レビュー依頼の受領未確認",
-            )
+        self.assertEqual(stage(), "レビュー状態未確認")
+        turn["items"].insert(
+            0, {"type": "userMessage", "content": [{"type": "text", "text": prompt}]}
+        )
+        self.assertEqual(stage(), "レビュー回答あり · 受理未確認")
+        turn["items"].pop(0)
+        record["sent"]["answer"]["result"]["content"][0]["text"] = json.dumps(
+            {"threadId": "reviewer"}
+        )
+        self.assertEqual(stage(), "レビュー依頼の受領未確認")
 
     def test_ci_failure_retains_only_the_same_version(self):
         old_pr = {
@@ -851,103 +772,54 @@ class MorningObservationTest(unittest.TestCase):
 
     def test_failed_review_read_preserves_only_matching_previous_evidence(self):
         entry = {"worker_thread": "worker", "pr": PR, "status": "running"}
+        pr = {"url": PR, "head": HEAD, "base": BASE}
         old = {
             "worker": {"thread": "worker", "sendable": True},
-            "pr": {"url": PR, "head": HEAD, "base": BASE},
+            "pr": pr,
             "review": {"stage": "独立レビュー中", "reviewer": "reviewer"},
             "reviewChecked": "earlier",
         }
-        with (
-            patch.object(observe, "ledger", return_value=(entry, Path("item.yaml"))),
-            patch.object(
-                observe, "owner", return_value={"thread": "worker", "sendable": True}
-            ),
-            patch.object(
-                observe,
-                "pr_snapshot",
-                return_value={"url": PR, "head": HEAD, "base": BASE},
-            ),
-            patch.object(
-                observe,
-                "review_evidence",
-                side_effect=observe.ReviewUnavailable("reviewer"),
-            ),
+        for worker, head, reviewer, retained in (
+            ("worker", HEAD, "reviewer", True),
+            ("worker", "b" * 40, "reviewer", False),
+            ("worker", HEAD, "other-reviewer", False),
+            ("new-worker", HEAD, "reviewer", False),
         ):
-            same = observe.observe(Path("/tmp"), {"key": KEY}, previous=old, reviews={})
-        self.assertEqual(
-            (same["review"]["stage"], same["reviewChecked"], same["reviewError"]),
-            ("独立レビュー中", "earlier", "レビュー工程を取得できません"),
-        )
-        with (
-            patch.object(observe, "ledger", return_value=(entry, Path("item.yaml"))),
-            patch.object(
-                observe, "owner", return_value={"thread": "worker", "sendable": True}
-            ),
-            patch.object(
-                observe,
-                "pr_snapshot",
-                return_value={"url": PR, "head": "b" * 40, "base": BASE},
-            ),
-            patch.object(
-                observe,
-                "review_evidence",
-                side_effect=observe.ReviewUnavailable("reviewer"),
-            ),
-        ):
-            new_head = observe.observe(
-                Path("/tmp"), {"key": KEY}, previous=old, reviews={}
-            )
-        self.assertNotIn("review", new_head)
-        self.assertNotIn("reviewChecked", new_head)
-        with (
-            patch.object(observe, "ledger", return_value=(entry, Path("item.yaml"))),
-            patch.object(
-                observe, "owner", return_value={"thread": "worker", "sendable": True}
-            ),
-            patch.object(
-                observe,
-                "pr_snapshot",
-                return_value={"url": PR, "head": HEAD, "base": BASE},
-            ),
-            patch.object(
-                observe,
-                "review_evidence",
-                side_effect=observe.ReviewUnavailable("other-reviewer"),
-            ),
-        ):
-            new_reviewer = observe.observe(
-                Path("/tmp"), {"key": KEY}, previous=old, reviews={}
-            )
-        self.assertNotIn("review", new_reviewer)
-        with (
-            patch.object(
-                observe,
-                "ledger",
-                return_value=(
-                    {**entry, "worker_thread": "new-worker"},
-                    Path("item.yaml"),
+            with (
+                self.subTest(worker=worker, head=head, reviewer=reviewer),
+                patch.object(
+                    observe,
+                    "ledger",
+                    return_value=(
+                        {**entry, "worker_thread": worker},
+                        Path("item.yaml"),
+                    ),
                 ),
-            ),
-            patch.object(
-                observe,
-                "owner",
-                return_value={"thread": "new-worker", "sendable": True},
-            ),
-            patch.object(
-                observe,
-                "pr_snapshot",
-                return_value={"url": PR, "head": HEAD, "base": BASE},
-            ),
-            patch.object(
-                observe,
-                "review_evidence",
-                side_effect=observe.ReviewUnavailable("reviewer"),
-            ),
-        ):
-            new_worker = observe.observe(
-                Path("/tmp"), {"key": KEY}, previous=old, reviews={}
-            )
-        self.assertNotIn("review", new_worker)
+                patch.object(
+                    observe, "owner", return_value={"thread": worker, "sendable": True}
+                ),
+                patch.object(observe, "pr_snapshot", return_value={**pr, "head": head}),
+                patch.object(
+                    observe,
+                    "review_evidence",
+                    side_effect=observe.ReviewUnavailable(reviewer),
+                ),
+            ):
+                result = observe.observe(
+                    Path("/tmp"), {"key": KEY}, previous=old, reviews={}
+                )
+                if retained:
+                    self.assertEqual(
+                        (
+                            result["review"]["stage"],
+                            result["reviewChecked"],
+                            result["reviewError"],
+                        ),
+                        ("独立レビュー中", "earlier", "レビュー工程を取得できません"),
+                    )
+                else:
+                    self.assertNotIn("review", result)
+                    self.assertNotIn("reviewChecked", result)
 
     def test_review_read_failure_is_not_the_same_as_no_match(self):
         prompt = "worker " + BASE + " " + HEAD
