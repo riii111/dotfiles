@@ -19,7 +19,8 @@
 `notify` は操作完了を担当に知らせる必要があれば `true`、不要なら `false` とし、判断では `true` とする。
 `recipient` は本人にしか決められない判断や操作なら `person`、任された範囲の手順相談なら `coordinator`、未判定なら `unknown` とする。
 旧形式の `question` と `questionKind` は振り分け待ちとして扱う。
-実装・検証・ローカルコミットまでの依頼を達成した場合、`commit` に対象の40桁SHAを入れる。
+`commit` に検証対象の40桁SHAを入れる。
+Draft PRの到達判定ではPRの現行headと照合する。
 `tests` は依頼範囲のテスト結果を `status`（`passed`・`failed`・`not_run`）と、実行したテストや未実施の理由を記した `evidence` で表す。
 停止時は `reason` に理由を入れる。
 形式の記録に加え、結果・検証・残る判断は通常どおり最終回答に書く。

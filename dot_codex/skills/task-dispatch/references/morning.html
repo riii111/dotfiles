@@ -1071,6 +1071,7 @@
       if (!["self", "stopped"].includes(column(item)) && pull?.ci?.includes("CI失敗")) return [(pull.ciStale ? "前回確認: " : "") + "CI失敗", true];
       const labels = {self: selfLabel, work: "対応中", stopped: "停止", ci: "CI・マージ待ち", done: "完了"};
       if (column(item) === "work" && item.observation?.review?.status === "waiting") return ["レビュー待ち", false];
+      if (column(item) === "ci" && item.observation?.draftPhase === "ci_pending") return ["CI待ち", false];
       return [labels[column(item)], column(item) === "stopped"];
     }
     function repository(pr) {
@@ -1135,6 +1136,7 @@
       if (!item.error && !obs.reviewError && obs.review?.status === "waiting") return "work";
       if (done(item)) return "done";
       if (!item.error && questionRows(item).some(q => q.state === "claimed")) return "work";
+      if (!item.error && obs.draftPhase === "ci_pending") return "ci";
       if (obs.completion === "stopped") return "stopped";
       if (["sent", "claimed"].includes(obs.handoff?.state)) return "work";
       if (item.error || obs.reviewError || !questionKnown(item)) return "stopped";
@@ -1377,6 +1379,7 @@
     }
     function questionEditor(item, row, container) {
       const q = row.data, identity = {item: item.key, worker: row.worker, turn: row.turn, questionId: row.id};
+      if (q.recipient === "coordinator") return;
       const key = JSON.stringify(identity), box = node("section", undefined, "hint wait");
       box.append(node("h3", q.text));
       if (q.reason) box.append(node("p", q.reason));
@@ -1407,9 +1410,11 @@
       };
       if (q.kind === "decision") {
         const choices = node("div", undefined, "question-options");
+        let otherRadio;
         for (const option of [...(q.options || []), {text: "その他（自由入力）", value: "__other__"}, ...((q.options || []).some(o => o.kind === "hold") ? [] : [{text: "保留する", value: "__hold__"}])]) {
           const label = node("label"), input = node("input"), value = option.value || option.text;
           input.type = "radio"; input.name = key; input.value = value; input.checked = draft.choice === value;
+          if (value === "__other__") otherRadio = input;
           input.disabled = !!disabled;
           input.onchange = () => { draft.choice = value; persist().catch(() => {}); };
           label.append(input, document.createTextNode(" " + option.text + (option.recommended ? "（推奨）" : "")));
@@ -1419,7 +1424,7 @@
         box.append(choices);
         const area = node("textarea");
         area.value = draft.other || ""; area.placeholder = "自由入力"; area.disabled = !!disabled;
-        area.oninput = () => { draft.other = area.value; draft.choice = "__other__"; persist().catch(() => {}); };
+        area.oninput = () => { draft.other = area.value; draft.choice = "__other__"; otherRadio.checked = true; persist().catch(() => {}); };
         box.append(area);
       }
       const buttonText = q.kind === "action" ? "対応した" : "担当に回答する";
@@ -1480,7 +1485,7 @@
       article.append(row);
       const decisions = requests(item).filter((r) => r.decision && r.state !== "closed");
       const handoff = item.observation?.handoff;
-      const summary = openQuestions(item)[0]?.data.text || decisions[0]?.decision || (!questionRows(item).length && reportQuestion(item) && questionText(item)) || (column(item) === "work" ? (handoff?.state === "claimed" ? "統括役が報告・コミット・検証結果を照合" : handoff?.state === "sent" ? "統括役が報告・コミット・検証結果を照合予定" : item.observation?.review?.stage) : column(item) === "stopped" ? (item.observation?.review?.status === "failed" ? item.observation.review.stage : handoff?.reason || (item.observation?.completion === "stopped" && item.observation.completionReason) || "統括役への引き取りが未開始") : column(item) === "ci" ? item.observation?.pr?.ci : "");
+      const summary = openQuestions(item).find(q => q.data.recipient !== "coordinator")?.data.text || (openQuestions(item).length ? "統括役の振り分け待ち" : "") || decisions[0]?.decision || (!questionRows(item).length && reportQuestion(item) && questionText(item)) || (column(item) === "work" ? (handoff?.state === "claimed" ? "統括役が報告・コミット・検証結果を照合" : handoff?.state === "sent" ? "統括役が報告・コミット・検証結果を照合予定" : item.observation?.review?.stage) : column(item) === "stopped" ? (item.observation?.review?.status === "failed" ? item.observation.review.stage : handoff?.reason || (item.observation?.completion === "stopped" && item.observation.completionReason) || "統括役への引き取りが未開始") : column(item) === "ci" ? item.observation?.pr?.ci : "");
       if (summary) article.append(node("p", summary, "hint excerpt"));
 
       if (detailOnly) {

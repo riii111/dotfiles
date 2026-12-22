@@ -318,6 +318,14 @@ function testColumnsAndRepository() {
   assert.equal(probe.priorityStatus(item)[0], "レビュー待ち");
   item.observation.review.status = "failed";
   assert.equal(probe.column(item), "stopped");
+  item.observation.review = {};
+  item.observation.draftPhase = "ci_pending";
+  item.observation.pr.draft = true;
+  assert.equal(probe.column(item), "ci");
+  assert.equal(probe.priorityStatus(item)[0], "CI待ち");
+  item.observation.draftPhase = null;
+  item.observation.completion = "verified";
+  assert.equal(probe.column(item), "done");
 }
 
 function testFailedObservationAndExclusion() {
@@ -367,7 +375,7 @@ async function testSeparateQuestionsAndCoordinatorClaim() {
   const detail = elements.get("#detail");
   assert.ok(find(detail, e => e.textContent === "変更する？"));
   assert.ok(find(detail, e => e.textContent === "ログインする"));
-  assert.ok(find(detail, e => e.textContent === "統括役の振り分け待ち"));
+  assert.equal(find(detail, e => e.textContent === "基点を選ぶ"), undefined);
   assert.ok(find(detail, e => e.textContent === "担当に回答する"));
   assert.ok(find(detail, e => e.textContent === "対応した"));
   assert.equal(elements.get("#total").children[1].textContent.includes("対応待ち 1件"), true);
@@ -379,9 +387,14 @@ async function testSeparateQuestionsAndCoordinatorClaim() {
   };
   const input = find(detail, e => e.type === "radio" && e.value === "変更する");
   input.onchange();
+  const area = find(detail, e => e.tagName === "TEXTAREA" && e.placeholder === "自由入力");
+  area.value = "別の方法";
+  area.oninput();
+  assert.equal(find(detail, e => e.type === "radio" && e.value === "__other__").checked, true);
   await find(detail, e => e.textContent === "担当に回答する").onclick();
   const answer = calls.find(call => call.path === "question-answer");
-  assert.equal(answer.body.choice, "変更する");
+  assert.equal(answer.body.choice, "__other__");
+  assert.equal(answer.body.other, "別の方法");
   assert.equal(answer.body.turn, "t");
   assert.equal(answer.body.questionId, "decision");
   state.questions[0].state = "completed";

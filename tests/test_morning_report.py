@@ -1631,7 +1631,12 @@ class MorningObservationTest(unittest.TestCase):
         with patch.object(
             observe,
             "command",
-            side_effect=[self.overview(), OSError("offline"), self.overview()],
+            side_effect=[
+                self.overview(),
+                OSError("offline"),
+                {"data": {"reviewThreads": []}},
+                self.overview(),
+            ],
         ):
             result = observe.pr_snapshot(PR)
         self.assertEqual(
@@ -1649,10 +1654,12 @@ class MorningObservationTest(unittest.TestCase):
                 self.overview(),
                 rows,
                 rows,
+                {"data": {"reviewThreads": []}},
                 changed,
                 changed,
                 rows,
                 rows,
+                {"data": {"reviewThreads": []}},
                 changed,
             ],
         ):
@@ -1856,9 +1863,116 @@ class MorningObservationTest(unittest.TestCase):
                 return_value={"status": "waiting", "stage": "独立レビュー中"},
             ) as evidence,
         ):
-            observed = observe.observe(self.desk, {"key": KEY}, reviews={})
+            observed = observe.observe("/tmp", {"key": KEY}, reviews={})
         self.assertEqual(observed["review"]["status"], "waiting")
         self.assertEqual(evidence.call_args.args[-1], {"url": None, "head": HEAD})
+
+    def test_draft_completion_rechecks_ci_and_head(self):
+        worker = {
+            "thread": "worker",
+            "turn": "completed",
+            "status": "idle",
+            "completionTarget": "draft_pr",
+        }
+        record = {
+            "outcome": "stopped",
+            "reason": "CI待機の期限切れ",
+            "commit": HEAD,
+            "tests": {"status": "passed", "evidence": "所定テスト成功"},
+        }
+        pr = {
+            "head": HEAD,
+            "ciState": "pending",
+            "ci": "CI実行中",
+            "unresolvedThreads": 0,
+        }
+        review = {"verdict": "passed"}
+        self.assertEqual(
+            observe.assess_draft(worker, record, pr, review)["draftPhase"], "ci_pending"
+        )
+        pr.update(ciState="success", ci="必須CI完了（スキップあり）")
+        self.assertEqual(
+            observe.assess_draft(worker, record, pr, review)["completion"], "verified"
+        )
+        self.assertEqual(
+            observe.assess_draft(worker, record, {**pr, "head": "b" * 40}, review)[
+                "completion"
+            ],
+            "unknown",
+        )
+        self.assertIn(
+            "指摘",
+            observe.assess_draft(
+                worker, record, {**pr, "unresolvedThreads": 1}, review
+            )["completionReason"],
+        )
+        self.assertIn(
+            "独立レビュー",
+            observe.assess_draft(worker, record, pr, {"verdict": "unknown"})[
+                "completionReason"
+            ],
+        )
+        launch = {
+            "launchTarget": "implementation",
+            "launchKind": "implementation",
+            "hasContinuation": True,
+        }
+        entry = {"kind": "implementation", "completion_target": "draft_pr"}
+        self.assertIsNone(observe.completion_scope(entry, launch))
+        launch["turnScope"] = {"kind": "implementation", "target": "draft_pr"}
+        self.assertEqual(observe.completion_scope(entry, launch), "draft_pr")
+
+    def test_review_verdict_requires_latest_matching_evidence_and_findings(self):
+        path = "/review/example/state.json"
+        candidate = {
+            "taskId": "example/repo#1",
+            "workerChatId": "worker",
+            "head": HEAD,
+            "base": BASE,
+            "prUrl": PR,
+            "documentRefs": ["/tmp/plan.md"],
+        }
+        states = {path: {"candidate": candidate, "reviewer": "reviewer"}}
+        review = {"status": "answered", "reviewer": "reviewer", "base": BASE}
+        evidence = {
+            "repo": "example/repo",
+            "manager": "/tmp/plan.md",
+            "task": "example/repo#1",
+            "reviewer": "reviewer",
+            "head": HEAD,
+            "base": BASE,
+            "source": "final answer",
+            "at": 1,
+            "verdict": "lgtm",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            metrics = Path(directory) / "reviews.jsonl"
+            metrics.write_text(json.dumps(evidence) + "\n")
+            check = lambda: observe.review_verdict(
+                states, KEY, "worker", {"url": PR, "head": HEAD}, review, metrics
+            )
+            self.assertEqual(check(), "passed")
+            states["/review/example/findings.json"] = [
+                {
+                    "taskId": "example/repo#1",
+                    "worker": "worker",
+                    "reviewer": "reviewer",
+                    "finding": "f1",
+                    "at": "2026-12-21T08:45:21.652Z",
+                    "decision": "accepted",
+                    "resolution": "unresolved",
+                }
+            ]
+            self.assertEqual(check(), "changes")
+            states["/review/example/findings.json"][0]["resolution"] = "resolved"
+            self.assertEqual(check(), "passed")
+            metrics.write_text(
+                json.dumps(evidence)
+                + "\n"
+                + json.dumps({**evidence, "head": "b" * 40, "at": 2})
+                + "\n"
+            )
+            self.assertEqual(check(), "unknown")
 
     def test_ci_failure_retains_only_the_same_version(self):
         old_pr = {
