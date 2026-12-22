@@ -88,6 +88,22 @@ python3 ~/.codex/skills/task-dispatch/references/morning-report.py \
 送信先が自律委任の担当、または一意に確認できない担当なら送信を止め、下書きと担当を開くための案内を残す。
 質問・修正依頼・既読・確認終了は、マージやGitHubへの投稿の許可ではない。
 
+## 確認事項の振り分け
+
+担当の確認事項は `question-list` で一覧し、本人にしかできない判断や操作以外を統括役が引き取る。
+表示された `item`・`worker`・`turn`・`id` をそのまま指定する。
+引き取り中も、同じ案件の本人宛ての問いは対応待ちに残る。
+
+```sh
+python3 ~/.codex/skills/task-dispatch/references/morning-report.py --report "$HOME/agent-desk/runs/morning/$CODEX_THREAD_ID-report.json" question-list
+python3 ~/.codex/skills/task-dispatch/references/morning-report.py --report "$HOME/agent-desk/runs/morning/$CODEX_THREAD_ID-report.json" question-claim '<item>' '<worker>' '<turn>' '<id>'
+python3 ~/.codex/skills/task-dispatch/references/morning-report.py --report "$HOME/agent-desk/runs/morning/$CODEX_THREAD_ID-report.json" question-reply '<item>' '<worker>' '<turn>' '<id>' < '<回答ファイル>'
+python3 ~/.codex/skills/task-dispatch/references/morning-report.py --report "$HOME/agent-desk/runs/morning/$CODEX_THREAD_ID-report.json" question-escalate '<item>' '<worker>' '<turn>' '<id>' < '<確認事項JSON>'
+```
+
+回答は担当に届け、送達不明なら再送せず履歴を確認する。
+本人へ差し戻すJSONは `morning-result.md` の確認事項と同じ形式で `kind`・`text`・`reason`・`options`・`notify` を指定する。
+
 ## 報告スレッドへの返事
 
 「相談した」を受け取ったら、次で保存された質問と対象を読む。

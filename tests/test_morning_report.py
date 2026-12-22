@@ -93,6 +93,346 @@ class MorningReportTest(unittest.TestCase):
             self.app.action("dismiss-question", {**action, "resolved": False})
         self.assertEqual(self.app.state()["dismissedQuestions"][KEY]["turn"], "turn")
 
+    def test_question_delivery_keeps_other_question_and_blocks_uncertain_retry(self):
+        questions = [
+            {
+                "id": "source",
+                "kind": "decision",
+                "text": "収集方法を変える？",
+                "reason": "不足",
+                "recipient": "person",
+                "notify": True,
+                "options": [{"text": "変更する", "recommended": True}],
+            },
+            {
+                "id": "login",
+                "kind": "action",
+                "text": "再ログインする",
+                "reason": "",
+                "recipient": "person",
+                "notify": True,
+                "options": [],
+            },
+        ]
+        observation = {
+            "worker": {"thread": "worker", "turnId": "original", "sendable": True},
+            "pr": {"url": PR, "head": HEAD, "base": BASE},
+            "questions": questions,
+        }
+        with self.app.db() as db:
+            store.snapshot(db, KEY, observation, "now")
+        action = {
+            "item": KEY,
+            "worker": "worker",
+            "turn": "original",
+            "questionId": "source",
+            "currentTurn": "original",
+            "displayed": DISPLAY,
+            "id": str(uuid.uuid4()),
+            "choice": "変更する",
+            "other": "",
+        }
+        owner = {"thread": "worker", "turnId": "original", "sendable": True}
+        with (
+            patch.object(observe, "ledger", return_value=({"pr": PR}, Path("item"))),
+            patch.object(observe, "owner", return_value=owner),
+            patch.object(observe, "pr_snapshot", return_value=observation["pr"]),
+            patch.object(report.delivery, "position", return_value="original"),
+            patch.object(threading.Thread, "start"),
+            patch.object(self.app, "start_poll"),
+        ):
+            self.app.action(
+                "question-draft",
+                {**action, "draft": {"choice": "変更する", "other": ""}},
+            )
+            self.app.action("question-answer", action)
+            with self.app.db() as db:
+                store.delivery(db, action["id"], "unknown")
+            with self.assertRaises(ValueError):
+                self.app.action("question-answer", {**action, "id": str(uuid.uuid4())})
+            rows = self.app.state()["questions"]
+            self.assertEqual(rows[0]["pending"], action["id"])
+            self.assertEqual(rows[0]["draft"]["choice"], "変更する")
+            self.assertEqual(rows[1]["state"], "open")
+            with self.app.db() as db:
+                store.reconciled(db, action["id"], "new-turn")
+                store.answer(db, action["id"], "new-turn", "確認しました")
+                observation["worker"]["turnId"] = "new-turn"
+                store.snapshot(db, KEY, observation | {"questions": []}, "later")
+            rows = self.app.state()["questions"]
+            self.assertEqual(rows[0]["state"], "completed")
+            self.assertEqual(rows[1]["state"], "open")
+            self.assertEqual(rows[1]["turn"], "original")
+            owner["turnId"] = "new-turn"
+            action.update(
+                questionId="login", currentTurn="new-turn", id=str(uuid.uuid4())
+            )
+            with patch.object(report.delivery, "position", return_value="new-turn"):
+                self.app.action("question-answer", action)
+            with self.app.db() as db:
+                sent = db.execute(
+                    "SELECT body FROM consultations WHERE id=?", (action["id"],)
+                ).fetchone()
+            self.assertIn(
+                "操作の報告であり、他の判断や実行の許可ではありません", sent["body"]
+            )
+
+    def test_question_not_sent_and_hold_preserve_the_question(self):
+        question = {
+            "id": "q",
+            "kind": "decision",
+            "text": "変更する？",
+            "reason": "",
+            "options": [],
+            "notify": True,
+            "recipient": "person",
+        }
+        observation = {
+            "worker": {"thread": "worker", "turnId": "turn", "sendable": True},
+            "pr": {"url": PR, "head": HEAD, "base": BASE},
+            "questions": [question],
+        }
+        with self.app.db() as db:
+            store.snapshot(db, KEY, observation, "now")
+        action = {
+            "item": KEY,
+            "worker": "worker",
+            "turn": "turn",
+            "questionId": "q",
+            "currentTurn": "turn",
+            "displayed": DISPLAY,
+            "id": str(uuid.uuid4()),
+            "choice": "__hold__",
+            "other": "",
+        }
+        with (
+            patch.object(observe, "ledger", return_value=({"pr": PR}, Path("item"))),
+            patch.object(observe, "owner", return_value=observation["worker"]),
+            patch.object(observe, "pr_snapshot", return_value=observation["pr"]),
+            patch.object(report.delivery, "position", return_value="turn"),
+            patch.object(threading.Thread, "start"),
+            patch.object(self.app, "start_poll"),
+        ):
+            self.app.action(
+                "question-draft",
+                {**action, "draft": {"choice": "__hold__", "other": ""}},
+            )
+            self.app.action("question-answer", action)
+            with self.app.db() as db:
+                store.delivery(db, action["id"], "not_sent")
+            row = self.app.state()["questions"][0]
+            self.assertEqual(row["state"], "open")
+            self.assertEqual(row["draft"]["choice"], "__hold__")
+            action["id"] = str(uuid.uuid4())
+            self.app.action("question-answer", action)
+            with self.app.db() as db:
+                store.delivery(db, action["id"], "sent", "reply-turn")
+            row = self.app.state()["questions"][0]
+            self.assertEqual(row["state"], "open")
+            self.assertTrue(row["answer"]["hold"])
+
+    def test_question_dedup_and_cli_do_not_disturb_inflight_delivery(self):
+        question = {
+            "id": "q",
+            "kind": "decision",
+            "text": "変更する？",
+            "notify": True,
+            "recipient": "person",
+            "options": [],
+        }
+        worker = {"thread": "worker", "turnId": "first"}
+        with self.app.db() as db:
+            store.snapshot(db, KEY, {"worker": worker, "questions": [question]}, "now")
+            db.execute(
+                "UPDATE questions SET draft=? WHERE id='q'",
+                (json.dumps({"other": "保存した下書き"}, ensure_ascii=False),),
+            )
+            store.snapshot(
+                db,
+                KEY,
+                {
+                    "worker": {**worker, "turnId": "second"},
+                    "questions": [dict(reversed(list(question.items())))],
+                },
+                "later",
+            )
+            self.assertEqual(
+                db.execute("SELECT count(*) FROM questions").fetchone()[0], 1
+            )
+            self.assertEqual(
+                json.loads(db.execute("SELECT draft FROM questions").fetchone()[0])[
+                    "other"
+                ],
+                "保存した下書き",
+            )
+            store.reserve(db, "in-flight", KEY, "worker", None, "本文")
+        report.App(self.desk, self.path, "thread", recover=False)
+        with self.app.db() as db:
+            self.assertTrue(store.delivery(db, "in-flight", "not_sent"))
+            self.assertEqual(
+                db.execute(
+                    "SELECT state FROM consultations WHERE id='in-flight'"
+                ).fetchone()[0],
+                "not_sent",
+            )
+
+    def test_question_options_reject_hidden_values_and_reserved_choices(self):
+        q = {
+            "id": "q",
+            "kind": "decision",
+            "text": "変更する？",
+            "notify": True,
+            "recipient": "person",
+            "options": [{"text": "保留する", "kind": "hold", "value": "変更する"}],
+        }
+        self.assertFalse(observe.valid_questions([q]))
+        q["options"] = [{"text": "__other__"}]
+        self.assertFalse(observe.valid_questions([q]))
+        q["options"] = [{"text": " __other__ ", "kind": "hold"}]
+        self.assertFalse(observe.valid_questions([q]))
+        q["options"] = [{"text": "変更する"}, {"text": " 変更する "}]
+        self.assertFalse(observe.valid_questions([q]))
+
+    def test_space_padded_choice_matches_displayed_option(self):
+        question = {
+            "id": "q",
+            "kind": "decision",
+            "text": "変更する？",
+            "notify": True,
+            "recipient": "person",
+            "options": [{"text": " 保留する ", "kind": "hold"}],
+        }
+        worker = {"thread": "worker", "turnId": "turn", "sendable": True}
+        self.assertTrue(observe.valid_questions([question]))
+        with self.app.db() as db:
+            store.snapshot(db, KEY, {"worker": worker, "questions": [question]}, "now")
+        data = {
+            "item": KEY,
+            "worker": "worker",
+            "turn": "turn",
+            "questionId": "q",
+            "currentTurn": "turn",
+            "displayed": {"worker": "worker"},
+            "id": str(uuid.uuid4()),
+            "choice": " 保留する ",
+            "other": "変更する",
+        }
+        with patch.object(self.app, "send") as send:
+            self.app.action("question-answer", data)
+        self.assertTrue(send.call_args.kwargs["hold"])
+        self.assertIn("回答: 保留する", send.call_args.args[0]["body"])
+
+    def test_action_without_notification_can_finish_for_unsendable_worker(self):
+        question = {
+            "id": "login",
+            "kind": "action",
+            "text": "再ログインする",
+            "notify": False,
+            "recipient": "person",
+            "options": [],
+        }
+        worker = {"thread": "worker", "turnId": "turn", "sendable": False}
+        with self.app.db() as db:
+            store.snapshot(db, KEY, {"worker": worker, "questions": [question]}, "now")
+        data = {
+            "item": KEY,
+            "worker": "worker",
+            "turn": "turn",
+            "questionId": "login",
+            "currentTurn": "turn",
+            "displayed": {"worker": "worker"},
+        }
+        with (
+            patch.object(observe, "ledger", return_value=({}, Path("item"))),
+            patch.object(observe, "owner", return_value=worker),
+            patch.object(report.delivery, "send") as sender,
+        ):
+            self.app.action("question-answer", data)
+        self.assertEqual(self.app.state()["questions"][0]["state"], "completed")
+        sender.assert_not_called()
+
+    def test_coordinator_claim_reply_and_escalate(self):
+        questions = [
+            {
+                "id": "review",
+                "kind": "decision",
+                "text": "基点をどう選ぶ？",
+                "reason": "",
+                "options": [],
+                "notify": True,
+                "recipient": "coordinator",
+            },
+            {
+                "id": "scope",
+                "kind": "decision",
+                "text": "範囲を確認",
+                "reason": "",
+                "options": [],
+                "notify": True,
+                "recipient": "unknown",
+            },
+        ]
+        observation = {
+            "worker": {"thread": "worker", "turnId": "turn", "sendable": True},
+            "pr": {"url": PR, "head": HEAD, "base": BASE},
+            "questions": questions,
+        }
+        with self.app.db() as db:
+            store.snapshot(db, KEY, observation, "now")
+
+        def run(operation, ident, source=""):
+            args = [
+                "morning-report.py",
+                "--desk",
+                str(self.desk),
+                "--report",
+                str(self.path),
+                operation,
+                KEY,
+                "worker",
+                "turn",
+                ident,
+            ]
+            with (
+                patch.object(sys, "argv", args),
+                patch.object(sys, "stdin", io.StringIO(source)),
+                contextlib.redirect_stdout(io.StringIO()) as output,
+            ):
+                report.main()
+            return json.loads(output.getvalue())
+
+        with (
+            patch.dict(os.environ, {"CODEX_THREAD_ID": "thread"}),
+            patch.object(observe, "ledger", return_value=({"pr": PR}, Path("item"))),
+            patch.object(observe, "owner", return_value=observation["worker"]),
+            patch.object(observe, "pr_snapshot", return_value=observation["pr"]),
+            patch.object(report.delivery, "position", return_value="turn"),
+            patch.object(
+                report.delivery, "send", return_value=("sent", "reply-turn")
+            ) as sender,
+            patch.object(report.App, "start_poll"),
+        ):
+            self.assertEqual(run("question-claim", "review")["state"], "claimed")
+            self.assertEqual(
+                run("question-reply", "review", "origin/main を使う")["state"], "sent"
+            )
+            self.assertIn("本人の許可ではありません", sender.call_args.args[1])
+            self.assertEqual(run("question-claim", "scope")["state"], "claimed")
+            proposal = {
+                "kind": "decision",
+                "text": "収集範囲を広げる？",
+                "reason": "対象が不足",
+                "options": [],
+                "notify": True,
+            }
+            self.assertEqual(
+                run("question-escalate", "scope", json.dumps(proposal))["state"], "open"
+            )
+        rows = self.app.state()["questions"]
+        self.assertEqual(rows[0]["state"], "completed")
+        self.assertEqual(rows[1]["data"]["recipient"], "person")
+        self.assertEqual(rows[1]["data"]["text"], "収集範囲を広げる？")
+
     def test_refresh_observes_six_completed_and_stopped_workers(self):
         items = [
             {
@@ -1411,13 +1751,44 @@ class MorningObservationTest(unittest.TestCase):
         with patch.object(
             observe,
             "command",
-            side_effect=[self.overview(), OSError("offline"), self.overview()],
+            side_effect=[
+                self.overview(),
+                OSError("offline"),
+                {"data": {"reviewThreads": []}},
+                self.overview(),
+            ],
         ):
             result = observe.pr_snapshot(PR)
         self.assertEqual(
             (result["state"], result["merge"], result["ci"]),
             ("MERGED", "DIRTY", "CI未取得"),
         )
+
+    def test_required_ci_is_independent_of_optional_checks(self):
+        required = [{"state": "SUCCESS", "bucket": "pass"}]
+        optional = [{"state": "IN_PROGRESS", "bucket": "pending"}]
+
+        def command(args):
+            if args[2] == "overview":
+                return self.overview()
+            if args[2] == "review-threads":
+                return {"data": {"reviewThreads": []}}
+            return {
+                "data": {
+                    "checks": required if "--required" in args else required + optional
+                }
+            }
+
+        with patch.object(observe, "command", side_effect=command):
+            result = observe.pr_snapshot(PR)
+            self.assertEqual(result["ciState"], "success")
+            self.assertIn("CI実行中", result["ci"])
+            optional[0] = {"state": "FAILURE", "bucket": "fail"}
+            self.assertEqual(observe.pr_snapshot(PR)["ciState"], "success")
+            required[0] = {"state": "FAILURE", "bucket": "fail"}
+            self.assertEqual(observe.pr_snapshot(PR)["ciState"], "failure")
+            required[0] = {"state": "IN_PROGRESS", "bucket": "pending"}
+            self.assertEqual(observe.pr_snapshot(PR)["ciState"], "pending")
 
     def test_retries_if_head_changes(self):
         rows = {"data": {"checks": [{"state": "SUCCESS", "bucket": "pass"}]}}
@@ -1429,10 +1800,12 @@ class MorningObservationTest(unittest.TestCase):
                 self.overview(),
                 rows,
                 rows,
+                {"data": {"reviewThreads": []}},
                 changed,
                 changed,
                 rows,
                 rows,
+                {"data": {"reviewThreads": []}},
                 changed,
             ],
         ):
@@ -1546,8 +1919,26 @@ class MorningObservationTest(unittest.TestCase):
                 )["stage"]
 
         self.assertEqual(stage(), "独立レビュー中 · 次はレビュー担当")
+        with (
+            patch.object(
+                observe.morning_delivery, "created_turn", return_value="review-turn"
+            ),
+            patch.object(
+                observe.morning_delivery, "observe_turn", return_value=("pending", None)
+            ),
+        ):
+            self.assertEqual(
+                observe.review_evidence(
+                    records, KEY, "worker", {"url": PR, "head": HEAD}
+                )["status"],
+                "waiting",
+            )
         self.assertEqual(stage(worker="other"), "レビュー未確認")
         self.assertEqual(stage(head="b" * 40), "レビュー未確認")
+        saved_answer = record["sent"]["answer"]
+        record["sent"]["answer"] = {"outcome": "not_sent"}
+        self.assertEqual(stage(), "レビュー依頼に失敗しました")
+        record["sent"]["answer"] = saved_answer
         turn["status"] = "completed"
         turns.insert(
             0,
@@ -1596,6 +1987,197 @@ class MorningObservationTest(unittest.TestCase):
             {"threadId": "reviewer"}
         )
         self.assertEqual(stage(), "レビュー依頼の受領未確認")
+
+    def test_review_before_pr_uses_verified_local_head(self):
+        entry = {"worker_thread": "worker", "status": "running"}
+        worker = {
+            "thread": "worker",
+            "turnId": "turn",
+            "turn": "completed",
+            "status": "idle",
+            "cwd": "/unused",
+        }
+        with (
+            patch.object(observe, "ledger", return_value=(entry, Path("item"))),
+            patch.object(observe, "owner", return_value=worker),
+            patch.object(
+                observe, "local_review_target", return_value={"url": None, "head": HEAD}
+            ),
+            patch.object(
+                observe,
+                "review_evidence",
+                return_value={"status": "waiting", "stage": "独立レビュー中"},
+            ) as evidence,
+        ):
+            observed = observe.observe("/tmp", {"key": KEY}, reviews={})
+        self.assertEqual(observed["review"]["status"], "waiting")
+        self.assertEqual(evidence.call_args.args[-1], {"url": None, "head": HEAD})
+
+    def test_review_refusal_pending_matches_target_and_unknown_stays_unknown(self):
+        candidate = {
+            "taskId": "example/repo#1",
+            "workerChatId": "worker",
+            "head": HEAD,
+            "base": BASE,
+            "prUrl": PR,
+        }
+        pending = {
+            "status": "refused",
+            "candidate": candidate,
+            "answer": {"outcome": "model_mismatch"},
+        }
+        states = {"/review/one/pending.json": pending}
+        evidence = observe.review_evidence(
+            states, KEY, "worker", {"url": PR, "head": HEAD}
+        )
+        self.assertEqual(evidence["status"], "failed")
+        self.assertIn("モデル", evidence["stage"])
+        self.assertEqual(
+            observe.review_evidence(states, KEY, "other", {"url": PR, "head": HEAD})[
+                "stage"
+            ],
+            "レビュー未確認",
+        )
+        pending["status"] = "unknown"
+        self.assertEqual(
+            observe.review_evidence(states, KEY, "worker", {"url": PR, "head": HEAD})[
+                "stage"
+            ],
+            "レビュー依頼の送達を確認中",
+        )
+
+    def test_reported_unsent_review_is_stopped(self):
+        worker = {
+            "thread": "worker",
+            "turnId": "t",
+            "turn": "completed",
+            "status": "idle",
+            "report": '朝報結果: {"outcome":"stopped","reason":"レビュー依頼の送信に失敗","questions":[]}',
+        }
+        with (
+            patch.object(observe, "ledger", return_value=({}, Path("item"))),
+            patch.object(observe, "owner", return_value=worker),
+        ):
+            result = observe.observe("/tmp", {"key": KEY}, reviews={})
+        self.assertEqual(result["review"]["status"], "failed")
+
+    def test_draft_completion_rechecks_ci_and_head(self):
+        worker = {
+            "thread": "worker",
+            "turn": "completed",
+            "status": "idle",
+            "completionTarget": "draft_pr",
+        }
+        record = {
+            "outcome": "stopped",
+            "reason": "CI待機の期限切れ",
+            "commit": HEAD,
+            "tests": {"status": "passed", "evidence": "所定テスト成功"},
+        }
+        pr = {
+            "head": HEAD,
+            "ciState": "pending",
+            "ci": "CI実行中",
+            "unresolvedThreads": 0,
+        }
+        review = {"verdict": "passed"}
+        self.assertEqual(
+            observe.assess_draft(worker, record, pr, review)["draftPhase"], "ci_pending"
+        )
+        pr.update(ciState="success", ci="必須CI完了（スキップあり）")
+        self.assertEqual(
+            observe.assess_draft(worker, record, pr, review)["completion"], "verified"
+        )
+        self.assertEqual(
+            observe.assess_draft(worker, record, {**pr, "head": "b" * 40}, review)[
+                "completion"
+            ],
+            "unknown",
+        )
+        self.assertIn(
+            "指摘",
+            observe.assess_draft(
+                worker, record, {**pr, "unresolvedThreads": 1}, review
+            )["completionReason"],
+        )
+        self.assertIn(
+            "独立レビュー",
+            observe.assess_draft(worker, record, pr, {"verdict": "unknown"})[
+                "completionReason"
+            ],
+        )
+        launch = {
+            "launchTarget": "implementation",
+            "launchKind": "implementation",
+            "hasContinuation": True,
+        }
+        entry = {"kind": "implementation", "completion_target": "draft_pr"}
+        self.assertIsNone(observe.completion_scope(entry, launch))
+        launch["turnScope"] = {"kind": "implementation", "target": "draft_pr"}
+        self.assertEqual(observe.completion_scope(entry, launch), "draft_pr")
+
+    def test_review_verdict_requires_latest_matching_evidence_and_findings(self):
+        path = "/review/example/state.json"
+        candidate = {
+            "taskId": "example/repo#1",
+            "workerChatId": "worker",
+            "head": HEAD,
+            "base": BASE,
+            "prUrl": PR,
+            "documentRefs": ["/tmp/plan.md"],
+        }
+        states = {path: {"candidate": candidate, "reviewer": "reviewer"}}
+        review = {"status": "answered", "reviewer": "reviewer", "base": BASE}
+        evidence = {
+            "repo": "example/repo",
+            "manager": "/tmp/plan.md",
+            "task": "example/repo#1",
+            "reviewer": "reviewer",
+            "head": HEAD,
+            "base": BASE,
+            "source": "final answer",
+            "at": 1,
+            "verdict": "lgtm",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            metrics = Path(directory) / "reviews.jsonl"
+            metrics.write_text(json.dumps(evidence) + "\n")
+
+            def check():
+                return observe.review_verdict(
+                    states, KEY, "worker", {"url": PR, "head": HEAD}, review, metrics
+                )
+
+            self.assertEqual(check(), "passed")
+            states["/review/example/findings.json"] = [
+                {
+                    "taskId": "example/repo#1",
+                    "worker": "worker",
+                    "reviewer": "reviewer",
+                    "finding": "f1",
+                    "at": "2026-12-21T08:45:21.652Z",
+                    "decision": "accepted",
+                    "resolution": "unresolved",
+                }
+            ]
+            self.assertEqual(check(), "changes")
+            states["/review/example/findings.json"][0]["resolution"] = "resolved"
+            self.assertEqual(check(), "passed")
+            metrics.write_text(
+                json.dumps(evidence)
+                + "\n"
+                + json.dumps({**evidence, "head": "b" * 40, "at": 2})
+                + "\n"
+            )
+            self.assertEqual(check(), "unknown")
+
+    def test_numeric_task_id_requires_matching_issue_reference(self):
+        issue = "https://github.com/example/repo/issues/1"
+        self.assertTrue(observe.task_matches(KEY, "1", [issue]))
+        self.assertFalse(
+            observe.task_matches(KEY, "1", ["https://github.com/other/repo/issues/1"])
+        )
+        self.assertTrue(observe.task_matches(KEY, "example/repo#1", []))
 
     def test_ci_failure_retains_only_the_same_version(self):
         old_pr = {

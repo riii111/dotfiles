@@ -91,7 +91,7 @@ def reconciliation_target(item, row):
 
 
 class App:
-    def __init__(self, desk, report_path, thread):
+    def __init__(self, desk, report_path, thread, recover=True):
         self.desk = Path(desk)
         self.report_path = Path(report_path).resolve()
         self.thread = thread
@@ -99,9 +99,14 @@ class App:
         self.refresh_lock = threading.Lock()
         self.poll_lock = threading.Lock()
         self.polling = set()
+        if not recover:
+            return
         with self.db() as db:
             db.execute(
                 "UPDATE consultations SET state='unknown' WHERE state='reserved'"
+            )
+            db.execute(
+                "UPDATE questions SET dispatch='unknown' WHERE dispatch='reserved'"
             )
             db.execute(
                 "UPDATE reconciliation SET state='delivery_unknown', reason='統括役への送達を確認できないため、送達を確認してから照合を再開する' WHERE state='reserved'"
@@ -150,6 +155,15 @@ class App:
                 }
                 for row in db.execute("SELECT * FROM consultations ORDER BY created")
             ]
+            questions = [
+                {
+                    **dict(row),
+                    "data": json.loads(row["data"]),
+                    "draft": json.loads(row["draft"]),
+                    "answer": json.loads(row["answer"]) if row["answer"] else None,
+                }
+                for row in db.execute("SELECT * FROM questions ORDER BY rowid")
+            ]
             team = [
                 dict(row)
                 for row in db.execute(
@@ -165,6 +179,9 @@ class App:
                 (row["item"], row["worker"], row["turn"]): dict(row)
                 for row in db.execute("SELECT * FROM reconciliation")
             }
+        for consultation in consultations:
+            if consultation["state"] in ("sent", "unknown"):
+                self.start_poll(consultation["id"])
         items = []
         for source in report["items"]:
             item = dict(source)
@@ -207,6 +224,7 @@ class App:
             "items": items,
             "drafts": drafts,
             "consultations": consultations,
+            "questions": questions,
             "team": team,
             "excluded": settings.get("excluded", []),
             "teamSelected": settings.get("teamSelected", []),
@@ -330,6 +348,7 @@ class App:
                 store.setting(db, "recentMerged", merged)
                 store.setting(db, "recentChanges", changes)
             self.reconcile(items, notify=not initial)
+            self.dispatch_questions()
         finally:
             with self.db() as db:
                 store.setting(db, "refreshing", False)
@@ -499,7 +518,62 @@ class App:
                 ),
             )
 
-    def send(self, data):
+    def dispatch_questions(self):
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            valid_items = {item["key"] for item in self.report()["items"]}
+            rows = []
+            for row in db.execute(
+                "SELECT q.item,q.worker,q.turn,q.id,q.data,s.data AS snapshot,s.error FROM questions q JOIN snapshots s ON s.item=q.item WHERE q.state='open' AND q.dispatch IS NULL"
+            ):
+                snapshot = json.loads(row["snapshot"])
+                if (
+                    row["item"] in valid_items
+                    and not row["error"]
+                    and not snapshot.get("workerError")
+                    and (snapshot.get("worker") or {}).get("thread") == row["worker"]
+                    and json.loads(row["data"]).get("recipient", "unknown") != "person"
+                ):
+                    rows.append(dict(row))
+            for row in rows:
+                db.execute(
+                    "UPDATE questions SET dispatch='reserved' WHERE item=? AND worker=? AND turn=? AND id=? AND dispatch IS NULL",
+                    (row["item"], row["worker"], row["turn"], row["id"]),
+                )
+        if not rows:
+            return
+        command = (
+            "python3 "
+            + shlex.quote(str(Path(__file__).resolve()))
+            + " --desk "
+            + shlex.quote(str(self.desk))
+            + " --report "
+            + shlex.quote(str(self.report_path))
+        )
+        prompt = (
+            "朝報の確認事項を統括役として振り分けてください。本人の許可や操作が不要な相談は引き取り、担当に回答してください。本人が必要な場合は問いを差し戻してください。\n"
+            + command
+            + " question-list\n各操作は朝報の手順に従ってください。GitHubへの投稿やマージの許可は推測しないでください。"
+        )
+        outcome, _ = delivery.send(self.thread, prompt)
+        with self.db() as db:
+            for row in rows:
+                db.execute(
+                    "UPDATE questions SET dispatch=? WHERE item=? AND worker=? AND turn=? AND id=? AND dispatch='reserved'",
+                    (
+                        "sent"
+                        if outcome == "sent"
+                        else "unknown"
+                        if outcome == "unknown"
+                        else None,
+                        row["item"],
+                        row["worker"],
+                        row["turn"],
+                        row["id"],
+                    ),
+                )
+
+    def send(self, data, question=None, hold=False, synchronous=False):
         key = text(data.get("item"), 512)
         item = self.item(key)
         ident = request_id(data.get("id"))
@@ -527,6 +601,18 @@ class App:
                 mode,
             ) or displayed != original:
                 raise ValueError("依頼番号が重複しています")
+            if question:
+                with self.db() as db:
+                    row = db.execute(
+                        "SELECT answer FROM questions WHERE item=? AND worker=? AND turn=? AND id=? AND data=?",
+                        (key, displayed["worker"], *question),
+                    ).fetchone()
+                if (
+                    not row
+                    or not row["answer"]
+                    or json.loads(row["answer"]).get("request") != ident
+                ):
+                    raise ValueError("確認事項が一致しません")
             return {"id": ident, "reused": True}
         if not snap or snap["error"]:
             raise ValueError("更新して担当と対象版を確認してください")
@@ -554,6 +640,11 @@ class App:
             raise ValueError(
                 worker.get("reason") or "担当が変わりました。更新してください"
             )
+        if question and (
+            not worker.get("turnId")
+            or worker.get("turnId") != previous_worker.get("turnId")
+        ):
+            raise ValueError("担当のターンが変わりました。更新してください")
         prior_pr = old.get("pr")
         pr_url = entry.get("pr") or ""
         if pr_url != (prior_pr or {}).get("url", ""):
@@ -567,13 +658,19 @@ class App:
         head = current["head"] if current else None
         base = current["base"] if current else None
         baseline = delivery.position(worker["thread"])
+        if question and baseline != worker.get("turnId"):
+            raise ValueError("担当のターンが変わりました。更新してください")
         try:
             with self.db() as db:
                 db.execute("BEGIN IMMEDIATE")
-                duplicate = db.execute(
-                    "SELECT id FROM consultations WHERE item=? AND worker=? AND head IS ? AND base IS ? AND pr IS ? AND body=? AND state IN ('reserved','unknown','sent','unread','read') ORDER BY created LIMIT 1",
-                    (key, worker["thread"], head, base, pr_url or None, body),
-                ).fetchone()
+                duplicate = (
+                    None
+                    if question
+                    else db.execute(
+                        "SELECT id FROM consultations WHERE item=? AND worker=? AND head IS ? AND base IS ? AND pr IS ? AND body=? AND state IN ('reserved','unknown','sent','unread','read') ORDER BY created LIMIT 1",
+                        (key, worker["thread"], head, base, pr_url or None, body),
+                    ).fetchone()
+                )
                 if duplicate:
                     return {"id": duplicate["id"], "reused": True}
                 created = store.reserve(
@@ -587,25 +684,27 @@ class App:
                     baseline,
                     pr_url or None,
                     base,
+                    question,
+                    hold,
                 )
         except sqlite3.IntegrityError:
             raise ValueError("同じ担当への相談が未完了です") from None
         if created:
-            threading.Thread(
-                target=self._send,
-                args=(
-                    ident,
-                    item,
-                    worker["thread"],
-                    head,
-                    body,
-                    mode,
-                    pr_url or None,
-                    base,
-                    baseline,
-                ),
-                daemon=True,
-            ).start()
+            arguments = (
+                ident,
+                item,
+                worker["thread"],
+                head,
+                body,
+                mode,
+                pr_url or None,
+                base,
+                baseline,
+            )
+            if synchronous:
+                self._send(*arguments)
+            else:
+                threading.Thread(target=self._send, args=arguments, daemon=True).start()
         return {"id": ident, "reused": not created}
 
     def _send(self, ident, item, worker, head, body, mode, pr, base, baseline):
@@ -732,7 +831,129 @@ class App:
             with self.poll_lock:
                 self.polling.discard(ident)
 
+    def question_action(self, name, data):
+        key = text(data.get("item"), 512)
+        self.item(key)
+        worker = text(data.get("worker"), 128)
+        turn = text(data.get("turn"), 128)
+        qid = text(data.get("questionId"), 128)
+        with self.db() as db:
+            row = db.execute(
+                "SELECT * FROM questions WHERE item=? AND worker=? AND turn=? AND id=?",
+                (key, worker, turn, qid),
+            ).fetchone()
+        if not row:
+            raise ValueError("確認事項が見つかりません")
+        question = json.loads(row["data"])
+        if not observe.valid_questions([question]):
+            raise ValueError("確認事項の形式を確認してください")
+        if name == "question-draft":
+            draft = data.get("draft")
+            if (
+                not isinstance(draft, dict)
+                or any(not isinstance(v, str) or len(v) > 4000 for v in draft.values())
+                or set(draft) - {"choice", "other"}
+            ):
+                raise ValueError("下書きが不正です")
+            with self.db() as db:
+                db.execute(
+                    "UPDATE questions SET draft=? WHERE item=? AND worker=? AND turn=? AND id=? AND state='open' AND pending IS NULL",
+                    (json.dumps(draft, ensure_ascii=False), key, worker, turn, qid),
+                )
+            return {}
+        if question.get("recipient", "unknown") != "person":
+            raise ValueError("回答先を確認してください")
+        displayed = data.get("displayed")
+        if not isinstance(displayed, dict) or displayed.get("worker") != worker:
+            raise ValueError("担当が一致しません")
+        snapshot = (
+            next(i for i in self.state()["items"] if i["key"] == key).get("observation")
+            or {}
+        )
+        if not data.get("currentTurn") or data["currentTurn"] != (
+            snapshot.get("worker") or {}
+        ).get("turnId"):
+            raise ValueError("担当のターンが変わりました。更新してください")
+        if question["kind"] == "action" and not question["notify"]:
+            entry, path = observe.ledger(self.desk, key)
+            current = observe.owner(self.desk, key, entry, path)
+            previous = snapshot.get("worker") or {}
+            if (
+                current.get("thread") != worker
+                or not current.get("turnId")
+                or current.get("turnId") != previous.get("turnId")
+                or data.get("currentTurn") != current.get("turnId")
+            ):
+                raise ValueError("担当が変わりました")
+            with self.db() as db:
+                changed = db.execute(
+                    "UPDATE questions SET state='completed', answer=? WHERE item=? AND worker=? AND turn=? AND id=? AND data=? AND state='open' AND pending IS NULL",
+                    (
+                        json.dumps(
+                            {"body": "対応した", "hold": False}, ensure_ascii=False
+                        ),
+                        key,
+                        worker,
+                        turn,
+                        qid,
+                        row["data"],
+                    ),
+                ).rowcount
+            if not changed:
+                raise ValueError("確認事項は対応済みです")
+            return {}
+        choice = text(data.get("choice", ""), 4000).strip()
+        other = text(data.get("other", ""), 4000).strip()
+        options = question.get("options", [])
+        if question["kind"] == "action":
+            answer, hold = "対応した", False
+        elif choice == "__hold__":
+            answer, hold = "保留する", True
+        elif choice == "__other__" or not options:
+            answer, hold = other, other in ("保留", "保留する")
+        else:
+            selected = next(
+                (option for option in options if option["text"].strip() == choice), None
+            )
+            if not selected:
+                raise ValueError("選択肢が一致しません")
+            answer, hold = (
+                choice,
+                selected.get("kind") == "hold"
+                or choice
+                in (
+                    "保留",
+                    "保留する",
+                    "一旦保留",
+                ),
+            )
+        if not answer:
+            raise ValueError("回答を入力してください")
+        prefix = (
+            "本人の判断への回答"
+            if question["kind"] == "decision"
+            else "本人の操作完了の報告"
+        )
+        body = prefix + "\n対象の問い: " + question["text"] + "\n回答: " + answer
+        if hold:
+            body += "\n保留であり、変更や実行を許可するものではありません。"
+        elif question["kind"] == "action":
+            body += "\n操作の報告であり、他の判断や実行の許可ではありません。"
+        return self.send(
+            {
+                "item": key,
+                "id": data.get("id"),
+                "body": body,
+                "mode": "相談",
+                "displayed": displayed,
+            },
+            question=(turn, qid, row["data"]),
+            hold=hold,
+        )
+
     def action(self, name, data):
+        if name in ("question-draft", "question-answer"):
+            return self.question_action(name, data)
         if not isinstance(data, dict):
             raise ValueError("入力が不正")
         if name == "refresh":
@@ -1017,6 +1238,13 @@ def main():
     claim.add_argument("key")
     claim.add_argument("worker")
     claim.add_argument("turn")
+    sub.add_parser("question-list")
+    for operation in ("question-claim", "question-reply", "question-escalate"):
+        question_parser = sub.add_parser(operation)
+        question_parser.add_argument("key")
+        question_parser.add_argument("worker")
+        question_parser.add_argument("turn")
+        question_parser.add_argument("id")
     args = parser.parse_args()
     report = report_at(args.report)
     thread = report_thread(report)
@@ -1044,6 +1272,99 @@ def main():
         if not line.startswith("http://127.0.0.1:"):
             raise ValueError("画面を開始できません")
         print(line)
+    elif args.operation == "question-list":
+        with contextlib.closing(store.connect(database(args.desk, thread))) as db:
+            rows = [
+                dict(row)
+                for row in db.execute(
+                    "SELECT * FROM questions WHERE state IN ('open','claimed') ORDER BY rowid"
+                )
+            ]
+        for row in rows:
+            row["data"] = json.loads(row["data"])
+            row.pop("draft")
+        print(json.dumps(rows, ensure_ascii=False))
+    elif args.operation in ("question-claim", "question-reply", "question-escalate"):
+        if not any(item["key"] == args.key for item in report["items"]):
+            raise ValueError("報告対象ではありません")
+        target = (args.key, args.worker, args.turn, args.id)
+        with contextlib.closing(store.connect(database(args.desk, thread))) as db, db:
+            row = db.execute(
+                "SELECT * FROM questions WHERE item=? AND worker=? AND turn=? AND id=?",
+                target,
+            ).fetchone()
+            snapshot = db.execute(
+                "SELECT data,error FROM snapshots WHERE item=?", (args.key,)
+            ).fetchone()
+            if not row or not snapshot or snapshot["error"]:
+                raise ValueError("確認事項または担当を確認できません")
+            current = json.loads(snapshot["data"])
+            if (
+                current.get("workerError")
+                or (current.get("worker") or {}).get("thread") != args.worker
+            ):
+                raise ValueError("担当が変わりました")
+            question = json.loads(row["data"])
+            if question.get("recipient", "unknown") == "person":
+                raise ValueError("本人宛ての確認事項です")
+            if args.operation == "question-claim":
+                changed = db.execute(
+                    "UPDATE questions SET state='claimed' WHERE item=? AND worker=? AND turn=? AND id=? AND state='open' AND pending IS NULL",
+                    target,
+                ).rowcount
+                if not changed:
+                    raise ValueError("確認事項を引き取れません")
+                print(json.dumps({"state": "claimed"}))
+            elif args.operation == "question-escalate":
+                source = sys.stdin.read(LIMIT + 1)
+                proposed = json.loads(source)
+                if len(source) > LIMIT or not isinstance(proposed, dict):
+                    raise ValueError("差戻しが不正です")
+                proposed.update(id=args.id, recipient="person")
+                if not observe.valid_questions([proposed]):
+                    raise ValueError("差戻しが不正です")
+                changed = db.execute(
+                    "UPDATE questions SET state='open', data=?, dispatch=NULL, draft='{}' WHERE item=? AND worker=? AND turn=? AND id=? AND state='claimed' AND pending IS NULL",
+                    (json.dumps(proposed, ensure_ascii=False), *target),
+                ).rowcount
+                if not changed:
+                    raise ValueError("引き取り済みの確認事項ではありません")
+                print(json.dumps({"state": "open"}))
+            else:
+                if row["state"] != "claimed" or row["pending"]:
+                    raise ValueError("引き取り済みの確認事項ではありません")
+                body = sys.stdin.read(LIMIT + 1).strip()
+                if not body or len(body) > 16000:
+                    raise ValueError("回答が不正です")
+                pr = current.get("pr") or {}
+                displayed = {
+                    "worker": args.worker,
+                    "pr": pr.get("url"),
+                    "base": pr.get("base"),
+                    "head": pr.get("head"),
+                }
+        if args.operation == "question-reply":
+            app = App(args.desk, args.report, thread, recover=False)
+            result = app.send(
+                {
+                    "item": args.key,
+                    "id": str(uuid.uuid4()),
+                    "mode": "相談",
+                    "displayed": displayed,
+                    "body": "統括役から手順相談への回答\n対象の問い: "
+                    + question["text"]
+                    + "\n回答: "
+                    + body
+                    + "\n本人の許可ではありません。",
+                },
+                question=(args.turn, args.id, row["data"]),
+                synchronous=True,
+            )
+            with app.db() as db:
+                sent = db.execute(
+                    "SELECT state FROM consultations WHERE id=?", (result["id"],)
+                ).fetchone()
+            print(json.dumps({"id": result["id"], "state": sent["state"]}))
     elif args.operation == "assess":
         item = next((i for i in report["items"] if i["key"] == args.key), None)
         if not item:

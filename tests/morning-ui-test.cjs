@@ -311,6 +311,24 @@ function testColumnsAndRepository() {
   assert.equal(probe.column(item), "work");
   assert.equal(probe.repository("https://github.com/acme/app/pull/2"), "https://github.com/acme/app");
   assert.equal(probe.repository("https://github.com.evil.test/acme/app/pull/2"), null);
+  delete item.observation.worker;
+  item.observation.completion = "stopped";
+  item.observation.review = {status: "waiting", stage: "独立レビュー中"};
+  assert.equal(probe.column(item), "work");
+  assert.equal(probe.priorityStatus(item)[0], "レビュー待ち");
+  item.observation.review.status = "failed";
+  assert.equal(probe.column(item), "stopped");
+  item.observation.review = {};
+  item.observation.draftPhase = "ci_pending";
+  item.observation.pr.draft = true;
+  assert.equal(probe.column(item), "ci");
+  assert.equal(probe.priorityStatus(item)[0], "CI待ち");
+  item.observation.draftPhase = null;
+  item.observation.completion = "verified";
+  assert.equal(probe.column(item), "done");
+  item.observation.pr.ci = "CI失敗・必須CI通過";
+  item.observation.pr.ciState = "success";
+  assert.equal(probe.priorityStatus(item)[0], "完了");
 }
 
 function testFailedObservationAndExclusion() {
@@ -347,6 +365,87 @@ function testSixOutcomesAndSeparateSignals() {
   state.items[4].observation.pr = {state: "OPEN", ci: "CI失敗", merge: "DIRTY", url: "https://github.com/acme/app/pull/2", head: "a".repeat(40)};
   assert.equal(probe.column(state.items[4]), "stopped");
   assert.equal(probe.priorityStatus(state.items[4])[0], "停止");
+}
+
+async function testSeparateQuestionsAndCoordinatorClaim() {
+  const state = emptyState();
+  const item = {key: "combined", group: "x", title: "Combined", observation: {question: null, completion: "stopped", worker: {thread: "w", turnId: "t", status: "idle", sendable: true}}};
+  state.items = [item];
+  const row = (id, kind, recipient, text) => ({item: item.key, worker: "w", turn: "t", id, state: "open", pending: null, draft: {}, data: {id, kind, recipient, text, reason: "理由", options: kind === "decision" ? [{text: "変更する", recommended: true}] : [], notify: true}});
+  state.questions = [row("decision", "decision", "person", "変更する？"), row("action", "action", "person", "ログインする"), row("review", "decision", "coordinator", "基点を選ぶ")];
+  probe.setState(state); probe.select(item.key); probe.render();
+  assert.equal(probe.column(item), "self");
+  const detail = elements.get("#detail");
+  assert.ok(find(detail, e => e.textContent === "変更する？"));
+  assert.ok(find(detail, e => e.textContent === "ログインする"));
+  assert.equal(find(detail, e => e.textContent === "基点を選ぶ"), undefined);
+  assert.ok(find(detail, e => e.textContent === "担当に回答する"));
+  assert.ok(find(detail, e => e.textContent === "対応した"));
+  assert.equal(elements.get("#total").children[1].textContent.includes("対応待ち 1件"), true);
+  const calls = [];
+  fetchImpl = async (path, options) => {
+    if (path === "state") return response(state);
+    calls.push({path, body: JSON.parse(options.body)});
+    return response({});
+  };
+  const input = find(detail, e => e.type === "radio" && e.value === "変更する");
+  input.onchange();
+  const area = find(detail, e => e.tagName === "TEXTAREA" && e.placeholder === "自由入力");
+  area.value = "別の方法";
+  area.oninput();
+  assert.equal(find(detail, e => e.type === "radio" && e.value === "__other__").checked, true);
+  await find(detail, e => e.textContent === "担当に回答する").onclick();
+  const answer = calls.find(call => call.path === "question-answer");
+  assert.equal(answer.body.choice, "__other__");
+  assert.equal(answer.body.other, "別の方法");
+  assert.equal(answer.body.turn, "t");
+  assert.equal(answer.body.questionId, "decision");
+  state.questions[0].state = "completed";
+  state.questions[1].state = "completed";
+  state.questions[2].state = "claimed";
+  probe.setState(state);
+  assert.equal(probe.column(item), "work");
+  state.questions[1].state = "open";
+  assert.equal(probe.column(item), "self");
+  fetchImpl = async (path) => response(path === "state" ? emptyState() : {});
+}
+
+function testUnsendableWorkerAllowsLocalActionAndIgnoresHiddenOptionValue() {
+  const state = emptyState(), item = {key: "local-action", group: "x", title: "Local", observation: {question: null, worker: {thread: "w", turnId: "t", status: "idle", sendable: false}}};
+  state.items = [item];
+  state.questions = [{item: item.key, worker: "w", turn: "t", id: "q", state: "open", pending: null, draft: {}, data: {kind: "action", recipient: "person", text: "再ログイン", options: [], notify: false}}];
+  probe.setState(state); probe.select(item.key); probe.render();
+  let detail = elements.get("#detail");
+  assert.equal(find(detail, e => e.textContent === "対応した").disabled, false);
+  state.questions[0].data = {kind: "decision", recipient: "person", text: "変更？", options: [{text: "保留する", kind: "hold", value: "変更する"}], notify: true};
+  state.items[0].observation.worker.sendable = true;
+  probe.setState(state); probe.render();
+  detail = elements.get("#detail");
+  assert.equal(find(detail, e => e.type === "radio" && e.value === "保留する").value, "保留する");
+  assert.equal(find(detail, e => e.type === "radio" && e.value === "変更する"), undefined);
+}
+
+function testLegacyConsultationAndPreviousWorkerDoNotBlockCurrentWork() {
+  const state = emptyState();
+  const item = {key: "legacy", group: "x", title: "Legacy", observation: {question: "基点？", completion: "verified", worker: {thread: "w", turnId: "t", status: "idle"}}};
+  state.items = [item];
+  state.consultations = [{item: "legacy", worker: "w", turn: "t", decision: "基点？", state: "unread", created: 1, body: "相談", answer: "基点？"}];
+  state.questions = [{item: "legacy", worker: "w", turn: "t", id: "legacy", state: "claimed", draft: {}, data: {text: "基点？", kind: "decision", recipient: "coordinator"}}];
+  probe.setState(state); probe.select(item.key); probe.render();
+  assert.equal(probe.column(item), "work");
+  assert.ok(find(elements.get("#detail"), e => e.textContent === "未読の回答"));
+  state.questions[0].state = "completed";
+  assert.equal(probe.column(item), "done");
+  state.questions[0].state = "open";
+  item.observation.worker.turnId = "new-turn";
+  assert.equal(probe.column(item), "self");
+  item.observation.worker = {thread: "new-worker", turnId: "next", status: "idle"};
+  item.observation.question = null;
+  assert.equal(probe.column(item), "done");
+  probe.render();
+  assert.ok(find(elements.get("#detail"), e => e.textContent === "以前の担当に残る確認事項"));
+  assert.equal(find(elements.get("#detail"), e => e.textContent === "担当に回答する"), undefined);
+  assert.ok(find(elements.get("#detail"), e => e.textContent === "未読の回答"));
 }
 
 function testActionAndClosedConsultation() {
@@ -460,6 +559,27 @@ function testCompletedResearch() {
   assert.equal(probe.done(item), true);
 }
 
+function testDraftCardsShowLinksAndDistinctBlockingReasons() {
+  const state = emptyState();
+  const url = "https://github.com/example/repo/pull/23";
+  const make = (key, completion, reason) => ({key, group: "x", title: key, observation: {
+    question: null, completion, completionReason: reason,
+    worker: {thread: "w-" + key, status: "idle"},
+    pr: {url, state: "OPEN", draft: true, ci: "必須CI通過", merge: "CLEAN"},
+  }});
+  state.items = [make("draft-done", "verified", "到達を確認"), make("missing-proof", "unknown", "現行headの検証結果を確認できません"), make("unresolved", "unknown", "PRの指摘が未解決です")];
+  probe.setState(state); probe.render();
+  const board = elements.get("#board");
+  assert.ok(find(board, e => e.textContent === "Draft"));
+  assert.equal(find(board, e => e.textContent === "PR #23 ↗").href, url);
+  assert.ok(find(board, e => e.textContent === "現行headの検証結果を確認できません"));
+  assert.ok(find(board, e => e.textContent === "PRの指摘が未解決です"));
+  probe.select("draft-done"); probe.render();
+  const detail = elements.get("#detail");
+  assert.ok(find(detail, e => e.textContent === "Draft"));
+  assert.equal(find(detail, e => e.textContent === "PR #23 ↗").href, url);
+}
+
 async function testDetailAndFailedDraft() {
   const state = emptyState();
   const report = "## 結果\n- `test` 成功\n[根拠](https://github.com/example/repo/issues/1)";
@@ -472,7 +592,7 @@ async function testDetailAndFailedDraft() {
   const detail = elements.get("#detail");
   assert.ok(find(detail, e => e.tagName === "PRE" && e.textContent === report));
   assert.ok(find(detail, e => e.textContent === "SHAをコピー"));
-  assert.ok(find(detail, e => e.type === "checkbox"));
+  assert.equal(find(detail, e => e.type === "checkbox"), undefined);
   fetchImpl = async () => ({ok: false, json: async () => ({error: "保存失敗"})});
   probe.saveDraft(item.key, "相談", "相談");
   await assert.rejects(probe.flushDraft(item.key));
@@ -482,7 +602,7 @@ async function testDetailAndFailedDraft() {
   item.observation.worker = {};
   probe.render();
   assert.equal(find(detail, e => e.type === "checkbox"), undefined);
-  assert.ok(find(detail, e => e.textContent.includes("担当のターンを確認できない")));
+  assert.ok(find(detail, e => e.textContent.includes("統括役が確認事項を振り分けます")));
   fetchImpl = async (path) => response(path === "state" ? emptyState() : {});
 }
 
@@ -565,10 +685,14 @@ function testStaleWorkerWithoutReport() {
   await testDraftSurvivesOldFetch();
   await testTeamSelectionAndRetry();
   testCompletedResearch();
+  testDraftCardsShowLinksAndDistinctBlockingReasons();
   testColumnsAndRepository();
   testPrGraphShowsCurrentEdgesAndStaleStages();
   testPrGraphAvoidsIntermediateCardsAndShowsCiUncertainty();
   testSixOutcomesAndSeparateSignals();
+  await testSeparateQuestionsAndCoordinatorClaim();
+  testUnsendableWorkerAllowsLocalActionAndIgnoresHiddenOptionValue();
+  testLegacyConsultationAndPreviousWorkerDoNotBlockCurrentWork();
   testActionAndClosedConsultation();
   testFailedObservationAndExclusion();
   testComparisonLinks();
