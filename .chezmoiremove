@@ -80,3 +80,6 @@ bin/git-tree
 .codex/skills/task-dispatch/references/morning_store.py
 .codex/skills/task-dispatch/references/morning.html
 .codex/skills/task-dispatch/references/picker.html
+.codex/skills/task-dispatch/references/desk-launcher.py
+.codex/skills/task-dispatch/references/morning-report.py
+.codex/skills/task-dispatch/references/dispatch-picker.py
