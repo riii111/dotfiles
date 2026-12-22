@@ -1948,9 +1948,12 @@ class MorningObservationTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             metrics = Path(directory) / "reviews.jsonl"
             metrics.write_text(json.dumps(evidence) + "\n")
-            check = lambda: observe.review_verdict(
-                states, KEY, "worker", {"url": PR, "head": HEAD}, review, metrics
-            )
+
+            def check():
+                return observe.review_verdict(
+                    states, KEY, "worker", {"url": PR, "head": HEAD}, review, metrics
+                )
+
             self.assertEqual(check(), "passed")
             states["/review/example/findings.json"] = [
                 {
@@ -1973,6 +1976,14 @@ class MorningObservationTest(unittest.TestCase):
                 + "\n"
             )
             self.assertEqual(check(), "unknown")
+
+    def test_numeric_task_id_requires_matching_issue_reference(self):
+        issue = "https://github.com/example/repo/issues/1"
+        self.assertTrue(observe.task_matches(KEY, "1", [issue]))
+        self.assertFalse(
+            observe.task_matches(KEY, "1", ["https://github.com/other/repo/issues/1"])
+        )
+        self.assertTrue(observe.task_matches(KEY, "example/repo#1", []))
 
     def test_ci_failure_retains_only_the_same_version(self):
         old_pr = {

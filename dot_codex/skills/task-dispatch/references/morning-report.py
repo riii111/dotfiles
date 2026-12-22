@@ -913,7 +913,16 @@ class App:
             )
             if not selected:
                 raise ValueError("選択肢が一致しません")
-            answer, hold = choice, selected.get("kind") == "hold"
+            answer, hold = (
+                choice,
+                selected.get("kind") == "hold"
+                or choice
+                in (
+                    "保留",
+                    "保留する",
+                    "一旦保留",
+                ),
+            )
         if not answer:
             raise ValueError("回答を入力してください")
         prefix = (

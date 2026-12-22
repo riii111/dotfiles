@@ -127,16 +127,28 @@ def ledger(desk, key):
     return data, path
 
 
+def task_matches(key, task, refs):
+    expected = key[3:] if key.startswith("gh:") else key.replace(":", "/")
+    if task == expected:
+        return True
+    if key.startswith("gh:"):
+        repo, _, number = key[3:].partition("#")
+        return (
+            task == number
+            and isinstance(refs, list)
+            and f"https://github.com/{repo}/issues/{number}" in refs
+        )
+    return False
+
+
 def owner(desk, key, entry, path):
     worker = entry.get("worker_thread") or ""
     if not isinstance(worker, str) or not worker:
         return {"sendable": False, "reason": "担当が未確定"}
     request = Path(desk) / "requests" / (path.stem + ".json")
     request_data = json.loads(request.read_text())
-    expected_task = key[3:] if key.startswith("gh:") else key.replace(":", "/")
-    if (
-        not isinstance(request_data, dict)
-        or request_data.get("taskId") != expected_task
+    if not isinstance(request_data, dict) or not task_matches(
+        key, request_data.get("taskId"), request_data.get("documentRefs")
     ):
         raise ValueError("起動依頼が台帳と一致しない")
     if key.startswith("gh:"):
@@ -146,7 +158,7 @@ def owner(desk, key, entry, path):
     state = command(["harnexus-crew", "state", "--request", str(request)])
     if (
         state.get("kind") != "launch"
-        or state.get("taskId") != expected_task
+        or state.get("taskId") != request_data["taskId"]
         or state.get("workerThreadId") != worker
         or state.get("pending") is not None
         or state.get("pendingThreadId") is not None
@@ -657,7 +669,6 @@ def crew_states():
 
 
 def review_evidence(states, key, worker, pr):
-    expected_task = key[3:] if key.startswith("gh:") else key.replace(":", "/")
     matches = []
     for path, record in states.items():
         if (
@@ -671,7 +682,9 @@ def review_evidence(states, key, worker, pr):
         if not isinstance(candidate, dict):
             continue
         if (
-            candidate.get("taskId") != expected_task
+            not task_matches(
+                key, candidate.get("taskId"), candidate.get("documentRefs")
+            )
             or candidate.get("workerChatId") != worker
             or candidate.get("head") != pr["head"]
             or candidate.get("prUrl") not in (None, pr["url"])
@@ -784,7 +797,6 @@ def review_evidence(states, key, worker, pr):
 def review_verdict(states, key, worker, pr, review, metrics_path=None):
     if review.get("status") != "answered":
         return "unknown"
-    expected_task = key[3:] if key.startswith("gh:") else key.replace(":", "/")
     repo_match = re.fullmatch(
         r"https://github\.com/([^/]+/[^/]+)/pull/[1-9][0-9]*", pr["url"]
     )
@@ -800,7 +812,7 @@ def review_verdict(states, key, worker, pr, review, metrics_path=None):
             continue
         candidate = record.get("candidate") or {}
         if (
-            candidate.get("taskId") == expected_task
+            task_matches(key, candidate.get("taskId"), candidate.get("documentRefs"))
             and candidate.get("workerChatId") == worker
             and candidate.get("head") == pr["head"]
             and candidate.get("base") == review.get("base")
@@ -811,6 +823,7 @@ def review_verdict(states, key, worker, pr, review, metrics_path=None):
     if len(candidates) != 1:
         return "unknown"
     path, candidate = candidates[0]
+    expected_task = candidate["taskId"]
     refs = candidate.get("documentRefs")
     if not isinstance(refs, list) or not refs or not isinstance(refs[0], str):
         return "unknown"
