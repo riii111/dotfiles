@@ -288,6 +288,39 @@ class MorningReportTest(unittest.TestCase):
         self.assertFalse(observe.valid_questions([q]))
         q["options"] = [{"text": "__other__"}]
         self.assertFalse(observe.valid_questions([q]))
+        q["options"] = [{"text": " __other__ ", "kind": "hold"}]
+        self.assertFalse(observe.valid_questions([q]))
+        q["options"] = [{"text": "変更する"}, {"text": " 変更する "}]
+        self.assertFalse(observe.valid_questions([q]))
+
+    def test_space_padded_choice_matches_displayed_option(self):
+        question = {
+            "id": "q",
+            "kind": "decision",
+            "text": "変更する？",
+            "notify": True,
+            "recipient": "person",
+            "options": [{"text": " 保留する ", "kind": "hold"}],
+        }
+        worker = {"thread": "worker", "turnId": "turn", "sendable": True}
+        self.assertTrue(observe.valid_questions([question]))
+        with self.app.db() as db:
+            store.snapshot(db, KEY, {"worker": worker, "questions": [question]}, "now")
+        data = {
+            "item": KEY,
+            "worker": "worker",
+            "turn": "turn",
+            "questionId": "q",
+            "currentTurn": "turn",
+            "displayed": {"worker": "worker"},
+            "id": str(uuid.uuid4()),
+            "choice": " 保留する ",
+            "other": "変更する",
+        }
+        with patch.object(self.app, "send") as send:
+            self.app.action("question-answer", data)
+        self.assertTrue(send.call_args.kwargs["hold"])
+        self.assertIn("回答: 保留する", send.call_args.args[0]["body"])
 
     def test_action_without_notification_can_finish_for_unsendable_worker(self):
         question = {

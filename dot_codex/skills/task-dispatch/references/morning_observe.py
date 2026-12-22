@@ -507,16 +507,16 @@ def valid_questions(questions):
                 or set(option) - {"text", "kind", "recommended", "reason"}
                 or not isinstance(option.get("text"), str)
                 or not option["text"].strip()
-                or option["text"] in ("__other__", "__hold__")
+                or option["text"].strip() in ("__other__", "__hold__")
                 or len(option["text"]) > 1000
-                or option["text"] in labels
+                or option["text"].strip() in labels
                 or option.get("kind", "choice") not in ("choice", "hold")
                 or not isinstance(option.get("recommended", False), bool)
                 or not isinstance(option.get("reason", ""), str)
                 or len(option.get("reason", "")) > 2000
             ):
                 return False
-            labels.add(option["text"])
+            labels.add(option["text"].strip())
     return True
 
 

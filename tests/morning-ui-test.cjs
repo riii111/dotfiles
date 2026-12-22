@@ -425,6 +425,29 @@ function testUnsendableWorkerAllowsLocalActionAndIgnoresHiddenOptionValue() {
   assert.equal(find(detail, e => e.type === "radio" && e.value === "変更する"), undefined);
 }
 
+function testLegacyConsultationAndPreviousWorkerDoNotBlockCurrentWork() {
+  const state = emptyState();
+  const item = {key: "legacy", group: "x", title: "Legacy", observation: {question: "基点？", completion: "verified", worker: {thread: "w", turnId: "t", status: "idle"}}};
+  state.items = [item];
+  state.consultations = [{item: "legacy", worker: "w", turn: "t", decision: "基点？", state: "unread", created: 1, body: "相談", answer: "基点？"}];
+  state.questions = [{item: "legacy", worker: "w", turn: "t", id: "legacy", state: "claimed", draft: {}, data: {text: "基点？", kind: "decision", recipient: "coordinator"}}];
+  probe.setState(state); probe.select(item.key); probe.render();
+  assert.equal(probe.column(item), "work");
+  assert.ok(find(elements.get("#detail"), e => e.textContent === "未読の回答"));
+  state.questions[0].state = "completed";
+  assert.equal(probe.column(item), "done");
+  state.questions[0].state = "open";
+  item.observation.worker.turnId = "new-turn";
+  assert.equal(probe.column(item), "self");
+  item.observation.worker = {thread: "new-worker", turnId: "next", status: "idle"};
+  item.observation.question = null;
+  assert.equal(probe.column(item), "done");
+  probe.render();
+  assert.ok(find(elements.get("#detail"), e => e.textContent === "以前の担当に残る確認事項"));
+  assert.equal(find(elements.get("#detail"), e => e.textContent === "担当に回答する"), undefined);
+  assert.ok(find(elements.get("#detail"), e => e.textContent === "未読の回答"));
+}
+
 function testActionAndClosedConsultation() {
   const state = emptyState();
   const item = {key:"a", group:"x", title:"task", observation:{unassignedAction:"Appで起動結果を確認する", worker:{sendable:false}}};
@@ -669,6 +692,7 @@ function testStaleWorkerWithoutReport() {
   testSixOutcomesAndSeparateSignals();
   await testSeparateQuestionsAndCoordinatorClaim();
   testUnsendableWorkerAllowsLocalActionAndIgnoresHiddenOptionValue();
+  testLegacyConsultationAndPreviousWorkerDoNotBlockCurrentWork();
   testActionAndClosedConsultation();
   testFailedObservationAndExclusion();
   testComparisonLinks();

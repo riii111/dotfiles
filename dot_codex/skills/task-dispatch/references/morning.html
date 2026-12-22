@@ -1009,7 +1009,11 @@
       if (requests(item).some((r) => r.worker === worker.thread && r.turn === worker.turnId && r.decision === q)) return null;
       return q;
     };
-    const questionRows = (item) => (state.questions || []).filter(q => q.item === item.key);
+    const allQuestionRows = (item) => (state.questions || []).filter(q => q.item === item.key);
+    const confirmedWorker = (item) => !item.observation?.workerError && item.observation?.worker?.thread || null;
+    const questionRows = (item) => allQuestionRows(item).filter(q => !confirmedWorker(item) || q.worker === confirmedWorker(item));
+    const previousQuestions = (item) => confirmedWorker(item) ? allQuestionRows(item).filter(q => q.worker !== confirmedWorker(item) && q.state !== "completed") : [];
+    const openDecisions = (item) => requests(item).filter(r => r.decision && r.state !== "closed" && (!confirmedWorker(item) || r.worker === confirmedWorker(item)) && !questionRows(item).some(q => q.id === "legacy" && q.worker === r.worker && q.turn === r.turn));
     const openQuestions = (item) => questionRows(item).filter(q => q.state === "open");
     const reportQuestion = (item) => {
       const q = questionText(item), dismissed = state.dismissedQuestions?.[item.key], worker = item.observation?.worker || {};
@@ -1020,7 +1024,7 @@
     const waiting = (item) =>
       openQuestions(item).length > 0 ||
       (!questionRows(item).length && reportQuestion(item)) ||
-      requests(item).some((r) => r.decision && r.state !== "closed");
+      openDecisions(item).length > 0;
     const active = (item) =>
       ["active", "inProgress"].includes(item.observation?.worker?.status);
     const hasSuccessor = (item) =>
@@ -1063,7 +1067,7 @@
       return checked ? shortTime(checked) + "時点の" + name + ": " : "前回確認の" + name + "（時刻不明）: ";
     }
     function priorityStatus(item) {
-      const requested = requests(item).find((r) => r.decision && r.state !== "closed");
+      const requested = openDecisions(item)[0];
       const kind = openQuestions(item).find(q => q.data.recipient === "person")?.data.kind || (requested ? requested.decisionKind : (item.observation?.unassignedAction ? "action" : item.observation?.questionKind || item.questionKind));
       const selfLabel = openQuestions(item).length && !openQuestions(item).some(q => q.data.recipient === "person") ? "振り分け待ち" : kind === "decision" ? "判断待ち" : kind === "action" ? "操作依頼" : "確認事項";
       const pull = item.observation?.pr;
@@ -1485,7 +1489,7 @@
       if (["self", "stopped"].includes(column(item)) && p?.ci?.includes("CI失敗")) row.append(node("small", (p.ciStale ? "前回確認: " : "") + "CI失敗", "warn"));
       if (showingDetail && selected === item.key) article.className = "selected";
       article.append(row);
-      const decisions = requests(item).filter((r) => r.decision && r.state !== "closed");
+      const decisions = openDecisions(item);
       const handoff = item.observation?.handoff;
       const summary = openQuestions(item).find(q => q.data.recipient !== "coordinator")?.data.text || (openQuestions(item).length ? "統括役の振り分け待ち" : "") || decisions[0]?.decision || (!questionRows(item).length && reportQuestion(item) && questionText(item)) || (column(item) === "work" ? (handoff?.state === "claimed" ? "統括役が報告・コミット・検証結果を照合" : handoff?.state === "sent" ? "統括役が報告・コミット・検証結果を照合予定" : item.observation?.review?.stage) : column(item) === "stopped" ? (item.observation?.review?.status === "failed" ? item.observation.review.stage : handoff?.reason || item.observation?.completionReason || "統括役への引き取りが未開始") : column(item) === "ci" ? item.observation?.pr?.ci : "");
       if (summary) article.append(node("p", summary, "hint excerpt"));
@@ -1504,6 +1508,12 @@
         article.append(heading);
         const body = node("div", undefined, "body");
         for (const q of questionRows(item)) questionEditor(item, q, body);
+        if (previousQuestions(item).length) {
+          const past = node("details", undefined, "thread");
+          past.append(node("summary", "以前の担当に残る確認事項"));
+          for (const q of previousQuestions(item)) past.append(node("p", q.data.text));
+          body.append(past);
+        }
         if (!questionRows(item).length && questionText(item)) {
           const question = node("div", undefined, "hint wait");
           question.append(node("h3", questionText(item)));

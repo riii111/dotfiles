@@ -913,7 +913,7 @@ class App:
             answer, hold = other, other in ("保留", "保留する")
         else:
             selected = next(
-                (option for option in options if option["text"] == choice), None
+                (option for option in options if option["text"].strip() == choice), None
             )
             if not selected:
                 raise ValueError("選択肢が一致しません")
