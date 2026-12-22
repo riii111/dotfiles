@@ -785,6 +785,8 @@
     .conversation .message.user { background: var(--soft); margin-left: 12%; }
     .conversation .message.answer { background: var(--bg); margin-right: 12%; }
     .conversation .message p { margin: 3px 0; }
+    .conversation .message time { margin-left: 8px; }
+    .conversation > a { display: inline-flex; margin-right: 12px; }
     .conversation .actions { margin: 8px 0; }
     .conversation .links { display: flex; gap: 5px 12px; flex-wrap: wrap; }
     @media (max-width: 760px) {
@@ -959,6 +961,7 @@
           i.observation?.pr?.state !== "MERGED",
       );
     const done = (item) =>
+      !item.error && !item.observation?.workerError && !item.observation?.reviewError &&
       (item.observation?.pr?.state === "MERGED" ||
         (!item.observation?.pr &&
           item.observation?.status === "done" &&
@@ -1132,6 +1135,7 @@
           const current = item.observation?.pr;
           const repo = repository(r.pr);
           if (repo && repo === repository(current?.url) &&
+              r.pr.replace(/\/$/, "") === current.url.replace(/\/$/, "") &&
               /^[0-9a-f]{40}$/.test(r.head) && /^[0-9a-f]{40}$/.test(current.head) &&
               r.head !== current.head)
             box.append(link(repo + "/compare/" + r.head + ".." + current.head,
@@ -1216,7 +1220,6 @@
           b.className = b.textContent === mode ? "secondary" : "muted";
         textarea.focus();
       });
-      if (worker.reason) thread.append(node("p", worker.reason, "warn"));
       const d = draft(item.key),
         choices = node("div", undefined, "choices"),
         textarea = node("textarea");
@@ -1404,7 +1407,12 @@
       head();
       const board = $("#board"), detail = $("#detail"),
         focus = document.activeElement;
-      if (interacting || sending.size || (focus?.tagName === "TEXTAREA" && detail.contains(focus))) {
+      const selectedItem = state.items.find((i) => i.key === selected);
+      if (selectedItem && state.excluded.includes(selectedItem.group)) {
+        selected = null;
+        showingDetail = false;
+      }
+      if (selected && (interacting || sending.size || (focus?.tagName === "TEXTAREA" && detail.contains(focus)))) {
         lastState = "";
         return;
       }
