@@ -14,7 +14,6 @@ REPO_ONLY = {
     "bin/lib/dot/cli.py",
     "tests/test_dot.py",
     "scripts/build-open-apps.sh",
-    "scripts/repair-macos-sdk.py",
     "scripts/setup-default-apps.sh",
 }
 # These inputs are exercised by the select job's skill and cloud setup tests.
@@ -47,8 +46,6 @@ ONDEMAND_DIR = "tests/ondemand/"
 ONDEMAND = {
     "test_affected_activation.py": ("darwin/",),
     "test_affected_integration.py": ("bin/lib/dot/cli.py",),
-    "test_gh_repo_baseline.py": (),
-    "test_macos_sdk_repair.py": ("scripts/repair-macos-sdk.py",),
     "test_shell_widget.py": (),
     "test_terminal_queries.py": (),
 }
