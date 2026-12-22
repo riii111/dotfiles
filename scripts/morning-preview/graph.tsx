@@ -8,22 +8,19 @@ import {
   type NodeProps,
   type Node,
 } from "@xyflow/react";
-import { GitMerge, GitPullRequest, GitPullRequestDraft } from "lucide-react";
+import { PrLegend, PrMark } from "./pr-mark";
 import type { Task } from "./data";
 import "@xyflow/react/dist/style.css";
 type Pr = Node<{ task: Task; open: () => void; active: boolean }, "pr">;
 function PrNode({ data: { task: t, open, active } }: NodeProps<Pr>) {
-  const Icon = t.merged ? GitMerge : t.draft ? GitPullRequestDraft : GitPullRequest;
-  const status = t.merged ? "Merged" : t.draft ? "Draft" : "Open";
   return (
     <button className={"prnode " + (active ? "active" : "")} onClick={open}>
       <Handle type="target" position={Position.Top} />
       <Handle type="source" id="bottom" position={Position.Bottom} />
       <Handle type="source" id="right" position={Position.Right} />
       <Handle type="target" id="left" position={Position.Left} />
-      <span className={"flex items-center gap-2 " + status} title={status}>
-        <Icon size={17} />
-        PR #{t.id}
+      <span className="flex items-center gap-2">
+        <PrMark task={t} />
         <small className="ml-auto">{t.project}</small>
       </span>
       <strong>{t.title}</strong>
@@ -44,6 +41,7 @@ const positions: Record<number, [number, number]> = {
   419: [1385, 198],
   421: [277, 396],
   422: [831, 396],
+  423: [1247, 396],
 };
 export function Graph({
   items,
@@ -85,9 +83,7 @@ export function Graph({
   return (
     <div className="map">
       <div className="legend flex items-center gap-5">
-        <span className="Open">● Open</span>
-        <span className="Draft">◌ Draft</span>
-        <span className="Merged">◆ Merged</span>
+        <PrLegend />
         <span>─→ 親子関係</span>
         <span>┄→ 作業上の依存</span>
       </div>

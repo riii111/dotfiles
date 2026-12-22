@@ -2,7 +2,10 @@ import { test, expect } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 test.use({ viewport: { width: 1440, height: 900 }, channel: process.env.BROWSER_CHANNEL });
-test("local preview: board, independent actions, graph and reset", async ({ page, request }) => {
+test("local preview: board, independent actions, graph and reset", async ({
+  page,
+  request,
+}, testInfo) => {
   const server = spawn(process.execPath, ["serve.mjs"]);
   try {
     let stderr = "";
@@ -24,10 +27,35 @@ test("local preview: board, independent actions, graph and reset", async ({ page
     page.on("request", (r) => {
       if (r.url() !== url) errors.push(r.url());
     });
+    await page.emulateMedia({ colorScheme: "light" });
     await page.goto(url);
+    for (const [id, status, icon] of [
+      [412, "Open", "git-pull-request"],
+      [406, "Merged", "git-merge"],
+      [410, "Draft", "git-pull-request-draft"],
+      [423, "Closed", "git-pull-request-closed"],
+    ] as const) {
+      const mark = page
+        .locator(".card")
+        .filter({ hasText: `#${id}` })
+        .locator(`.pr-mark.${status}`);
+      await expect(mark).toHaveAttribute("aria-label", `${status} PR #${id}`);
+      await expect(mark.locator(`.lucide-${icon}`)).toBeVisible();
+    }
+    await expect(page.locator(".card").filter({ hasText: "#419" })).toContainText("競合");
+    await expect(page.locator(".card").filter({ hasText: "#421" })).toContainText("CI失敗");
+    await page.screenshot({ path: testInfo.outputPath("board-light.png") });
+    await page.getByLabel("配色を切り替える").click();
+    await expect(page.locator(".app")).toHaveAttribute("data-theme", "dark");
+    await page.screenshot({ path: testInfo.outputPath("board-dark.png") });
     const card = page.locator(".card").filter({ hasText: "#412" });
     await expect(card).toBeVisible();
     await card.click();
+    await expect(page.getByRole("dialog").locator(".pr-mark.Open")).toHaveAttribute(
+      "aria-label",
+      "Open PR #412",
+    );
+    await page.screenshot({ path: testInfo.outputPath("detail-dark.png"), animations: "disabled" });
     await page.getByLabel("収集元を変更する", { exact: false }).check();
     await page.getByText("担当に回答する").click();
     await expect(card).toContainText("操作依頼");
@@ -39,6 +67,13 @@ test("local preview: board, independent actions, graph and reset", async ({ page
     await page.getByRole("button", { name: "更新", exact: true }).click();
     await expect(page.locator(".card").filter({ hasText: "#422" })).toContainText("マージ済み");
     await page.getByText("PRの関係図").click();
+    for (const status of ["Open", "Merged", "Draft", "Closed"]) {
+      await expect(page.locator(`.legend .pr-mark.${status}`)).toBeVisible();
+      await expect(page.locator(`.prnode .pr-mark.${status}`).first()).toBeVisible();
+    }
+    await page.screenshot({ path: testInfo.outputPath("graph-dark.png") });
+    await page.getByLabel("配色を切り替える").click();
+    await page.screenshot({ path: testInfo.outputPath("graph-light.png") });
     await page.locator(".prnode").filter({ hasText: "#412" }).click();
     await page.getByText("対応した").click();
     await expect(page.getByText("担当に回答する")).toBeVisible();
