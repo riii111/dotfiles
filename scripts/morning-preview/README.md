@@ -14,3 +14,5 @@ npm run preview
 
 - 整形は npm run fmt、検査は npm run lint で実行します。
 - Chrome での操作テストはビルド後に BROWSER_CHANNEL=chrome npm test で実行します。
+
+本番の朝報画面は `legacy/template.html` と `legacy/controller.js` から `node generate-legacy.mjs` で生成します。`npm run check` は生成結果との差分も検査します。

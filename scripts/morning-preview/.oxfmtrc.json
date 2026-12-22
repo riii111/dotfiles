@@ -1,1 +1,1 @@
-{ "ignorePatterns": ["dist/**", "test-results/**", "package-lock.json"] }
+{ "ignorePatterns": ["dist/**", "legacy/**", "test-results/**", "package-lock.json"] }

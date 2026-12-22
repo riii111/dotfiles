@@ -6,7 +6,7 @@
     "build": "tsc --noEmit && vite build",
     "lint": "oxlint .",
     "fmt": "oxfmt .",
-    "check": "oxfmt --check . && npm run lint && node --test graph-layout.unit.ts && npm run build",
+    "check": "oxfmt --check . && npm run lint && node --test graph-layout.unit.ts && node generate-legacy.mjs --check && npm run build",
     "preview": "node serve.mjs",
     "test": "playwright test"
   },
