@@ -489,6 +489,8 @@ def assess(entry, key, worker, record, previous=None):
         if "question" in record
         else {}
     )
+    if entry.get("pr") and record.get("outcome") != "stopped":
+        return question
     if record.get("outcome") in (None, "unknown"):
         return {
             "completion": "unknown",
@@ -867,6 +869,8 @@ def observe(desk, item, previous=None, reviews=None, assessments=None):
         "next": entry.get("next_action", ""),
         "pr": None,
         "prUrl": pr or None,
+        "prRequired": entry.get("kind", "implementation") == "implementation"
+        and entry.get("completion_target") == "draft_pr",
         "checked": now,
     }
     try:
@@ -917,27 +921,7 @@ def observe(desk, item, previous=None, reviews=None, assessments=None):
                         + json.dumps({**(record or {}), **manual}, ensure_ascii=False)
                     )
         worker["completionTarget"] = completion_scope(entry, worker, manual)
-        if not pr:
-            assessment = assess(entry, item["key"], worker, record, previous)
-        elif (
-            record
-            and worker.get("turn") == "completed"
-            and worker.get("status") not in ("active", "inProgress")
-        ):
-            assessment = (
-                {
-                    "question": record["question"],
-                    "questionKind": record.get("questionKind"),
-                }
-                if "question" in record
-                else {}
-            )
-            if record.get("outcome") == "stopped":
-                assessment.update(
-                    completion="stopped", completionReason=record["reason"]
-                )
-        else:
-            assessment = None
+        assessment = assess(entry, item["key"], worker, record, previous)
         if assessment:
             result.update(assessment)
         elif worker.get("turn") == "completed":

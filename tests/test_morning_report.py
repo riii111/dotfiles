@@ -358,6 +358,43 @@ class MorningReportTest(unittest.TestCase):
                     0,
                 )
 
+            entry.update(pr=PR, completion_target="draft_pr")
+            worker.update(turnId="legacy", report="確認しました")
+            with patch.object(
+                observe,
+                "pr_snapshot",
+                return_value={
+                    "url": PR,
+                    "head": HEAD,
+                    "base": BASE,
+                    "state": "OPEN",
+                    "draft": False,
+                },
+            ):
+                self.app.refresh_lock.acquire()
+                self.app._refresh(initial=True)
+                with patch.object(
+                    sys, "argv", args + ["reconcile-claim", KEY, "worker", "legacy"]
+                ):
+                    report.main()
+                with (
+                    patch.object(
+                        sys, "argv", args + ["assess", KEY, "worker", "legacy"]
+                    ),
+                    patch.object(sys, "stdin", io.StringIO('{"question":null}')),
+                ):
+                    report.main()
+                for refresh in (False, True):
+                    if refresh:
+                        self.app.refresh_lock.acquire()
+                        self.app._refresh()
+                    obs = self.app.state()["items"][0]["observation"]
+                    self.assertTrue(obs["prRequired"])
+                    self.assertIsNone(obs["question"])
+                    self.assertNotIn("completion", obs)
+                    self.assertNotIn("handoff", obs)
+                send.assert_not_called()
+
     def test_completion_evidence_uses_worktree_creation_not_current_remote_head(self):
         home = self.desk / "home"
         repo = home / "repository"

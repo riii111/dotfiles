@@ -182,7 +182,10 @@ class App:
                         worker.get("turnId") or "",
                     )
                 )
-                if handoff:
+                if handoff and handoff["state"] not in (
+                    "resolved",
+                    "superseded_unknown",
+                ):
                     observation["handoff"] = {
                         "state": handoff["state"],
                         "reason": handoff["reason"],
@@ -339,7 +342,7 @@ class App:
                 ).fetchone()
                 target = reconciliation_target(item, row)
                 db.execute(
-                    "UPDATE reconciliation SET state=CASE WHEN state IN ('delivery_unknown','reserved','superseded_unknown') THEN 'superseded_unknown' ELSE 'resolved' END WHERE item=? AND (worker != ? OR turn != ? OR ? = 0)",
+                    "UPDATE reconciliation SET reason=NULL, state=CASE WHEN state IN ('delivery_unknown','reserved','superseded_unknown') THEN 'superseded_unknown' ELSE 'resolved' END WHERE item=? AND (worker != ? OR turn != ? OR ? = 0)",
                     (item["key"], *(target or ("", "")), int(target is not None)),
                 )
                 if target is None:
@@ -938,7 +941,7 @@ def main():
         with store.connect(database(args.desk, thread)) as db:
             db.execute("BEGIN IMMEDIATE")
             snapshot = db.execute(
-                "SELECT data FROM snapshots WHERE item=?", (args.key,)
+                "SELECT data,error FROM snapshots WHERE item=?", (args.key,)
             ).fetchone()
             previous = json.loads(snapshot["data"]) if snapshot else {}
             old = db.execute(
@@ -958,7 +961,8 @@ def main():
             assessed = observe.assess(entry, args.key, worker, merged, previous)
             if not assessed or (
                 merged.get("outcome") == "completed"
-                and assessed["completion"] != "verified"
+                and not entry.get("pr")
+                and assessed.get("completion") != "verified"
             ):
                 raise ValueError("到達の根拠を照合できません")
             db.execute(
@@ -970,21 +974,22 @@ def main():
                     json.dumps(merged, ensure_ascii=False),
                 ),
             )
-            question_known = "question" in assessed or bool(
-                item.get("workerThread") == args.worker
-                and item.get("workerTurn") == args.turn
-            )
-            if assessed.get("completion") in ("verified", "stopped") and question_known:
-                db.execute(
-                    "UPDATE reconciliation SET state='resolved' WHERE item=? AND worker=? AND turn=?",
-                    (args.key, args.worker, args.turn),
-                )
             if (
                 snapshot
                 and (previous.get("worker") or {}).get("thread") == args.worker
                 and (previous.get("worker") or {}).get("turnId") == args.turn
             ):
+                if entry.get("pr") and previous.get("completion") == "unknown":
+                    previous.pop("completion")
+                    previous.pop("completionReason", None)
                 previous.update(assessed)
+                if not reconciliation_target(
+                    item, {"data": json.dumps(previous), "error": snapshot["error"]}
+                ):
+                    db.execute(
+                        "UPDATE reconciliation SET state='resolved', reason=NULL WHERE item=? AND worker=? AND turn=?",
+                        (args.key, args.worker, args.turn),
+                    )
                 db.execute(
                     "UPDATE snapshots SET data=? WHERE item=?",
                     (json.dumps(previous, ensure_ascii=False), args.key),

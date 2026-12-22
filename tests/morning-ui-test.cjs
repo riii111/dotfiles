@@ -312,6 +312,16 @@ function testLinksAndHandoff() {
   assert.equal(find(detail, e => e.textContent === "Issue #1 ↗").href, "https://github.com/example/repo/issues/1");
   assert.equal(find(detail, e => e.textContent === "関連").href, "https://github.com/example/repo/issues/2");
   assert.equal(find(detail, e => e.href && e.href.includes("evil.test")), undefined);
+  delete item.observation.prUrl;
+  item.observation.prRequired = true;
+  item.observation.completionReason = "コミットの到達を照合できません";
+  probe.render();
+  assert.ok(find(board, e => e.textContent === "PR未作成"));
+  assert.equal(find(board, e => e.textContent === item.observation.completionReason), undefined);
+  assert.ok(find(detail, e => e.textContent === item.observation.completionReason));
+  item.observation.prRequired = false;
+  probe.render();
+  assert.equal(find(board, e => e.textContent === "PR未作成"), undefined);
   item.observation.handoff = {state: "delivery_unknown", reason: "送達を確認して再開"};
   assert.equal(probe.column(item), "stopped");
 }

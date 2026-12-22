@@ -991,7 +991,7 @@
         else if (p.draft) parts.push("Draft PR");
         if (p.merge === "DIRTY") parts.push("競合");
         if (p.ci) parts.push((p.ciStale ? "前回確認: " : "") + p.ci);
-      } else if (w.completionTarget === "draft_pr") parts.push("PR未作成");
+      } else if (obs.prRequired && !obs.prUrl) parts.push("PR未作成");
       if (w.status === "active" || w.status === "inProgress")
         parts.push(obs.workerError ? "前回確認: 担当が対応中" : "担当が対応中");
       if (requests(item).some((r) => ["reserved", "unknown"].includes(r.state))) parts.push("相談の送達を確認中");
@@ -1323,14 +1323,14 @@
           ? "https://github.com/" + item.key.slice(3).replace("#", "/issues/")
           : "";
       if (prUrl) row.append(link(prUrl, "PR #" + prUrl.split("/").pop() + " ↗"));
-      else if (item.observation?.worker?.completionTarget === "draft_pr") row.append(node("small", "PR未作成"));
+      else if (item.observation?.prRequired) row.append(node("small", "PR未作成"));
       const open = () => {
         if (selected && showingDetail) detailPositions.set(selected, $("#detail").scrollTop);
         const position = selected === item.key && showingDetail ? $("#detail").scrollTop : detailPositions.get(item.key) || 0;
         selected = item.key;
         showingDetail = true;
         interacting = false;
-        render();
+        render(true);
         $("#detail").scrollTop = position;
       };
       const title = node("span", item.title, "openrow");
@@ -1352,9 +1352,8 @@
       article.append(row);
       const decisions = requests(item).filter((r) => r.decision && r.state !== "closed");
       const handoff = item.observation?.handoff;
-      const summary = decisions[0]?.decision || (reportQuestion(item) && questionText(item)) || (column(item) === "work" ? (handoff?.state === "claimed" ? "統括役が報告・コミット・検証結果を照合" : handoff?.state === "sent" ? "統括役が報告・コミット・検証結果を照合予定" : item.observation?.review?.stage) : column(item) === "stopped" ? (handoff?.reason || item.observation?.completionReason || "統括役への引き取りが未開始") : column(item) === "ci" ? item.observation?.pr?.ci : "");
+      const summary = decisions[0]?.decision || (reportQuestion(item) && questionText(item)) || (column(item) === "work" ? (handoff?.state === "claimed" ? "統括役が報告・コミット・検証結果を照合" : handoff?.state === "sent" ? "統括役が報告・コミット・検証結果を照合予定" : item.observation?.review?.stage) : column(item) === "stopped" ? (handoff?.reason || (item.observation?.completion === "stopped" && item.observation.completionReason) || "統括役への引き取りが未開始") : column(item) === "ci" ? item.observation?.pr?.ci : "");
       if (summary) article.append(node("p", summary, "hint excerpt"));
-      if (handoff && item.observation?.completionReason && summary !== item.observation.completionReason) article.append(node("p", item.observation.completionReason, "hint"));
 
       if (detailOnly) {
         article.replaceChildren();
