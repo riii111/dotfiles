@@ -55,7 +55,7 @@ test("local preview: board, independent actions, graph and reset", async ({
       "aria-label",
       "Open PR #412",
     );
-    await page.screenshot({ path: testInfo.outputPath("detail-dark.png") });
+    await page.screenshot({ path: testInfo.outputPath("detail-dark.png"), animations: "disabled" });
     await page.getByLabel("収集元を変更する", { exact: false }).check();
     await page.getByText("担当に回答する").click();
     await expect(card).toContainText("操作依頼");
