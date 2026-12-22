@@ -269,15 +269,31 @@ function testPrGraphAvoidsIntermediateCardsAndShowsCiUncertainty() {
   probe.setState(state);
   probe.render();
   elements.get("#pr-graph").onclick();
-  const modal = elements.get("#modal"), wires = find(modal, e => e.tagName === "SVG");
-  const dependency = wires.children[4].attributes.d;
-  const intermediate = find(modal, e => e.className?.includes("graph-card") && find(e, child => child.textContent === "Two"));
-  const left = parseInt(intermediate.style.left, 10);
-  const lane = Number([...dependency.matchAll(/L ([\d.]+) 184/g)][1][1]);
-  assert.ok(lane < left, "dependency lane must avoid the intermediate card");
+  const modal = elements.get("#modal");
+  function assertDependencyAvoids(cardTitle) {
+    const wires = find(modal, e => e.tagName === "SVG");
+    const dependency = wires.children.find(e => e.attributes.class === "graph-wire dependency");
+    const card = find(modal, e => e.className?.includes("graph-card") && find(e, child => child.textContent === cardTitle));
+    const left = parseInt(card.style.left, 10), top = parseInt(card.style.top, 10);
+    const points = [...dependency.attributes.d.matchAll(/[ML] ([\d.]+) ([\d.]+)/g)].map(m => [Number(m[1]), Number(m[2])]);
+    assert.ok(points.length > 2);
+    for (let i = 1; i < points.length; i++) {
+      const [x1, y1] = points[i - 1], [x2, y2] = points[i];
+      const crosses = x1 === x2
+        ? x1 > left && x1 < left + 240 && Math.max(y1, y2) > top && Math.min(y1, y2) < top + 154
+        : y1 > top && y1 < top + 154 && Math.max(x1, x2) > left && Math.min(x1, x2) < left + 240;
+      assert.equal(crosses, false, "dependency must avoid " + cardTitle);
+    }
+  }
+  assertDependencyAvoids("Two");
   assert.ok(find(modal, e => e.textContent.includes("CI未取得")));
   assert.ok(find(modal, e => e.textContent.includes("CIキャンセル")));
   assert.ok(find(modal, e => e.textContent.includes("CI実行中")));
+  state.prGraph[0].dependsOn = [url(3)];
+  delete state.prGraph[2].dependsOn;
+  probe.render();
+  assertDependencyAvoids("Two");
+  assertDependencyAvoids("Three");
 }
 
 function testColumnsAndRepository() {

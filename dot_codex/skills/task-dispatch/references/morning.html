@@ -1616,6 +1616,10 @@
           const lane = Math.min(...Array.from(positions.values(), (pos) => pos.x)) - 25;
           path.setAttribute("d", `M ${x1} ${y1} L ${x1} ${y1 + 20} L ${lane} ${y1 + 20} L ${lane} ${y2 - 20} L ${x2} ${y2 - 20} L ${x2} ${y2 - 5}`);
           arrow.setAttribute("d", `M ${x2 - 4} ${y2 - 10} L ${x2} ${y2 - 4} L ${x2 + 4} ${y2 - 10}`);
+        } else if (b.y < a.y) {
+          const lane = Math.min(...Array.from(positions.values(), (pos) => pos.x)) - 25;
+          path.setAttribute("d", `M ${x1} ${a.y} L ${x1} ${a.y - 20} L ${lane} ${a.y - 20} L ${lane} ${b.y + 174} L ${x2} ${b.y + 174} L ${x2} ${b.y + 159}`);
+          arrow.setAttribute("d", `M ${x2 - 4} ${b.y + 164} L ${x2} ${b.y + 158} L ${x2 + 4} ${b.y + 164}`);
         } else if (y2 > y1) {
           const middle = (y1 + y2) / 2;
           path.setAttribute("d", `M ${x1} ${y1} C ${x1} ${middle}, ${x2} ${middle}, ${x2} ${y2 - 5}`);
