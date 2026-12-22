@@ -671,11 +671,28 @@ class App:
                     "SELECT value FROM settings WHERE key='dismissedQuestions'"
                 ).fetchone()
                 dismissed = json.loads(row["value"]) if row else {}
-                dismissed[item["key"]] = {
+                identity = {
                     "question": question,
                     "worker": worker.get("thread"),
                     "turn": worker.get("turnId"),
                 }
+                if data.get("resolved", True):
+                    dismissed[item["key"]] = identity
+                else:
+                    previous = dismissed.get(item["key"])
+                    legacy = (
+                        isinstance(previous, str)
+                        and previous == question
+                        and item.get("workerThread") == worker.get("thread")
+                        and item.get("workerTurn") == worker.get("turnId")
+                    )
+                    if (
+                        not worker.get("thread")
+                        or not worker.get("turnId")
+                        or not (previous == identity or legacy)
+                    ):
+                        raise ValueError("確認事項が変わりました。更新してください")
+                    dismissed.pop(item["key"])
                 store.setting(db, "dismissedQuestions", dismissed)
             return {}
         if name in ("mark", "team-mark"):

@@ -369,6 +369,107 @@ function testCompletedResearch() {
   assert.equal(probe.done(item), true);
 }
 
+async function testDetailAndFailedDraft() {
+  const state = emptyState();
+  const report = "## 結果\n- `test` 成功\n[根拠](https://github.com/example/repo/issues/1)";
+  const item = {key: "detail", group: "x", title: "Task", observation: {
+    question: "判断する？", worker: {thread: "worker", turnId: "turn", sendable: true, report},
+    pr: {url: "https://github.com/example/repo/pull/1", head: "a".repeat(40)}
+  }};
+  state.items = [item];
+  probe.setState(state); probe.select(item.key); probe.render();
+  const detail = elements.get("#detail");
+  assert.ok(find(detail, e => e.tagName === "PRE" && e.textContent === report));
+  assert.ok(find(detail, e => e.textContent === "SHAをコピー"));
+  assert.ok(find(detail, e => e.type === "checkbox"));
+  fetchImpl = async () => ({ok: false, json: async () => ({error: "保存失敗"})});
+  probe.saveDraft(item.key, "相談", "相談");
+  await assert.rejects(probe.flushDraft(item.key));
+  assert.ok(find(detail, e => e.textContent === "下書きを保存できませんでした"));
+  probe.render();
+  assert.ok(find(detail, e => e.textContent === "下書きを保存できませんでした"));
+  item.observation.worker = {};
+  probe.render();
+  assert.equal(find(detail, e => e.type === "checkbox"), undefined);
+  assert.ok(find(detail, e => e.textContent.includes("担当のターンを確認できない")));
+  fetchImpl = async (path) => response(path === "state" ? emptyState() : {});
+}
+
+function testCompletedReportPreservesEvidence() {
+  const state = emptyState();
+  const sha = "a".repeat(40);
+  const url = "https://github.com/example/repo/commit/" + sha;
+  const report = `完了しました。\n- 変更: 入力を検証\n- 検証: 対象テスト失敗、再実行待ち\n- 残る制約: 本番未確認\n- commit: ${sha}\n- ${url}\n作業ツリーの後片付けをしました。`;
+  state.items = [{key: "complete", group: "x", title: "Task", observation: {
+    question: null, completion: "verified", testEvidence: "静的解析成功",
+    worker: {thread: "w", turnId: "t", status: "idle", report}
+  }}];
+  probe.setState(state); probe.select("complete"); probe.render();
+  const detail = elements.get("#detail");
+  assert.ok(find(detail, e => e.textContent === "検証: 静的解析成功"));
+  assert.ok(find(detail, e => e.textContent.includes("対象テスト失敗、再実行待ち")));
+  assert.ok(find(detail, e => e.textContent.includes("残る制約: 本番未確認")));
+  assert.ok(find(detail, e => e.textContent.includes(sha.slice(0, 12)) && !e.textContent.includes(sha)));
+  assert.ok(find(detail, e => e.href === url));
+  assert.ok(find(detail, e => e.tagName === "PRE" && e.textContent === report));
+  assert.equal(find(detail, e => e.tagName === "SUMMARY" && e.textContent === "担当の報告"), undefined);
+}
+
+async function testStaleDetailsAndDraftAfterSend() {
+  const state = emptyState();
+  const checked = "2026-12-22T05:30:00Z", ciChecked = "2026-12-22T04:15:00Z", reviewChecked = "2026-12-22T03:10:00Z";
+  const item = {key: "stale", group: "x", title: "Stale", error: "更新失敗", observation: {
+    question: "判断する？", completion: "stopped", completionReason: "権限不足",
+    prError: "PR取得失敗", reviewError: "レビュー取得失敗", reviewChecked, review: {stage: "LGTM"},
+    worker: {thread: "w", turnId: "t", status: "idle", sendable: true},
+    pr: {url: "https://github.com/example/repo/pull/1", head: "a".repeat(40), state: "MERGED", ci: "CI成功", checked, ciChecked}
+  }};
+  state.items = [item];
+  state.dismissedQuestions.stale = {question: "判断する？", worker: "w", turn: "t"};
+  probe.setState(state); probe.select(item.key); probe.render();
+  const detail = elements.get("#detail");
+  const body = find(detail, e => e.className === "body");
+  const texts = body.children.map(e => e.textContent);
+  const reasonIndex = texts.indexOf("権限不足");
+  const guidanceIndex = texts.indexOf("再開に必要な操作が分からない場合は統括役に相談してください。");
+  const editorIndex = body.children.findIndex(e => find(e, child => child.textContent === "担当との相談"));
+  assert.ok(reasonIndex >= 0 && guidanceIndex > reasonIndex && editorIndex > guidanceIndex);
+  const status = find(detail, e => e.textContent.includes("時点のPRの状態"));
+  assert.ok(status.textContent.includes("時点のCI結果") && status.textContent.includes("時点のレビュー"));
+  delete item.observation.prError;
+  item.observation.pr.ciStale = true;
+  probe.render();
+  assert.ok(find(detail, e => e.textContent.includes("時点のCI結果")));
+  assert.equal(find(detail, e => e.textContent.includes("時点のPRの状態")), undefined);
+  fetchImpl = async (path, options) => {
+    if (path === "state") return response(state);
+    const payload = JSON.parse(options.body);
+    if (path === "draft") state.drafts[payload.item] = {body: payload.body, mode: payload.mode};
+    if (path === "send") delete state.drafts[payload.item];
+    return response({});
+  };
+  const area = find(detail, e => e.tagName === "TEXTAREA");
+  area.value = "架空の相談"; area.oninput();
+  await find(detail, e => e.tagName === "BUTTON" && e.textContent === "送る").onclick();
+  assert.equal(find(detail, e => e.textContent === "下書きを保存しました"), undefined);
+  assert.equal(find(detail, e => e.tagName === "TEXTAREA").value, "");
+  probe.saveDraft(item.key, "", "相談");
+  fetchImpl = async () => ({ok: false, json: async () => ({error: "保存失敗"})});
+  await assert.rejects(probe.flushDraft(item.key));
+  probe.render();
+  assert.ok(find(detail, e => e.textContent === "下書きを保存できませんでした"));
+}
+
+function testStaleWorkerWithoutReport() {
+  const state = emptyState();
+  state.items = [{key: "worker-stale", group: "x", title: "Task", error: "担当を取得できません", observation: {
+    question: null, workerError: "担当を取得できません", workerChecked: "2026-12-22T05:30:00Z",
+    worker: {thread: "w", status: "active"}
+  }}];
+  probe.setState(state); probe.select("worker-stale"); probe.render();
+  assert.ok(find(elements.get("#detail"), e => e.textContent.includes("時点の担当の状態: 担当が対応中")));
+}
+
 (async () => {
   await testDraftSurvivesOldFetch();
   await testTeamSelectionAndRetry();
@@ -381,6 +482,10 @@ function testCompletedResearch() {
   testLinksAndHandoff();
   testCloseWhileEditing();
   testHiddenDoneCount();
+  await testDetailAndFailedDraft();
+  testCompletedReportPreservesEvidence();
+  await testStaleDetailsAndDraftAfterSend();
+  testStaleWorkerWithoutReport();
 })().catch((error) => {
   console.error(error);
   process.exitCode = 1;
