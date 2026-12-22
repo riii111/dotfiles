@@ -1,5 +1,86 @@
 // The command is split into the simple commands it runs so a pull request's identity comes from its own arguments.
-// Shell syntax that could change what runs, such as a heredoc or an unbalanced quote, is an error, never a guess.
+// Shell syntax that could change what runs, such as an unsupported heredoc or an unbalanced quote, is an error, never a guess.
+
+///|
+fn strip_literal_file_heredocs(command : String) -> String {
+  let lines = command.split("\n").map(line => line.to_owned()).collect()
+  let kept : Array[String] = []
+  let mut index = 0
+  while index < lines.length() {
+    let line = lines[index]
+    if literal_file_delimiter(line) is Some(delimiter) {
+      // A complete prefix keeps a line inside a quote or another heredoc from being mistaken for a command.
+      let prefix = kept.join("\n")
+      if prefix.contains_any(chars="$`") {
+        return command
+      }
+      let parts = segments(prefix) catch { _ => return command }
+      let mut depth = 0
+      for part in parts {
+        if part is ["("] {
+          depth += 1
+        } else if part is [")"] {
+          depth -= 1
+        }
+        if depth < 0 {
+          return command
+        }
+      }
+      if depth != 0 {
+        return command
+      }
+      let mut end = index + 1
+      while end < lines.length() && lines[end] != delimiter {
+        end += 1
+      }
+      if end == lines.length() {
+        return command
+      }
+      kept.push("cat")
+      index = end + 1
+    } else {
+      kept.push(line)
+      index += 1
+    }
+  }
+  kept.join("\n")
+}
+
+///|
+fn literal_file_delimiter(line : String) -> String? {
+  guard line.strip_prefix("cat > ") is Some(rest) &&
+    rest.to_owned().split_once(" <<") is Some((path, quoted)) else {
+    return None
+  }
+  guard path != "" &&
+    path
+    .iter()
+    .all(char => {
+      char.is_ascii_alphabetic() ||
+      char.is_ascii_digit() ||
+      "_./-".contains_char(char)
+    }) else {
+    return None
+  }
+  let quoted = quoted.to_owned()
+  guard quoted.length() >= 2 else { return None }
+  let delimiter = if quoted.has_prefix("'") && quoted.has_suffix("'") {
+    quoted.view(start_offset=1, end_offset=quoted.length() - 1).to_owned()
+  } else if quoted.has_prefix("\"") && quoted.has_suffix("\"") {
+    quoted.view(start_offset=1, end_offset=quoted.length() - 1).to_owned()
+  } else {
+    return None
+  }
+  guard delimiter != "" &&
+    delimiter
+    .iter()
+    .all(char => {
+      char.is_ascii_alphabetic() || char.is_ascii_digit() || char == '_'
+    }) else {
+    return None
+  }
+  Some(delimiter)
+}
 
 ///|
 /// Raised when the command or the pull request it names cannot be determined.

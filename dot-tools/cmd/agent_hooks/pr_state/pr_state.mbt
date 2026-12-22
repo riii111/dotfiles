@@ -55,6 +55,7 @@ pub async fn check(
   merge~ : Decision,
   lookup : async (Lookup) -> String,
 ) -> (Decision, String)? {
+  let command = strip_literal_file_heredocs(command)
   guard mentions_mutation(command) else { return None }
   let merging = Ref(false)
   check_segments(command, cwd, merge~, merging, lookup) catch {
