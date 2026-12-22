@@ -4,46 +4,21 @@
 ///|
 fn strip_literal_file_heredocs(command : String) -> String {
   let lines = command.split("\n").map(line => line.to_owned()).collect()
-  let kept : Array[String] = []
-  let mut index = 0
-  while index < lines.length() {
-    let line = lines[index]
-    if literal_file_delimiter(line) is Some(delimiter) {
-      // A complete prefix keeps a line inside a quote or another heredoc from being mistaken for a command.
-      let prefix = kept.join("\n")
-      if prefix.contains_any(chars="$`") {
-        return command
-      }
-      let parts = segments(prefix) catch { _ => return command }
-      let mut depth = 0
-      for part in parts {
-        if part is ["("] {
-          depth += 1
-        } else if part is [")"] {
-          depth -= 1
-        }
-        if depth < 0 {
-          return command
-        }
-      }
-      if depth != 0 {
-        return command
-      }
-      let mut end = index + 1
-      while end < lines.length() && lines[end] != delimiter {
-        end += 1
-      }
-      if end == lines.length() {
-        return command
-      }
-      kept.push("cat")
-      index = end + 1
-    } else {
-      kept.push(line)
-      index += 1
-    }
+  guard lines.get(0) is Some(first) &&
+    literal_file_delimiter(first) is Some(delimiter) else {
+    return command
   }
-  kept.join("\n")
+  let mut end = 1
+  while end < lines.length() && lines[end] != delimiter {
+    end += 1
+  }
+  // Later commands could execute the saved file, so only a standalone save can discard its body.
+  if end == lines.length() - 1 ||
+    (end == lines.length() - 2 && lines[end + 1] == "") {
+    "cat"
+  } else {
+    command
+  }
 }
 
 ///|
