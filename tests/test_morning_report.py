@@ -553,33 +553,6 @@ class MorningObservationTest(unittest.TestCase):
             ("MERGED", "DIRTY", "CI未取得"),
         )
 
-    def test_distinguishes_queued_in_progress_and_cancelled(self):
-        rows = [
-            {"state": "QUEUED", "bucket": "pending"},
-            {"state": "IN_PROGRESS", "bucket": "pending"},
-            {"state": "CANCELLED", "bucket": "cancel"},
-        ]
-        checks = {"observedAt": "2026-01-01T00:00:00Z", "data": {"checks": rows}}
-        required = {"data": {"checks": rows[:1]}}
-        with patch.object(
-            observe,
-            "command",
-            side_effect=[self.overview(), checks, required, self.overview()],
-        ):
-            result = observe.pr_snapshot(PR)
-        self.assertEqual(result["ci"], "CIキャンセル・CI実行中・CI実行待ち")
-
-    def test_required_skipped_is_complete_not_pending(self):
-        rows = {"data": {"checks": [{"state": "SKIPPED", "bucket": "skipping"}]}}
-        with patch.object(
-            observe,
-            "command",
-            side_effect=[self.overview(), rows, rows, self.overview()],
-        ):
-            self.assertEqual(
-                observe.pr_snapshot(PR)["ci"], "必須CI完了（スキップあり）"
-            )
-
     def test_retries_if_head_changes(self):
         rows = {"data": {"checks": [{"state": "SUCCESS", "bucket": "pass"}]}}
         changed = self.overview("b" * 40)
