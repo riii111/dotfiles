@@ -879,12 +879,10 @@
         excluded: [],
         refreshing: false,
       },
-      filter = "all",
       selected = null,
       showingDetail = false,
       activeColumn = "self";
-    const expanded = new Set(),
-      openReports = new Set(),
+    const openReports = new Set(),
       columnScroll = new Map(),
       sending = new Set(),
       dirty = new Map(),
@@ -971,15 +969,6 @@
       !active(item) &&
       !draft(item.key).body &&
       !hasSuccessor(item);
-    const visible = (item) =>
-      !state.excluded.includes(item.group) &&
-      (filter === "all"
-        ? !state.hideDone || !done(item)
-        : filter === "new"
-          ? unread(item)
-          : filter === "wait"
-            ? waiting(item)
-            : active(item));
     function status(item) {
       const obs = item.observation || {},
         p = obs.pr,
@@ -1042,10 +1031,13 @@
       if (/CI実行中|CI実行待ち/.test(p.ci)) return "ci";
       return ["CLEAN", "BLOCKED", "BEHIND", "UNSTABLE", "HAS_HOOKS"].includes(p.merge) ? "ci" : "self";
     }
+    function boardItems(key) {
+      return state.items.filter((i) => !state.excluded.includes(i.group) && column(i) === key && (!state.hideDone || key !== "done"));
+    }
     function head() {
       const all = state.items.filter((i) => !state.excluded.includes(i.group));
       const shortNames = {self: "自分の番", work: "対応中", ci: "CI待ち", done: "完了"};
-      const filters = columns.map(([key]) => [key, shortNames[key], all.filter((item) => column(item) === key).length]);
+      const filters = columns.map(([key]) => [key, shortNames[key], boardItems(key).length]);
       $("#filters").replaceChildren(
         ...filters.map(([key, name, count]) => {
           const b = button(
@@ -1421,7 +1413,7 @@
       $("#workspace").classList.toggle("show-detail", showingDetail);
       const fragment = document.createDocumentFragment();
       for (const [key, name] of columns) {
-        const items = state.items.filter((i) => !state.excluded.includes(i.group) && column(i) === key && (!state.hideDone || key !== "done"));
+        const items = boardItems(key);
         const section = node("section", undefined, "column" + (activeColumn === key ? " current" : ""));
         section.dataset.column = key;
         section.append(node("h2", name + " · " + items.length + "件"));

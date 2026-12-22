@@ -256,6 +256,19 @@ function testComparisonLinks() {
   assert.equal(compare().href, "https://github.com/acme/app/compare/" + "a".repeat(40) + ".." + "b".repeat(40));
 }
 
+function testHiddenDoneCount() {
+  const state = emptyState();
+  state.items = [{key: "hidden-done", group: "x", title: "Done", observation: {status: "done"}}];
+  state.hideDone = true;
+  probe.setState(state);
+  probe.render();
+  assert.equal(elements.get("#filters").children[3].children[1].textContent, "0");
+  assert.equal(elements.get("#board").children[0].children[3].children[1].textContent, "項目はありません");
+  state.hideDone = false;
+  probe.render();
+  assert.equal(elements.get("#filters").children[3].children[1].textContent, "1");
+}
+
 function testCompletedResearch() {
   const state = emptyState();
   const item = {
@@ -277,6 +290,7 @@ function testCompletedResearch() {
   testColumnsAndRepository();
   testFailedObservationAndExclusion();
   testComparisonLinks();
+  testHiddenDoneCount();
 })().catch((error) => {
   console.error(error);
   process.exitCode = 1;
