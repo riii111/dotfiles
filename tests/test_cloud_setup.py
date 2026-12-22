@@ -1,7 +1,6 @@
 import fcntl
 import json
 import os
-import shlex
 import shutil
 import subprocess
 import tempfile
@@ -425,165 +424,30 @@ class CloudSetupTest(unittest.TestCase):
             self.assertEqual(ran.returncode, 0, ran.stderr)
         return prefix, ran
 
-    def legacy_options(self, **options):
-        state = self.home / ".cache/cloud-setup"
-        state.mkdir(parents=True, exist_ok=True)
-        values = {
-            "HARNEXUS_TASK": "1",
-            "TASK_CLI": "",
-            "DOTFILES_REPO": "https://github.com/riii111/dotfiles.git",
-            "TASKCTL_REPO": "https://github.com/riii111/taskctl.git",
-            "TASKCTL_REV": "",
-            "HARNEXUS_REPO": "https://github.com/riii111/harnexus.git",
-            "HARNEXUS_REV": "",
-            "HARNEXUS_TASK_PREFIX": str(self.home / "old bin"),
-            **options,
-        }
-        text = "".join(
-            f"export {key}={shlex.quote(value)}\n" for key, value in values.items()
-        )
-        (state / "options").write_text(text)
-        return text
-
-    def cached_options(self):
-        result = subprocess.run(
-            ["bash", "-c", '. "$HOME/.cache/cloud-setup/options"; env -0'],
-            env={"PATH": os.environ["PATH"], "HOME": str(self.home)},
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        return dict(item.split("=", 1) for item in result.stdout.split("\0") if item)
-
-    @needs_flock
-    def test_an_old_refresh_migrates_the_cached_enable_and_prefix_once(self):
-        repo = self.dotfiles_repo("dotfiles")
-        self.run_setup(DOTFILES_REPO=str(repo))
-        old = self.legacy_options(DOTFILES_REPO=str(repo))
-        prefix = self.home / "old bin"
-        prefix.mkdir()
-        (prefix / "taskctl").write_text("old binary, retained for rollback")
-        data = self.home / ".local/state/harnexus/tasks.json"
-        data.parent.mkdir(parents=True)
-        data.write_text("existing user state")
-        crew, rev = self.crew_repo()
-
-        # This refresh script is unchanged from before the rename. It exports only the old cache names.
-        self.refresh(HARNEXUS_CREW_REPO=str(crew), HARNEXUS_CREW_REV=rev)
-
-        self.assertTrue((prefix / "harnexus-crew").exists())
-        self.assertEqual(
-            (prefix / "taskctl").read_text(), "old binary, retained for rollback"
-        )
-        self.assertEqual(data.read_text(), "existing user state")
-        options = self.cached_options()
-        self.assertEqual(options["HARNEXUS_CREW"], "1")
-        self.assertEqual(options["HARNEXUS_CREW_PREFIX"], str(prefix))
-        self.assertNotIn("HARNEXUS_TASK", options)
-        self.assertNotIn("TASKCTL_REV", options)
-        backup = self.home / ".cache/cloud-setup/options.pre-crew"
-        self.assertEqual(backup.read_text(), old)
-        (prefix / "installer.log").write_text("not rebuilt")
-
-        self.refresh()
-
-        self.assertEqual((prefix / "installer.log").read_text(), "not rebuilt")
-        self.assertEqual(backup.read_text(), old)
-        self.assertEqual(self.cached_options(), options)
-
-    def test_new_options_override_the_legacy_cache(self):
-        self.legacy_options(
-            TASKCTL_REPO="old custom repo", TASKCTL_REV="old pinned revision"
-        )
-        repo, rev = self.crew_repo()
-        prefix, _ = self.run_task_setup(
-            HARNEXUS_CREW_REPO=str(repo), HARNEXUS_CREW_REV=rev
-        )
-
-        options = self.cached_options()
-        self.assertEqual(options["HARNEXUS_CREW"], "1")
-        self.assertEqual(options["HARNEXUS_CREW_PREFIX"], str(prefix))
-        self.assertEqual(options["HARNEXUS_CREW_REPO"], str(repo))
-        self.assertEqual(options["HARNEXUS_CREW_REV"], rev)
-        self.assertTrue((prefix / "harnexus-crew").exists())
-        self.assertFalse((self.home / "old bin").exists())
-
-    def test_an_explicit_new_opt_out_is_not_reenabled_by_the_old_cache(self):
-        for value in ("0", ""):
-            with self.subTest(value=value):
-                self.legacy_options(TASKCTL_REV="old pinned revision")
-                self.run_setup(HARNEXUS_CREW=value)
-                self.assertEqual(self.cached_options()["HARNEXUS_CREW"], value)
-                self.assertFalse((self.home / "old bin").exists())
-
-    def test_legacy_custom_sources_need_an_explicit_new_choice(self):
+    def test_legacy_task_options_fail_without_changing_the_cached_set(self):
         self.run_setup()
+        state = self.home / ".cache/cloud-setup/options"
         settings = self.home / ".claude/settings.json"
-        original = settings.read_text()
-        for overrides in (
-            {"TASKCTL_REPO": "custom repo"},
-            {"TASKCTL_REV": "1" * 40},
-            {"TASK_CLI": "legacy"},
-        ):
-            with self.subTest(overrides=overrides):
-                old = self.legacy_options(**overrides)
-                with self.assertRaises(subprocess.CalledProcessError) as raised:
-                    self.run_setup()
-                self.assertIn("HARNEXUS_CREW", raised.exception.stderr)
-                self.assertEqual(
-                    (self.home / ".cache/cloud-setup/options").read_text(), old
-                )
-                self.assertEqual(settings.read_text(), original)
-                self.assertFalse(
-                    (self.home / ".cache/cloud-setup/options.pre-crew").exists()
-                )
+        original_settings = settings.read_text()
+        old = "export HARNEXUS_TASK=1\nexport TASKCTL_REV=old\n"
+        state.write_text(old)
 
-    def test_explicit_empty_new_source_options_choose_the_current_defaults(self):
-        self.legacy_options(TASKCTL_REPO="custom repo", TASKCTL_REV="old pin")
-        # Disabling installation avoids fetching the default source in this hermetic test.
-        self.run_setup(HARNEXUS_CREW="0", HARNEXUS_CREW_REPO="", HARNEXUS_CREW_REV="")
-        options = self.cached_options()
-        self.assertEqual(
-            options["HARNEXUS_CREW_REPO"], "https://github.com/riii111/taskctl.git"
-        )
-        self.assertEqual(options["HARNEXUS_CREW_REV"], "")
+        with self.assertRaises(subprocess.CalledProcessError) as raised:
+            self.run_setup(HARNEXUS_CREW="1")
 
-    def test_fresh_setup_does_not_silently_accept_the_removed_enable_name(self):
+        self.assertIn("legacy task options", raised.exception.stderr)
+        self.assertEqual(state.read_text(), old)
+        self.assertEqual(settings.read_text(), original_settings)
+
+    def test_legacy_task_environment_fails_before_installation(self):
         with self.assertRaises(subprocess.CalledProcessError) as raised:
             self.run_setup(HARNEXUS_TASK="1")
-        self.assertIn(
-            "replace HARNEXUS_TASK=1 with HARNEXUS_CREW=1", raised.exception.stderr
-        )
+        self.assertIn("legacy task options", raised.exception.stderr)
         self.assertFalse((self.home / ".cache/cloud-setup/options").exists())
         self.assertFalse((self.home / ".claude/settings.json").exists())
 
-    def test_a_failed_crew_upgrade_preserves_each_previous_cli_set(self):
-        self.run_setup()
-        prefix = self.home / "old bin"
-        prefix.mkdir()
-        skill = self.home / ".codex/skills/task-worker/SKILL.md"
-        config = self.home / ".config/harnexus/task.json"
-        for name in ("taskctl", "harnexus-task"):
-            with self.subTest(cli=name):
-                self.legacy_options()
-                old = prefix / name
-                old.write_text("#!/bin/sh\nexit 0\n")
-                old.chmod(0o755)
-                skill.write_text("old skills")
-                config.write_text("old config")
-
-                self.run_setup(HARNEXUS_CREW_REPO=str(self.home / "missing"))
-
-                self.assertEqual(skill.read_text(), "old skills")
-                self.assertEqual(config.read_text(), "old config")
-                self.assertEqual(old.read_text(), "#!/bin/sh\nexit 0\n")
-                self.assertFalse((prefix / "harnexus-crew").exists())
-                self.assertEqual(self.cached_options()["HARNEXUS_CREW"], "1")
-                old.unlink()
-
     def test_a_failed_prefix_move_preserves_the_old_set_on_every_retry(self):
         self.run_setup()
-        self.legacy_options()
         previous = self.home / "old bin"
         previous.mkdir()
         (previous / "taskctl").write_text("#!/bin/sh\nexit 0\n")
@@ -790,28 +654,27 @@ class CloudSetupTest(unittest.TestCase):
         installer.write_text("exit 1\n")
         return str(installer)
 
-    def test_a_built_agent_hooks_replaces_the_python_guards(self):
+    def test_legacy_python_guards_fail_without_changing_settings(self):
         hooks = self.install_python_guards()
+        settings = self.home / ".claude/settings.json"
+        settings.write_text("{}")
+        original = settings.read_text()
 
-        settings = self.run_setup()
+        with self.assertRaises(subprocess.CalledProcessError) as raised:
+            self.run_setup()
 
-        self.assertEqual(self.guard_commands(settings), ["agent-hooks pre-tool-use"])
-        self.assertEqual(self.post_commands(settings), ["agent-hooks pr-footer-reset"])
-        for name in (*self.GUARDS, "pr-footer-reset"):
-            self.assertFalse((hooks / f"{name}.py").exists(), name)
+        self.assertIn("legacy Python hooks", raised.exception.stderr)
+        self.assertEqual(settings.read_text(), original)
+        self.assertTrue((hooks / "git-force-check.py").exists())
+        self.assertFalse((hooks / "agent-hooks").exists())
 
-    def test_a_failed_build_keeps_the_python_guards(self):
+    def test_configured_legacy_guards_fail_even_if_the_file_is_missing(self):
         hooks = self.install_python_guards()
-
-        settings = self.run_setup(AGENT_HOOKS_INSTALLER=self.failing_installer())
-
-        self.assertEqual(
-            self.guard_commands(settings),
-            sorted(f"{name}.py" for name in self.GUARDS),
-        )
-        self.assertEqual(self.post_commands(settings), ["pr-footer-reset.py"])
-        for name in (*self.GUARDS, "pr-footer-reset"):
-            self.assertTrue((hooks / f"{name}.py").exists(), name)
+        for path in hooks.glob("*.py"):
+            path.unlink()
+        with self.assertRaises(subprocess.CalledProcessError) as raised:
+            self.run_setup()
+        self.assertIn("legacy Python hooks", raised.exception.stderr)
 
     def test_a_failed_build_keeps_a_previously_built_agent_hooks(self):
         hooks = self.home / ".claude/hooks"
@@ -836,29 +699,6 @@ class CloudSetupTest(unittest.TestCase):
             self.commands(settings),
             {"^(Bash|mcp__.*)$": [("agent-hooks pre-tool-use", 30)]},
         )
-
-    def test_a_guard_the_previous_agent_hooks_lacks_keeps_its_python_copy(self):
-        hooks = self.install_python_guards()
-        # An agent-hooks built before the PR checks moved fails on their names.
-        (hooks / "agent-hooks").write_text(
-            '#!/bin/sh\ncase "$1" in pr-* | pre-tool-use) exit 1 ;; esac\n'
-        )
-        (hooks / "agent-hooks").chmod(0o755)
-
-        settings = self.run_setup(AGENT_HOOKS_INSTALLER=self.failing_installer())
-
-        self.assertEqual(
-            self.guard_commands(settings),
-            [
-                "agent-hooks comment-review-check",
-                "agent-hooks git-force-check",
-                "agent-hooks github-comment-check",
-                "pr-format-check.py",
-                "pr-state-check.py",
-            ],
-        )
-        self.assertFalse((hooks / "git-force-check.py").exists())
-        self.assertTrue((hooks / "pr-state-check.py").exists())
 
     def test_agent_hooks_runs_by_its_command_name(self):
         self.run_setup()

@@ -45,39 +45,8 @@ stage=$(mktemp -d "$state/stage.XXXXXX")
 cloned=
 trap 'rm -rf "$stage" ${cloned:+"$cloned"}' EXIT
 
-# Only the old cache schema is migrated, once. Old environment names are not aliases for new setups.
-# Scope every cached option locally so sourcing it cannot override an explicitly supplied new option.
-read_legacy_options() {
-	local HARNEXUS_TASK='' HARNEXUS_TASK_PREFIX='' TASK_CLI='' TASKCTL_REPO='' TASKCTL_REV=''
-	# shellcheck disable=SC2034 # These names may be assigned by the sourced cache.
-	local DOTFILES_REPO HARNEXUS_REPO HARNEXUS_REV HARNEXUS_CREW HARNEXUS_CREW_REPO HARNEXUS_CREW_REV HARNEXUS_CREW_PREFIX
-	# shellcheck source=/dev/null
-	. "$state/options"
-	legacy_enabled=$HARNEXUS_TASK
-	legacy_prefix=$HARNEXUS_TASK_PREFIX
-	legacy_cli=$TASK_CLI
-	legacy_repo=$TASKCTL_REPO
-	legacy_rev=$TASKCTL_REV
-}
-legacy_options=no
-if [[ -f $state/options ]] && grep -q '^export HARNEXUS_TASK=' "$state/options"; then
-	read_legacy_options
-	if [[ ${HARNEXUS_CREW-$legacy_enabled} == 1 ]]; then
-		if [[ $legacy_cli == legacy && ${HARNEXUS_CREW+x} != x ]]; then
-			echo "cloud-setup: the cache selects the legacy CLI; rerun with HARNEXUS_CREW=1 to migrate" >&2
-			exit 1
-		fi
-		if [[ -n $legacy_repo && $legacy_repo != https://github.com/riii111/taskctl.git && ${HARNEXUS_CREW_REPO+x} != x ]] ||
-			[[ -n $legacy_rev && ${HARNEXUS_CREW_REV+x} != x ]]; then
-			echo "cloud-setup: the cache pins a taskctl source; set HARNEXUS_CREW_REPO and HARNEXUS_CREW_REV explicitly (empty uses the current defaults)" >&2
-			exit 1
-		fi
-	fi
-	export HARNEXUS_CREW=${HARNEXUS_CREW-$legacy_enabled}
-	export HARNEXUS_CREW_PREFIX=${HARNEXUS_CREW_PREFIX-$legacy_prefix}
-	legacy_options=yes
-elif [[ ${HARNEXUS_TASK:-} == 1 && ${HARNEXUS_CREW+x} != x ]]; then
-	echo "cloud-setup: replace HARNEXUS_TASK=1 with HARNEXUS_CREW=1 in the Cloud setup script and rerun it" >&2
+if { [[ -f $state/options ]] && grep -q '^export HARNEXUS_TASK=' "$state/options"; } || [[ ${HARNEXUS_TASK:-} == 1 ]]; then
+	echo "cloud-setup: legacy task options detected; recreate the Cloud environment with HARNEXUS_CREW configured" >&2
 	exit 1
 fi
 task_prefix=${HARNEXUS_CREW_PREFIX:-/usr/local/bin}
@@ -91,12 +60,11 @@ own="$dotfiles/scripts/cloud-setup"
 . "$own/crew.sh"
 
 hooks="$HOME/.claude/hooks"
+python3 "$own/claude-settings.py" --check-legacy "$HOME/.claude/settings.json" "$hooks"
 mkdir -p "$hooks"
-# The hooks moved into agent-hooks. An environment cached before a hook moved keeps its Python copy until an
-# agent-hooks that has the hook is built, so a failed build never leaves a guard out.
 # AGENT_HOOKS_INSTALLER replaces the build in tests, which run where the Linux toolchain does not.
 if ! bash "${AGENT_HOOKS_INSTALLER:-$dotfiles/scripts/install-agent-hooks.sh}" "$hooks"; then
-	echo "cloud-setup: the agent-hooks build failed; a previous agent-hooks or Python guard stays" >&2
+	echo "cloud-setup: the agent-hooks build failed; a previous agent-hooks stays" >&2
 fi
 guards=()
 missing=()
@@ -104,10 +72,7 @@ missing=()
 for name in pre-tool-use github-comment-check git-force-check pr-format-check pr-state-check pr-footer-reset reply-reminder comment-review-check; do
 	# A hook name that agent-hooks does not know makes it fail, while a known one lets an empty event through.
 	if [[ -x $hooks/agent-hooks ]] && printf '{}' | "$hooks/agent-hooks" "$name" >/dev/null 2>&1; then
-		guards+=("$name=agent-hooks")
-		rm -f "$hooks/$name.py"
-	elif [[ -f $hooks/$name.py ]]; then
-		guards+=("$name=python")
+		guards+=("$name")
 	elif [[ $name == pre-tool-use ]]; then
 		# Without it, the separate guards are installed instead.
 		continue
@@ -138,9 +103,6 @@ install -m 0755 "$own/refresh.sh" "$hooks/cloud-refresh.sh"
 	printf 'export HARNEXUS_CREW_PREFIX=%q\n' "$task_prefix"
 	printf 'export HARNEXUS_CREW_TOOLCHAIN=%q\n' "${HARNEXUS_CREW_TOOLCHAIN:-moon}"
 } >"$stage/options"
-if [[ $legacy_options == yes && ! -e $state/options.pre-crew ]]; then
-	cp -p "$state/options" "$state/options.pre-crew"
-fi
 mv -f "$stage/options" "$state/options"
 python3 "$own/claude-settings.py" "$HOME/.claude/settings.json" "$hooks" "${guards[@]}"
 
