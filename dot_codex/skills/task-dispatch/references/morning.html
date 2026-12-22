@@ -812,16 +812,29 @@
     .conversation > a { display: inline-flex; margin-right: 12px; }
     .conversation .actions { margin: 8px 0; }
     .conversation .links { display: flex; gap: 5px 12px; flex-wrap: wrap; }
-    dialog[data-kind="pr-graph"] { width: min(94%, 64rem); max-width: 64rem; }
-    .pr-graph { overflow: auto; max-height: 70vh; }
-    .pr-graph ul { list-style: none; margin: 0 0 0 10px; padding-left: 15px; border-left: 1px solid var(--line); }
-    .pr-graph li { margin: 6px 0; }
-    .pr-graph .graph-card { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
-    .pr-graph .graph-card p { margin: 0; }
-    .pr-graph .graph-merged { background: var(--panel); }
-    .pr-graph .graph-edge, .pr-graph .graph-dependency { width: 100%; font-size: .8rem; }
-    .pr-graph .graph-dependency { border-left: 2px dashed var(--line); padding-left: 8px; }
-    .pr-graph .graph-failure { color: light-dark(#aa2438, #ff9aaa); font-weight: 600; }
+    dialog[data-kind="pr-graph"] { width: min(96%, 76rem); max-width: 76rem; }
+    .pr-graph { position: relative; }
+    .graph-progress, .graph-legend { margin: 5px 0; }
+    .pr-graph progress { width: 100%; height: 8px; accent-color: var(--accent); }
+    .graph-legend { font-size: .82rem; color: var(--subtle); }
+    .graph-viewport { overflow: auto; max-height: 64vh; border: 1px solid var(--line); background: light-dark(#f7f8fc, #181825); }
+    .graph-canvas { position: relative; }
+    .graph-wires { position: absolute; inset: 0; width: auto; height: auto; }
+    .graph-wire { fill: none; stroke: light-dark(#808aa3, #a6adc8); stroke-width: 2; }
+    .graph-wire.dependency { stroke: var(--accent); stroke-dasharray: 5 4; }
+    .graph-card { position: absolute; display: flex; flex-direction: column; gap: 5px; width: 240px; height: 154px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: auto; }
+    .graph-card .bar { flex-wrap: nowrap; font-size: .78rem; }
+    .graph-card small { line-height: 1.3; }
+    .graph-status { font-weight: 700; }
+    .graph-open .graph-status { color: var(--green); }
+    .graph-draft .graph-status, .graph-unknown .graph-status { color: var(--subtle); }
+    .graph-merged .graph-status { color: var(--accent); }
+    .graph-closed .graph-status { color: var(--error); }
+    .graph-select { justify-content: start; text-align: left; font-weight: 700; line-height: 1.3; }
+    .graph-detail { position: absolute; right: 0; top: 100px; bottom: 0; width: min(360px, 48%); overflow: auto; padding: 18px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 4px 20px #0003; }
+    .graph-detail[hidden] { display: none; }
+    .graph-detail p, .graph-detail h2 { margin: 12px 0; }
+    .graph-child { display: flex; justify-content: start; text-align: left; width: 100%; padding: 7px 0; color: var(--accent); }
     @media (max-width: 600px) {
       #filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
       #board { display: block; }
@@ -1534,75 +1547,175 @@
       if (!d.open) d.showModal();
       return d;
     }
+    let selectedGraphPr = null;
     function renderPrGraph() {
       const d = showDialog("PRの関係図"), entries = state.prGraph || [];
       d.dataset.kind = "pr-graph";
-      const graph = node("div", undefined, "pr-graph"), parents = new Map();
+      const graph = node("div", undefined, "pr-graph"), parents = new Map(), cyclic = new Set();
+      const byUrl = new Map(entries.map((e) => [e.url.toLowerCase(), e]));
       const repositories = new Set(entries.flatMap((e) => e.branches ? [e.branches.baseRepository, e.branches.headRepository] : []));
       const commonRepo = repositories.size === 1 ? [...repositories][0] : null;
-      const staleMerged = entries.filter((e) => e.stale && e.snapshot?.state === "MERGED").length;
-      graph.append(node("p", entries.length + "件中" + entries.filter((e) => e.snapshot?.state === "MERGED").length + "件マージ済み" + (staleMerged ? "（うち" + staleMerged + "件は前回確認）" : "")));
-      if (commonRepo) graph.append(node("p", commonRepo));
-      graph.append(node("small", "実線: 現在のブランチ関係　破線: 確認済みの作業上の依存"));
+      const merged = entries.filter((e) => e.snapshot?.state === "MERGED");
+      const staleMerged = merged.filter((e) => e.stale).length;
+      graph.append(node("p", entries.length + "件中 " + merged.length + "件マージ済み" + (staleMerged ? "（うち" + staleMerged + "件は前回確認）" : ""), "graph-progress"));
+      const progress = node("progress");
+      progress.max = entries.length;
+      progress.value = merged.length;
+      progress.setAttribute("aria-label", "マージの進捗");
+      graph.append(progress);
+      if (commonRepo) graph.append(node("p", commonRepo, "muted"));
+      graph.append(node("p", "● Open　◌ Draft　◆ Merged　✕ Closed　？ 未確認", "graph-legend"));
+      graph.append(node("p", "━━▶ ブランチの親子関係　┄┄▶ 作業上の依存", "graph-legend"));
       for (const child of entries) {
         if (!child.branches || child.error) continue;
         const matches = entries.filter((parent) => parent !== child && !parent.error && parent.branches &&
           parent.branches.headRepository === child.branches.baseRepository &&
           parent.branches.headName === child.branches.baseName &&
           parent.snapshot?.head === child.snapshot?.base);
-        if (matches.length === 1) parents.set(child.url, matches[0].url);
+        if (matches.length === 1) parents.set(child.url.toLowerCase(), matches[0].url.toLowerCase());
       }
       for (const entry of entries) {
-        const visited = new Set([entry.url]);
-        let parent = parents.get(entry.url);
-        while (parent) {
-          if (visited.has(parent)) { for (const url of visited) parents.delete(url); break; }
-          visited.add(parent);
-          parent = parents.get(parent);
+        const visited = new Set(), start = entry.url.toLowerCase();
+        let current = start;
+        while (current && !visited.has(current)) { visited.add(current); current = parents.get(current); }
+        if (current) {
+          let member = current;
+          do { cyclic.add(member); member = parents.get(member); } while (member !== current);
         }
       }
-      function item(entry) {
-        const li = node("li"), p = entry.snapshot || {}, box = node("div", undefined, "graph-card" + (p.state === "MERGED" ? " graph-merged" : ""));
-        const parent = entries.find((candidate) => candidate.url === parents.get(entry.url));
-        if (parent) box.append(node("small", "PR #" + parent.url.split("/").pop() + " → PR #" + entry.url.split("/").pop(), "graph-edge"));
-        box.append(link(entry.url, "PR #" + entry.url.split("/").pop() + " ↗"));
-        box.append(node("b", entry.branches ? (commonRepo ? "" : entry.branches.headRepository + ":") + entry.branches.headName : "ブランチ未確認"));
-        if (entry.error) {
-          box.append(node("p", entry.error, "warn"));
-          if (entry.stale && p.state === "MERGED") box.append(node("p", "マージ済み（前回確認）"));
-        }
-        else {
-          const states = {OPEN: "オープン", MERGED: "マージ済み", CLOSED: "クローズ"};
-          const review = {APPROVED: "承認済み", CHANGES_REQUESTED: "変更依頼", REVIEW_REQUIRED: "レビュー待ち"};
-          box.append(node("p", [states[p.state] || "状態未確認", p.draft ? "Draft" : "", p.ciStale ? "前回確認: " + p.ci : p.ci, review[p.reviewDecision] || "承認未確認", p.merge === "DIRTY" ? "競合あり" : ""].filter(Boolean).join(" · "), p.merge === "DIRTY" || p.ci?.includes("失敗") ? "graph-failure" : ""));
-          const blockers = [];
-          if (p.state === "OPEN" && parent && parent.snapshot?.state !== "MERGED") blockers.push("PR #" + parent.url.split("/").pop() + "待ち");
-          if (p.state === "OPEN" && parent && parent.snapshot?.state === "MERGED") blockers.push("マージ後の取り込み先を確認");
-          if (p.state === "OPEN" && p.merge === "DIRTY") blockers.push("競合の解消待ち");
-          if (p.state === "OPEN" && p.ci?.includes("失敗")) blockers.push(p.ciStale ? "CIの再確認待ち" : "CIの修正待ち");
-          if (p.state === "OPEN" && p.reviewDecision === "REVIEW_REQUIRED") blockers.push("レビュー待ち");
-          if (p.state === "OPEN" && p.merge === "BLOCKED") blockers.push("GitHubのマージ条件を確認");
-          if (p.state === "OPEN" && p.merge === "BEHIND") blockers.push("取り込み先の更新待ち");
-          if (p.state === "OPEN" && !["CLEAN", "DIRTY", "BLOCKED", "BEHIND"].includes(p.merge)) blockers.push("マージ可否を確認");
-          if (blockers.length) box.append(node("p", "阻害要因: " + blockers.join("・"), blockers.some((b) => b.includes("競合") || b.includes("CI")) ? "graph-failure" : "warn"));
-          if (entry.branches) box.append(node("small", "取り込み先: " + (commonRepo ? "" : entry.branches.baseRepository + ":") + entry.branches.baseName));
-          if (entry.stage) box.append(node("small", entry.stage.head === p.head ? "統括役の確認: " + entry.stage.label : "統括役の工程: 対象版が変わったため未確認"));
-        }
-        for (const dep of entry.dependsOn || []) {
-          const row = node("div", undefined, "graph-dependency");
-          if (parent && dep.toLowerCase() === parent.url.toLowerCase()) row.append(document.createTextNode("同じ先行PRに作業上の依存もあり"));
-          else row.append(document.createTextNode("作業上の依存: "), link(dep, "PR #" + dep.split("/").pop() + " ↗"), document.createTextNode(" ⇢ PR #" + entry.url.split("/").pop()));
-          box.append(row);
-        }
-        li.append(box);
-        const children = entries.filter((candidate) => parents.get(candidate.url) === entry.url);
-        if (children.length) { const list = node("ul"); for (const child of children) list.append(item(child)); li.append(list); }
-        return li;
+      for (const url of cyclic) parents.delete(url);
+      const depth = (url) => parents.has(url) ? 1 + depth(parents.get(url)) : 0;
+      const levels = [];
+      for (const entry of entries) {
+        const row = depth(entry.url.toLowerCase());
+        (levels[row] ||= []).push(entry);
       }
-      const roots = node("ul");
-      for (const entry of entries) if (!parents.has(entry.url)) roots.append(item(entry));
-      graph.append(roots);
+      const width = Math.max(1, ...levels.map((row) => row.length)) * 270 + 50;
+      const height = levels.length * 196 + 20;
+      const positions = new Map();
+      levels.forEach((row, y) => row.forEach((entry, x) => positions.set(entry.url.toLowerCase(), {
+        x: (width - row.length * 270) / 2 + x * 270 + 10, y: y * 196 + 10,
+      })));
+      const viewport = node("div", undefined, "graph-viewport");
+      const canvas = node("div", undefined, "graph-canvas");
+      canvas.style.width = width + "px";
+      canvas.style.height = height + "px";
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("class", "graph-wires");
+      svg.setAttribute("width", width);
+      svg.setAttribute("height", height);
+      svg.setAttribute("aria-hidden", "true");
+      function wire(from, to, dependency) {
+        const a = positions.get(from), b = positions.get(to);
+        if (!a || !b) return;
+        const offset = dependency ? 16 : 0;
+        const x1 = a.x + 120 + offset, y1 = a.y + 154, x2 = b.x + 120 + offset, y2 = b.y;
+        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        const arrow = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        if (y2 > y1) {
+          const middle = (y1 + y2) / 2;
+          path.setAttribute("d", `M ${x1} ${y1} C ${x1} ${middle}, ${x2} ${middle}, ${x2} ${y2 - 5}`);
+          arrow.setAttribute("d", `M ${x2 - 4} ${y2 - 10} L ${x2} ${y2 - 4} L ${x2 + 4} ${y2 - 10}`);
+        } else if (a.y === b.y && Math.abs(a.x - b.x) === 270) {
+          const rightward = a.x < b.x, startX = rightward ? a.x + 240 : a.x, endX = rightward ? b.x : b.x + 240;
+          const midY = a.y + 77, direction = rightward ? 1 : -1;
+          path.setAttribute("d", `M ${startX} ${midY} L ${endX - direction * 5} ${midY}`);
+          arrow.setAttribute("d", `M ${endX - direction * 10} ${midY - 4} L ${endX - direction * 4} ${midY} L ${endX - direction * 10} ${midY + 4}`);
+        } else {
+          const lane = Math.max(a.y, b.y) + 174;
+          const startX = a.x + 120 + offset, endX = b.x + 120 + offset;
+          path.setAttribute("d", `M ${startX} ${a.y + 154} C ${startX} ${lane}, ${endX} ${lane}, ${endX} ${b.y + 159}`);
+          arrow.setAttribute("d", `M ${endX - 4} ${b.y + 164} L ${endX} ${b.y + 158} L ${endX + 4} ${b.y + 164}`);
+        }
+        path.setAttribute("class", dependency ? "graph-wire dependency" : "graph-wire");
+        arrow.setAttribute("class", dependency ? "graph-wire dependency" : "graph-wire");
+        svg.append(path, arrow);
+      }
+      for (const [child, parent] of parents) wire(parent, child, false);
+      for (const entry of entries) for (const dep of entry.dependsOn || []) wire(dep.toLowerCase(), entry.url.toLowerCase(), true);
+      canvas.append(svg);
+      const reviews = {APPROVED: "承認済み", CHANGES_REQUESTED: "変更依頼", REVIEW_REQUIRED: "レビュー待ち"};
+      function blockers(entry) {
+        const p = entry.snapshot || {}, parent = byUrl.get(parents.get(entry.url.toLowerCase())), result = [];
+        if (cyclic.has(entry.url.toLowerCase())) result.push("ブランチ関係が循環しています");
+        if (entry.error) result.push(entry.error);
+        if (p.state === "OPEN" && parent) result.push(parent.snapshot?.state === "MERGED" ? "マージ後の取り込み先を確認" : "PR #" + parent.url.split("/").pop() + "待ち");
+        if (p.state === "OPEN" && p.merge === "DIRTY") result.push("競合の解消待ち");
+        if (p.state === "OPEN" && p.ci?.includes("失敗")) result.push(p.ciStale ? "CIの再確認待ち" : "CIの修正待ち");
+        if (p.state === "OPEN" && p.reviewDecision === "REVIEW_REQUIRED") result.push("レビュー待ち");
+        if (p.state === "OPEN" && p.merge === "BLOCKED") result.push("GitHubのマージ条件を確認");
+        if (p.state === "OPEN" && p.merge === "BEHIND") result.push("取り込み先の更新待ち");
+        if (p.state === "OPEN" && !["CLEAN", "DIRTY", "BLOCKED", "BEHIND"].includes(p.merge)) result.push("マージ可否を確認");
+        return result;
+      }
+      function status(entry) {
+        const p = entry.snapshot || {};
+        if (p.state === "MERGED") return ["merged", "◆ Merged"];
+        if (p.state === "CLOSED") return ["closed", "✕ Closed"];
+        if (p.state === "OPEN") return p.draft ? ["draft", "◌ Draft"] : ["open", "● Open"];
+        return ["unknown", "？ 未確認"];
+      }
+      const detail = node("aside", undefined, "graph-detail");
+      function select(entry) {
+        selectedGraphPr = entry.url.toLowerCase();
+        const p = entry.snapshot || {}, parent = byUrl.get(parents.get(selectedGraphPr));
+        const bar = node("div", undefined, "bar");
+        bar.append(node("b", "PR #" + entry.url.split("/").pop() + " · " + status(entry)[1]), button("閉じる", () => { selectedGraphPr = null; detail.hidden = true; }, "link"));
+        detail.replaceChildren(bar, node("h2", entry.title || entry.branches?.title || "タイトル取得不可"));
+        if (entry.stale) detail.append(node("p", "前回確認の情報", "warn"));
+        detail.append(node("p", "ブランチ: " + (entry.branches ? entry.branches.baseName + " ← " + entry.branches.headName : "未確認")));
+        detail.append(node("p", "CI: " + (p.ci ? (p.ciStale ? "前回確認: " : "") + p.ci : "未確認")));
+        detail.append(node("p", "レビュー: " + (reviews[p.reviewDecision] || "未確認")));
+        const reasons = blockers(entry);
+        if (reasons.length) detail.append(node("p", "阻害要因: " + reasons.join("・"), "warn"));
+        if (parent) detail.append(node("p", "親: PR #" + parent.url.split("/").pop()));
+        const children = entries.filter((e) => parents.get(e.url.toLowerCase()) === selectedGraphPr || (e.dependsOn || []).some((url) => url.toLowerCase() === selectedGraphPr));
+        if (children.length) detail.append(node("h3", "後続のPR"));
+        for (const child of children) {
+          const kinds = [];
+          if (parents.get(child.url.toLowerCase()) === selectedGraphPr) kinds.push("子ブランチ");
+          if ((child.dependsOn || []).some((url) => url.toLowerCase() === selectedGraphPr)) kinds.push("作業依存");
+          detail.append(button("#" + child.url.split("/").pop() + " " + (child.title || child.branches?.title || "タイトル取得不可") + "（" + kinds.join("・") + "）", () => select(child), "graph-child"));
+        }
+        if (entry.dependsOn?.length) detail.append(node("p", "作業上の依存: " + entry.dependsOn.map((url) => "PR #" + url.split("/").pop()).join("、")));
+        if (entry.stage) detail.append(node("p", entry.stage.head === p.head ? "統括役の確認: " + entry.stage.label : "統括役の工程: 対象版が変わったため未確認"));
+        const matchingItems = state.items.filter((item) => !state.excluded.includes(item.group) && (item.observation?.pr?.url || item.observation?.prUrl || "").toLowerCase() === selectedGraphPr);
+        for (const item of matchingItems) detail.append(button("案件詳細: " + item.title, () => {
+          d.close();
+          selected = item.key;
+          showingDetail = true;
+          interacting = false;
+          render(true);
+          $("#detail").scrollTop = detailPositions.get(item.key) || 0;
+        }, "graph-child"));
+        detail.append(link(entry.url, "GitHubで開く ↗"));
+        detail.hidden = false;
+      }
+      for (const entry of entries) {
+        const p = entry.snapshot || {}, pos = positions.get(entry.url.toLowerCase()), [kind, label] = status(entry);
+        const card = node("div", undefined, "graph-card graph-" + kind);
+        card.style.left = pos.x + "px";
+        card.style.top = pos.y + "px";
+        const top = node("div", undefined, "bar");
+        const statusIcon = node("span", label.split(" ")[0], "graph-status");
+        statusIcon.setAttribute("aria-label", label.slice(2));
+        top.append(statusIcon, link(entry.url, "#" + entry.url.split("/").pop() + " ↗"));
+        const choose = button(entry.title || entry.branches?.title || "タイトル取得不可", () => select(entry), "graph-select");
+        const indicators = [];
+        if (p.ci) indicators.push((p.ci.includes("失敗") ? "✕ CI失敗" : /CI(?:通過|完了)/.test(p.ci) ? "✓ CI" : "◷ CI") + (p.ciStale ? "（前回）" : ""));
+        if (p.reviewDecision === "APPROVED") indicators.push("✓ レビュー");
+        if (p.reviewDecision === "CHANGES_REQUESTED") indicators.push("✕ 変更依頼");
+        if (p.reviewDecision === "REVIEW_REQUIRED") indicators.push("◷ レビュー待ち");
+        if (p.merge === "DIRTY") indicators.push("競合");
+        if (entry.error || cyclic.has(entry.url.toLowerCase())) indicators.push("確認が必要");
+        card.append(top, choose, node("small", entry.branches ? (commonRepo ? "" : entry.branches.headRepository + ":") + entry.branches.headName : "ブランチ未確認"), node("small", indicators.join(" · "), p.merge === "DIRTY" || p.ci?.includes("失敗") || entry.error ? "warn" : ""));
+        canvas.append(card);
+      }
+      viewport.append(canvas);
+      graph.append(viewport, detail);
       d.append(graph);
+      const chosen = byUrl.get(selectedGraphPr);
+      if (chosen) select(chosen); else detail.hidden = true;
     }
     $("#pr-graph").onclick = renderPrGraph;
     function dialog(title, text) {

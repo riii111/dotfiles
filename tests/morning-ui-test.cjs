@@ -7,6 +7,7 @@ class Element {
     this.tagName = tag.toUpperCase();
     this.children = [];
     this.dataset = {};
+    this.style = {};
     this.value = "";
     this.textContent = "";
     this.open = false;
@@ -47,6 +48,7 @@ const document = {
     return elements.get(selector);
   },
   createElement: (tag) => new Element(tag),
+  createElementNS: (_namespace, tag) => new Element(tag),
   createTextNode: (text) => ({ textContent: text }),
   createDocumentFragment: () => new Element("fragment"),
 };
@@ -208,17 +210,25 @@ async function testTeamSelectionAndRetry() {
 function testPrGraphShowsCurrentEdgesAndStaleStages() {
   const state = emptyState(), first = "https://github.com/example/repo/pull/1", second = "https://github.com/example/repo/pull/2";
   const branches = (baseName, headName) => ({baseRepository: "example/repo", headRepository: "example/repo", baseName, headName});
+  state.items = [{key: "one", group: "visible", title: "案件", observation: {prUrl: first}}];
   state.prGraph = [
-    {url: first, snapshot: {head: "a", base: "x", state: "OPEN", ci: "必須CI通過"}, branches: branches("main", "shared")},
-    {url: second, dependsOn: [first], stage: {head: "old", label: "反映済み"}, snapshot: {head: "b", base: "a", state: "OPEN", ci: "CI失敗"}, branches: branches("shared", "child")},
+    {url: first, title: "First PR", snapshot: {head: "a", base: "x", state: "OPEN", ci: "必須CI通過", merge: "CLEAN"}, branches: branches("main", "shared")},
+    {url: second, title: "Second PR", dependsOn: [first], stage: {head: "old", label: "反映済み"}, snapshot: {head: "b", base: "a", state: "OPEN", ci: "CI失敗"}, branches: branches("shared", "child")},
   ];
   probe.setState(state);
   probe.render();
   elements.get("#pr-graph").onclick();
   const modal = elements.get("#modal");
-  assert.ok(find(modal, e => e.textContent === "PR #1 → PR #2"));
+  const wires = find(modal, e => e.tagName === "SVG");
+  assert.equal(wires.children.length, 4);
+  find(modal, e => e.textContent === "Second PR" && e.tagName === "BUTTON").onclick();
   assert.ok(find(modal, e => e.textContent.includes("CIの修正待ち")));
   assert.ok(find(modal, e => e.textContent.includes("対象版が変わったため未確認")));
+  assert.ok(find(modal, e => e.textContent === "親: PR #1"));
+  find(modal, e => e.textContent === "First PR" && e.tagName === "BUTTON").onclick();
+  assert.ok(find(modal, e => e.textContent === "#2 Second PR（子ブランチ・作業依存）"));
+  find(modal, e => e.textContent === "#2 Second PR（子ブランチ・作業依存）").onclick();
+  assert.ok(find(modal, e => e.textContent === "親: PR #1"));
   state.prGraph[1].snapshot.merge = "BLOCKED";
   probe.render();
   assert.ok(find(modal, e => e.textContent.includes("GitHubのマージ条件を確認")));
@@ -227,7 +237,12 @@ function testPrGraphShowsCurrentEdgesAndStaleStages() {
   assert.ok(find(modal, e => e.textContent.includes("マージ可否を確認")));
   state.prGraph[1].branches.baseRepository = "other/repo";
   probe.render();
-  assert.equal(find(modal, e => e.textContent === "PR #1 → PR #2"), undefined);
+  assert.equal(find(modal, e => e.tagName === "SVG").children.length, 2);
+  assert.equal(find(modal, e => e.textContent === "親: PR #1"), undefined);
+  find(modal, e => e.textContent === "First PR" && e.tagName === "BUTTON").onclick();
+  find(modal, e => e.textContent === "案件詳細: 案件").onclick();
+  assert.equal(probe.selection(), "one");
+  assert.equal(probe.isShowingDetail(), true);
 }
 
 function testColumnsAndRepository() {
