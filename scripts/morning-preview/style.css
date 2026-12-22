@@ -233,17 +233,15 @@ h2 span {
 }
 .project {
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 550;
+  color: var(--muted);
 }
-.p0,
 .purple {
   color: var(--purple);
 }
-.p1,
 .blue {
   color: var(--blue);
 }
-.p2,
 .green {
   color: var(--green);
 }
@@ -260,6 +258,10 @@ h2 span {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+.pr-state {
+  font-size: 11px;
+  font-weight: 600;
 }
 .Open {
   color: var(--pr-open);
@@ -289,6 +291,22 @@ strong {
   background: color-mix(in srgb, currentColor 10%, transparent);
   border-radius: 6px;
 }
+.decision {
+  color: #fff;
+  background: #944800;
+}
+.action {
+  color: #fff;
+  background: #2452ad;
+}
+:root:has([data-theme="dark"]) .decision {
+  color: #2b1600;
+  background: #ffc47f;
+}
+:root:has([data-theme="dark"]) .action {
+  color: #101b30;
+  background: #91baff;
+}
 .badge svg {
   width: 13px;
   height: 13px;
@@ -315,13 +333,6 @@ progress {
   width: 125px;
   height: 7px;
 }
-.veil {
-  position: fixed;
-  inset: 0;
-  background: #11142b38;
-  z-index: 10;
-  animation: fade 0.16s ease-out;
-}
 .sheet {
   position: fixed;
   right: 0;
@@ -333,7 +344,7 @@ progress {
   box-shadow: -5px 0 30px #11142b1c;
   z-index: 11;
   overflow: auto;
-  animation: slide 0.23s ease-out;
+  border-left: 1px solid var(--line);
 }
 .sheet h2 {
   background: none;
@@ -437,12 +448,17 @@ textarea {
 }
 .prnode {
   width: 232px;
-  height: 130px;
+  min-height: 130px;
   margin: 0;
   padding: 12px 16px;
 }
 .prnode strong {
   margin: 8px 0 4px;
+}
+.node-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 .prnode .react-flow__handle {
   opacity: 0;

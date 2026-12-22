@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { LayoutGroup, MotionConfig, motion } from "motion/react";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -13,9 +13,6 @@ import {
   ChevronDown,
   X,
   CircleCheck,
-  GitMerge,
-  GitPullRequestClosed,
-  GitPullRequestDraft,
   Clock3,
   MessageCircleQuestion,
   MousePointerClick,
@@ -23,7 +20,6 @@ import {
   TriangleAlert,
   Check,
   LoaderCircle,
-  PanelsTopLeft,
   ListFilter,
   ArrowUpRight,
 } from "lucide-react";
@@ -37,34 +33,26 @@ const colors = ["orange", "blue", "red", "cyan", "green"];
 const tones = ["Insights", "Console", "Dispatch"];
 const elapsed = (t: Task) => t.minutes + "分前";
 function Badges({ t }: { t: Task }) {
-  const Icon = t.merged
-    ? GitMerge
-    : t.closed
-      ? GitPullRequestClosed
-      : t.status === "Draft"
-        ? GitPullRequestDraft
-        : t.status === "判断待ち"
-          ? MessageCircleQuestion
-          : t.stage === "停止"
-            ? TriangleAlert
-            : t.stage === "完了"
-              ? CircleCheck
-              : t.stage === "対応中"
-                ? LoaderCircle
-                : Clock3;
+  const Icon =
+    t.status === "判断待ち" || t.status === "保留中"
+      ? MessageCircleQuestion
+      : t.stage === "停止"
+        ? TriangleAlert
+        : t.stage === "完了"
+          ? CircleCheck
+          : t.stage === "対応中"
+            ? LoaderCircle
+            : Clock3;
+  const workflow = !["操作依頼", "Draft", "マージ済み", "クローズ済み"].includes(t.status);
   return (
     <div className="flex flex-wrap gap-1.5">
-      {t.status !== "操作依頼" && (
+      {workflow && (
         <span
           className={
             "badge " +
-            (t.merged
-              ? "Merged"
-              : t.closed
-                ? "Closed"
-                : t.status === "Draft"
-                  ? "Draft"
-                  : colors[columns.indexOf(t.stage)])
+            (t.status === "判断待ち" || t.status === "保留中"
+              ? "decision"
+              : colors[columns.indexOf(t.stage)])
           }
         >
           <Icon />
@@ -72,7 +60,7 @@ function Badges({ t }: { t: Task }) {
         </span>
       )}
       {t.action && !t.acted && (
-        <span className="badge blue">
+        <span className="badge action">
           <MousePointerClick />
           操作依頼
         </span>
@@ -86,11 +74,13 @@ function Detail({
   update,
   draft,
   edit,
+  restoreFocus,
 }: {
   t: Task;
   update: (d: Partial<Task>) => void;
   draft: Draft;
   edit: (d: Draft) => void;
+  restoreFocus: React.RefObject<boolean>;
 }) {
   const options =
     t.id === 412
@@ -99,13 +89,32 @@ function Detail({
   const answer = draft.option === "その他" ? draft.other?.trim() : draft.option;
   return (
     <Dialog.Portal>
-      <Dialog.Overlay className="veil" />
-      <Dialog.Content className="sheet" aria-describedby={undefined}>
+      <Dialog.Content
+        className="sheet"
+        aria-describedby={undefined}
+        onInteractOutside={() => {
+          restoreFocus.current = false;
+        }}
+        onEscapeKeyDown={() => {
+          restoreFocus.current = true;
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+        }}
+      >
         <div className="flex items-center gap-2 text-sm muted">
           <PrMark task={t} />
           　/　{t.project}
           <Dialog.Close asChild>
-            <Button className="ml-auto" size="icon" variant="ghost" aria-label="閉じる">
+            <Button
+              className="ml-auto"
+              size="icon"
+              variant="ghost"
+              aria-label="閉じる"
+              onClick={() => {
+                restoreFocus.current = true;
+              }}
+            >
               <X />
             </Button>
           </Dialog.Close>
@@ -203,6 +212,33 @@ function App() {
   const [selected, select] = useState<number>();
   const [drafts, setDrafts] = useState<Record<number, Draft>>({});
   const [fresh, refresh] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const restoreFocus = useRef(false);
+  const open = (id: number) => {
+    restoreFocus.current = false;
+    select(id);
+  };
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (
+        event.key !== "/" ||
+        event.isComposing ||
+        event.keyCode === 229 ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        target?.isContentEditable ||
+        target?.closest("input, textarea, select, [contenteditable=true]")
+      )
+        return;
+      event.preventDefault();
+      searchRef.current?.focus();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
   const visible = items.filter(
     (t) =>
       (!project || t.project === project) &&
@@ -273,6 +309,7 @@ function App() {
             <label className="search ml-auto">
               <Search />
               <input
+                ref={searchRef}
                 aria-label="検索"
                 placeholder="タイトル・PR番号で検索"
                 value={query}
@@ -304,26 +341,24 @@ function App() {
                 {columns.map((name, i) => {
                   const group = visible.filter((t) => t.stage === name);
                   return (
-                    <section key={name} className="lane">
-                      <h2>
-                        <i className={colors[i]} />
+                    <section key={name} className="lane" aria-labelledby={"lane-" + i}>
+                      <h2 id={"lane-" + i}>
+                        <i className={colors[i]} aria-hidden="true" />
                         {name}
-                        <span>{group.length}</span>
+                        <span aria-label={group.length + "件"}>{group.length}</span>
                       </h2>
                       {group.map((t) => (
                         <motion.button
                           layoutId={"task" + t.id}
                           transition={{ type: "spring", stiffness: 340, damping: 34 }}
                           className={"card " + (selected === t.id ? "selected" : "")}
+                          data-task-id={t.id}
                           key={t.id}
-                          onClick={() => select(t.id)}
+                          onClick={() => open(t.id)}
                         >
                           <div className="meta flex items-center gap-1.5">
-                            <span className={"project p" + tones.indexOf(t.project)}>
-                              <PanelsTopLeft size={13} />
-                              {t.project}
-                            </span>
                             <PrMark task={t} compact />
+                            <span className="project ml-auto">{t.project}</span>
                           </div>
                           <strong>{t.title}</strong>
                           <div className="flex items-center justify-between gap-1 flex-wrap">
@@ -363,15 +398,26 @@ function App() {
           </Button>
         </footer>
         <Dialog.Root
+          modal={false}
           open={!!current}
           onOpenChange={(value) => {
-            if (!value) select(undefined);
+            if (!value) {
+              select(undefined);
+              if (restoreFocus.current) {
+                requestAnimationFrame(() =>
+                  document
+                    .querySelector<HTMLButtonElement>(`[data-task-id="${selected}"]`)
+                    ?.focus(),
+                );
+              }
+            }
           }}
         >
           {current && (
             <Detail
               key={current.id}
               t={current}
+              restoreFocus={restoreFocus}
               draft={drafts[current.id] || {}}
               edit={(change) =>
                 setDrafts((old) => ({ ...old, [current.id]: { ...old[current.id], ...change } }))

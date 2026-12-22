@@ -14,17 +14,23 @@ import "@xyflow/react/dist/style.css";
 type Pr = Node<{ task: Task; open: () => void; active: boolean }, "pr">;
 function PrNode({ data: { task: t, open, active } }: NodeProps<Pr>) {
   return (
-    <button className={"prnode " + (active ? "active" : "")} onClick={open}>
+    <button className={"prnode " + (active ? "active" : "")} data-task-id={t.id} onClick={open}>
       <Handle type="target" position={Position.Top} />
       <Handle type="source" id="bottom" position={Position.Bottom} />
       <Handle type="source" id="right" position={Position.Right} />
       <Handle type="target" id="left" position={Position.Left} />
       <span className="flex items-center gap-2">
-        <PrMark task={t} />
+        <PrMark task={t} compact />
         <small className="ml-auto">{t.project}</small>
       </span>
       <strong>{t.title}</strong>
-      {t.stage === "停止" && <span className="badge red">{t.status}</span>}
+      <span className="node-badges">
+        {(t.status === "判断待ち" || t.status === "保留中") && (
+          <span className="badge decision">{t.status}</span>
+        )}
+        {t.action && !t.acted && <span className="badge action">操作依頼</span>}
+        {t.stage === "停止" && <span className="badge red">{t.status}</span>}
+      </span>
     </button>
   );
 }
