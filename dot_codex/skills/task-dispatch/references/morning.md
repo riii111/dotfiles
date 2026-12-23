@@ -4,6 +4,14 @@
 画面を開けない場合は報告本文をチャットに返す。
 選択した対象だけを保存し、別の関連IssueやPRを追加しない。
 
+## 定時親の報告
+
+日別の `launch_thread`・`launch_generation`・`launch_keys` とCrewの起動記録から定時親の対象を特定する。
+親と元の世代ごとに `harnexus-crew reports --parent <親ID> --generation <世代>` を照会し、[共通の作業報告](../../task-orchestration/references/work-report.md#閲覧と判断)を案内する。
+停止した同世代も明示IDで照会し、取得失敗や不一致は未確認と伝える。
+定時親の担当へ旧朝報から直接送信・続行せず、旧形式の朝報に同じ項目を重複掲載しない。
+起動前の失敗など共通報告にないものは、台帳の状態と確認が必要な点を朝報に残す。
+
 ## 準備と表示
 
 画面のインストールと更新には `dotctl sync-agent-tools` を使う。

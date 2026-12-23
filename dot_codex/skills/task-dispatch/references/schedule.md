@@ -5,8 +5,12 @@
 朝の報告前に次を行う。
 
 1. 前日以前の `days/<日付>.yaml` の `plan_task` は `automation_update` で削除する。
-   `plan_thread` と `launch_thread` は `set_thread_archived` でアーカイブする。
-   完了を確認したIDだけ空にし、結果不明なら再試行前に対象の状態を読む。
+   `plan_thread` は `set_thread_archived` でアーカイブする。
+   `launch_thread` に世代がある場合は `harnexus autonomy status <ID>` で照合し、同じ世代が稼働中ならアーカイブしない。
+   停止・期限切れでも共通報告の参照にIDと世代を残す。
+   世代不一致・取得不能・登録結果不明ならアーカイブせず調査する。
+   `launch_keys` があり世代が空なら登録途中の可能性があるため、状態を照合するまでアーカイブしない。
+   `launch_keys` のない旧形式の `launch_thread` は従来どおりアーカイブし、結果不明なら再試行前に状態を読む。
 2. 追加分を含む未使用の `planned` をすべて `plan_cancelled`（`持ち越し`）で閉じる。
    OKのないまま早朝を過ぎた項目は次の予定に載せ直し、有効なOKは残して聞き直さない。
 
@@ -34,6 +38,9 @@ plan_thread: ""   # 予定のスレッドID
 picker_url: ""    # 今回表示した選択画面。予定を作り直すときは空に戻す
 picker_confirmed: [] # 確定したキー。予定を作り直すときは空に戻す
 launch_thread: "" # 早朝のスレッドID
+launch_generation: "" # 定時親の登録世代
+launch_keys: []   # この親に選んだ台帳キー
+launch_started_at: "" # この実行での準備開始時刻
 no_reply: false
 amount: ""        # 量の指定
 ```
@@ -75,5 +82,6 @@ Claudeではこの操作と `set_thread_archived` に `mcp__codex_link__` を付
 
 ### スレッドの扱い
 
-`CODEX_THREAD_ID` を予定作成では時間切れでも `plan_thread`、早朝では `launch_thread` に記す。
-予定は返事を受けられるようにし、両スレッドとも翌朝の[後始末](#前日以前の後始末)でアーカイブする。
+`CODEX_THREAD_ID` を予定作成では時間切れでも `plan_thread`、早朝では[親の準備](launch.md#起動の手順)時に `launch_thread` に記す。
+定時親のID・世代・対象は日付をまたいで保持する。
+予定と旧形式の早朝スレッドは翌朝の[後始末](#前日以前の後始末)でアーカイブする。

@@ -10,22 +10,12 @@ pub fn direct_command(String) -> (String, Array[String])?
 
 pub fn has_shell_syntax(String) -> Bool
 
-pub async fn reservation_decision(Json, String?, async (String, String, String?) -> String) -> ReservationDecision
-
-pub fn valid_reservation_notification(Json) -> Bool
-
 // Errors
 
 // Types and methods
 pub(all) enum Decision {
   Allow
   Deny(String)
-}
-
-pub(all) enum ReservationDecision {
-  PassToExistingPolicy
-  PermitClassifiedOperation
-  RejectReservationOperation
 }
 
 // Type aliases
