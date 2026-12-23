@@ -48,7 +48,7 @@ harnexus-crew review --request <worktree>/.reviewctl/request.json
 結果受取時に再度stateを取得し、最終回答の送信元とbase/headが `reviewerThreadId`・`base`・`head` に一致することを確かめる。
 途中経過や照合不能な判定は採用せず、返信と最終回答が重複しても一度だけ扱う。
 
-照合した各回の判定を[対象版に記録](references/metrics.md)し、現在の基点とHEADに一致する判定だけを使う。
+照合した各回の判定と指摘を[対象版に記録・照会](references/metrics.md)し、現在の基点とHEADに一致する判定だけを使う。
 保留なら不足を解消する。
 修正後は同じJSONのPR URL・参照文書を必要に応じて更新して再依頼する。
 LGTM後の指摘修正は [再レビューの例外](../task-worker/SKILL.md#prへの指摘対応)に従う。
