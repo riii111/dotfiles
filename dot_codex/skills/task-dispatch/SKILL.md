@@ -12,6 +12,7 @@ Git管理外の [`~/agent-desk/`](README.md) で、指定された実行か[返�
 指定がなければ何もしない。
 [設定と時刻](references/config.md)に従い、手動でも登録と同じ `skills.dispatch` を使う。
 定期実行は毎回新しいCodexスレッドで動き、通知はAppに任せる。
+[予約予定](references/reservation-plan.md)は隔離試験に限る。
 
 - 22時〜翌5時のGitHub書き込みを避け、新規起動は早朝だけとする。
   起動・実装・レビューはtask-session-launch・task-worker・task-review-cycleに従う。
@@ -43,7 +44,7 @@ Git管理外の [`~/agent-desk/`](README.md) で、指定された実行か[返�
 予定・起動・報告・その返事ではlock取得後に次を実行する。
 
 ```sh
-harnexus autonomy list | python3 ~/.codex/skills/task-orchestration/references/dispatch-check.py
+harnexus autonomy list | harnexus-crew dispatch-check
 ```
 
 `owners` のkeyはIssue側のリポジトリ・番号で大文字小文字を区別せず照合し、手動登録の別名も含める。
