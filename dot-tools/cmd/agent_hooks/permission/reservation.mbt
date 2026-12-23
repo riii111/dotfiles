@@ -55,7 +55,17 @@ fn reservation_action(event : Json) -> ReservationAction {
   }
   if name == "Bash" &&
     input is { "command": String(command), .. } &&
-    !command.contains_any(chars="\n\r\t") {
+    command
+    .iter()
+    .all(c => {
+      c.is_ascii_alphabetic() ||
+      c.is_ascii_digit() ||
+      c == ' ' ||
+      c == '-' ||
+      c == '_' ||
+      c == '.' ||
+      c == '/'
+    }) {
     let words = @shell.split_on_whitespace(command)
     if words is ["gh", "issue", "close", number, "--repo", full_repo] &&
       number != "" &&

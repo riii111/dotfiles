@@ -61,6 +61,10 @@ async test "reservation prototype rejects uncertain operations and responses" {
     },
     {
       "tool_name": "Bash",
+      "tool_input": { "command": "gh\u{a0}issue close 17 --repo owner/repo" },
+    },
+    {
+      "tool_name": "Bash",
       "tool_input": { "command": "gh issue close 17 --repo owner/$REPO" },
     },
     { "tool_name": "Bash", "tool_input": { "command": "git push origin HEAD" } },
@@ -85,6 +89,13 @@ async test "reservation prototype rejects uncertain operations and responses" {
       "tool_input": { "owner": "owner", "repo": "repo" },
     },
   ]
+  assert_true(
+    reservation_action({
+      "tool_name": "Bash",
+      "tool_input": { "command": "gh\u{a0}issue close 17 --repo owner/repo" },
+    })
+    is Unclassified,
+  )
   for event in cases {
     assert_true(
       reservation_decision(event, Some("parent"), allowed)
