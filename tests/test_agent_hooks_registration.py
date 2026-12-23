@@ -81,7 +81,10 @@ class AgentHooksRegistrationTest(unittest.TestCase):
                     ),
                 ],
                 "UserPromptSubmit": [(None, None, "agent-hooks reply-reminder")],
-                "PermissionRequest": [("*", None, "agent-hooks permission-log")],
+                "PermissionRequest": [
+                    ("Bash", None, "agent-hooks autonomy-permission"),
+                    ("*", None, "agent-hooks permission-log"),
+                ],
                 "PermissionDenied": [("*", None, "agent-hooks permission-log")],
             },
             ("work", "dot_claude/settings.json.tmpl"): {
@@ -120,6 +123,19 @@ class AgentHooksRegistrationTest(unittest.TestCase):
                     self.assertEqual(
                         set(table), {"PreToolUse", "PostToolUse", "PermissionRequest"}
                     )
+
+    def test_claude_autonomy_send_bypasses_sandbox_only(self):
+        with tempfile.TemporaryDirectory() as state:
+            config = render(state, "personal", "dot_claude/settings.json.tmpl")
+        excluded = config["sandbox"]["excludedCommands"]
+        self.assertIn("harnexus autonomy send --request *", excluded)
+        self.assertNotIn("harnexus autonomy *", excluded)
+        self.assertFalse(
+            any(
+                "harnexus autonomy send" in rule
+                for rule in config["permissions"]["allow"]
+            )
+        )
 
     @unittest.skipUnless(shutil.which("agent-hooks"), "requires the full test shell")
     def test_created_pr_watch(self):

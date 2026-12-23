@@ -6,9 +6,9 @@
 通常は `send_message_to_thread` で返し、Appの承認と受理を確認する。
 シェルがないためCLIでの検証やレビュー依頼を実行済みとせず、必要なら権限を広げずに依頼元へ相談する。
 
-自律委任の相談・完了は[自律委任の送信手順](../../task-review-cycle/references/reply-Cursor.md#自律委任の送信)に従い、`autonomy_event` で返す。
+自律委任の相談・完了は[自律委任の送信手順](../../task-review-cycle/references/reply-Cursor.md#自律委任の送信)に従い、`autonomy_send` で返す。
 受理だけで相手のターンや作業の完了としない。
-子への委任・続行を明示された場合だけ元の許可内で `autonomy_delegate`・`autonomy_continue` を使う。
+子への連絡・続行は元の許可内で同じ送信手順を使う。
 
 ## Claude CodeのCloud
 

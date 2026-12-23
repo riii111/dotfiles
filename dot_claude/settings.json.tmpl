@@ -294,6 +294,8 @@
       "harnexus-crew state *",
       "harnexus-crew name *",
       "harnexus-crew watch --link *",
+      "harnexus autonomy send --request *",
+      "{{ .chezmoi.homeDir }}/.local/bin/harnexus autonomy send --request *",
       "harnexus cloud *",
       "pr-wake watch link *",
       "pr-wake watch sender",
@@ -385,6 +387,16 @@
       }
     ],
     "PermissionRequest": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{ .chezmoi.homeDir }}/.nix-profile/bin/agent-hooks autonomy-permission",
+            "timeout": 5
+          }
+        ]
+      },
       {
         "matcher": "*",
         "hooks": [

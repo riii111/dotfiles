@@ -69,16 +69,28 @@ for command in \
 	'harnexus autonomy status 01a2-1234' \
 	'harnexus autonomy history 01a2-1234' \
 	'harnexus autonomy list' \
-	'harnexus autonomy event < /private/tmp/report.json' \
-	'harnexus autonomy continue < /private/tmp/report.json' \
-	'harnexus autonomy delegate < /private/tmp/report.json'; do
+	'harnexus autonomy send --request /private/tmp/report.json'; do
 	PATH="$test_home/.local/bin:$PATH" expect_allowed "$command"
 done
 PATH="$test_root/shadow:$test_home/.local/bin:$PATH" expect_silent permission_request \
-	'harnexus autonomy event < /private/tmp/report.json'
+	'harnexus autonomy send --request /private/tmp/report.json'
 PATH="$test_home/.local/bin:$PATH" expect_silent permission_request \
-	'harnexus autonomy event < /private/tmp/report.json; touch /tmp/nope'
+	'harnexus autonomy send --request /private/tmp/report.json; touch /tmp/nope'
 PATH="$test_home/.local/bin:$PATH" expect_silent pre_tool_use \
+	'harnexus autonomy send --request /private/tmp/report.json'
+
+claude_permission() {
+	jq -n --arg command "$1" '{tool_input:{command:$command}}' |
+		HOME="$test_home" "$hook" autonomy-permission
+}
+PATH="$test_home/.local/bin:$PATH" claude_permission \
+	'harnexus autonomy send --request /private/tmp/report.json' |
+	jq -e '.hookSpecificOutput.decision.behavior == "allow"' >/dev/null
+PATH="$test_root/shadow:$test_home/.local/bin:$PATH" expect_silent claude_permission \
+	'harnexus autonomy send --request /private/tmp/report.json'
+PATH="$test_home/.local/bin:$PATH" expect_silent claude_permission \
+	'harnexus autonomy send --request /private/tmp/report.json; touch /tmp/nope'
+PATH="$test_home/.local/bin:$PATH" expect_silent claude_permission \
 	'harnexus autonomy event < /private/tmp/report.json'
 
 # A command no rule could approve starts no Git, and the denial checks and approvals share their Git lookups.

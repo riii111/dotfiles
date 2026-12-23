@@ -164,14 +164,21 @@ async test "only the installed harnexus gets direct autonomy approval" {
       "\{executable} autonomy status 01a2-1234",
       "\{executable} autonomy history 01a2-1234",
       "\{executable} autonomy list",
-      "\{executable} autonomy event < /private/tmp/report.json",
-      "\{executable} autonomy continue < /private/tmp/report.json",
-      "\{executable} autonomy delegate < /private/tmp/report.json",
+      "\{executable} autonomy send --request /private/tmp/report.json",
     ] {
     assert_true(decide(command) is Some(Allow), msg=command)
   }
   for
     command in [
+      "\{executable} autonomy event < /private/tmp/report.json",
+      "\{executable} autonomy continue < /private/tmp/report.json",
+      "\{executable} autonomy delegate < /private/tmp/report.json",
+      "\{executable} autonomy send --request relative.json",
+      "\{executable} autonomy send --request /tmp/report.json --other",
+      "\{executable} autonomy send --request /tmp/$(id)",
+      "\{executable} autonomy send --request /tmp/report.json;touch",
+      "/tmp/harnexus autonomy send --request /tmp/report.json",
+      "PATH=/tmp \{executable} autonomy send --request /tmp/report.json",
       "\{executable} autonomy start < /private/tmp/report.json",
       "\{executable} autonomy stop < /private/tmp/report.json",
       "\{executable} call < /private/tmp/report.json",
