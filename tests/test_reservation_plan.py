@@ -35,7 +35,7 @@ task = request["taskId"]
 if task == "org/repo#8":
     sys.exit(1)
 identity = "gh:" + task
-candidate = {"taskId": task, "identities": [identity], "repositories": ["org/repo"], "issues": [task], "operations": ["research"], "slotId": request["slotId"], "startsAt": "2030-01-01T06:00:00+09:00", "endsAt": "2030-01-01T07:00:00+09:00", "slotLimit": 2, "continuationLimit": 1}
+candidate = {"taskId": task, "identities": [identity, "manual:example"], "repositories": ["org/repo"], "issues": [task], "operations": ["research"], "slotId": request["slotId"], "startsAt": "2030-01-01T06:00:00+09:00", "endsAt": "2030-01-01T07:00:00+09:00", "slotLimit": 2, "continuationLimit": 1}
 print(json.dumps({"candidate": candidate}))
 """)
         executable.chmod(0o755)
@@ -81,7 +81,9 @@ print(json.dumps({"candidate": candidate}))
         self.assertEqual(snapshot["planId"], "plan")
         self.assertEqual(snapshot["planRevision"], "version")
         self.assertEqual(snapshot["slot"]["limit"], 2)
-        self.assertEqual(snapshot["candidates"][0]["identities"], ["gh:org/repo#7"])
+        self.assertEqual(
+            snapshot["candidates"][0]["identities"], ["gh:org/repo#7", "manual:example"]
+        )
         self.assertEqual(self.output.stat().st_mode & 0o777, 0o600)
         self.assertNotEqual(self.run_plan().returncode, 0)
         self.assertEqual(self.output.read_bytes(), original)
