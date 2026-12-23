@@ -22,12 +22,8 @@ harnexus-crew dispatch-state ~/agent-desk/items/<file>.yaml < <入力JSON>
 - `pr` は `open`・`closed`・`merged`・`none`。
 - 旧形式で担当が空の `running` は `harnexus-crew state --request requests/<file>.json` で `launch_state` を確認する。
   `workerThreadId` があれば `launched` と `worker_thread`、保留中は `pending`、両方なければ `absent`。
-- 日別の `launch_keys` にあり、`launch_started_at` 以降のその実行で `launch_requested` を記録した項目は定時親の対象とする。
-  元の親・世代・taskIdとCrewの起動記録を照合する。
-  準備済みで担当や起動結果が不明なら `absent` を渡さず占有を残す。
-  定時親の担当の停止や完了は親の報告で扱い、旧形式の `turn`・`resumed` による状態変更や続行はしない。
-  IssueのcloseやPRのmergeは通常どおりGitHubの観測から反映する。
-  親の終了後の扱いは[終了した定時親](#終了した定時親)に従う。
+- [定時親の対象](#定時親の対象)の担当の停止や完了は親の報告で扱い、旧形式の `turn`・`resumed` による状態変更や続行はしない。
+  親の終了後は[終了した定時親](#終了した定時親)に従う。
 - 担当のいる `running` は `read_thread` で最新1ターンを出力なしで読み、idleだけで停止と判断しない。
   `turn` は進行中なら `active`、次の4種は `detail` も1行で渡し、ほかの最終回答は `stopped`。
   - `research` は実在する成果ファイルのパスと実装へ進むかの判断
@@ -39,16 +35,21 @@ harnexus-crew dispatch-state ~/agent-desk/items/<file>.yaml < <入力JSON>
 `result` が `stopped` なら続行候補とする。
 予定作成時は[着手判定](plan.md#着手できるか判断する)の結果も記録する。
 
+## 定時親の対象
+
+日別の `launch_keys` にあり、その実行の `launch_started_at` 以降に `launch_requested` を記録した項目を、親・世代・taskIdとCrewの起動記録で照合する。
+準備に失敗した項目と、起動前の拒否が確定し `launch_denied` を記録した項目は除く。
+準備後に起動したか不明なら `absent` を渡さず占有を残す。
+過去の選択キーだけを理由に後の別の予定や起動を除外しない。
+対象や起動結果を特定できなければ保留する。
+
 ## 終了した定時親
 
-日別の元の親・世代を `status` と `harnexus-crew reports --parent <親> --generation <世代>` で照合する。
-停止・期限切れの同世代でも明示IDで報告を読む。
+日別の元の親・世代を `status` と[共通の作業報告](../../task-orchestration/references/work-report.md#閲覧と判断)で照合する。
 世代不一致・取得不能・送達不明は未確認として占有を保ち、自動で再起動しない。
-同一世代の終了を確認したら、その起動の担当と報告をCrewの記録と照合し、台帳を次のように反映する。
-
-- Issue close・PR mergeは通常の `reconcile` で `done`、open PRは `review_ready` とする。
-- PRのない調査完了や実装完了は、成果と到達点を確認して通常の `reconcile` の `research`・`implementation` を使い、判断待ちにする。
-- 未完了・失敗・報告不足は理由と次の確認を `next_action` に残し、`needs_decision` にする。
+同一世代の終了を確認したら担当と報告をCrewの記録と照合し、[照合](#照合)に従う。
+PRのない調査・実装の完了は成果と到達点を確認し、`research`・`implementation` の観測を渡す。
+未完了・失敗・報告不足は理由と次の確認を `next_action` に残し、`needs_decision` にする。
 
 古い親の終了は新しい世代への委任を許可しない。
 再計画では最新の台帳と本人の依頼・承認を確認し、過去の `launch_keys` を現在の担当とみなさない。
@@ -88,15 +89,6 @@ harnexus-crew dispatch-state ~/agent-desk/items/<file>.yaml < <入力JSON>
 サンドボックス外での起動が拒否されたら、`launch_denied` の `facts.requested_at` に直前の `prepare_launch` の `now` を渡す。
 同じ起動に `failed` とAppでの確認事項を記録し、`needs_decision` にする。
 記録に失敗してもその回の起動・送信は再開しない。
-
-### 確実な未送信
-
-同じlockの下で、該当する準備の `launch_requested`、担当が空の `running`、その依頼を起動操作に渡していない事実を確認する。
-起動操作の結果不明や担当の有無を照合できない場合はこの処理を使わず、占有を残す。
-確実に未送信なら台帳に `failed` と理由、`running→needs_decision: <理由>` の `status` を追記する。
-`status` は `needs_decision`、`next_action` は手動親への引き継ぎか本人による確認に設定する。
-担当を作らず、自動で再送しない。
-記録に失敗した場合も再送せず、その項目の照合を残す。
 
 ## 続行
 

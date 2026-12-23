@@ -1,4 +1,4 @@
-# 手動の自律委任の作業報告
+# 自律委任の作業報告
 
 本人が承認したHarnexusの手動・定時自律委任で使う。
 正式な起動・相談・完了の返却は元の経路で行い、報告の保存や画面表示を送達・受理の代わりにしない。
@@ -76,6 +76,7 @@
 ## 閲覧と判断
 
 親は `harnexus-crew reports --parent PARENT --generation GENERATION` で共通報告を照会する。
+停止・期限切れの場合も親と元の世代を指定し、一致を確認して照会する。
 `harnexus-desk report --parent PARENT --generation GENERATION --desk DESK` が出力するURLで閲覧する。
 Deskを開けない場合は、同じ照会結果の目標・申告・確認結果・不足・質問・次の担当をチャットで伝える。
 照会自体が失敗した場合は失敗を明示し、既存の返却内容から分かる範囲を伝える。
