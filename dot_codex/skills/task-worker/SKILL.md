@@ -26,7 +26,7 @@ Codex Cloudでは[専用手順](#codex-cloud)を先に読む。
 
 ## 相談と報告
 
-手動の自律委任では、親の登録後に[共通の作業報告](../task-orchestration/references/work-report.md)を更新する。
+手動・定時の自律委任では、親の登録後に[共通の作業報告](../task-orchestration/references/work-report.md)を更新する。
 登録前や保存できない場合も、起動時に指定された経路で相談・完了を返す。
 
 レビューのやりとりは担当者間で完結させ、親が求めた場合だけ中間報告する。

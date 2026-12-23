@@ -51,18 +51,20 @@ harnexus autonomy list | harnexus-crew dispatch-check
 再取得しても一覧を確認できなければ、その回の起動・送信を保留し理由を記録する。
 
 委任中の項目だけ予定・承認・新規起動・続行から外し、[未使用の予定と有効なOKを閉じる](references/state-tool.md#予定と自律委任)。
+ただし[定時親の対象](references/state-tool.md#定時親の対象)は旧形式の除外・続行・担当ターンの照合で処理しない。
 台帳とGitHubの照合は続ける。
 委任終了後は既存の成果とPRを確認し、未完の範囲を候補に戻す。
 
 ## 実行別の手順
 
-`報告`・`予定`・`起動` はまず `items/` の全項目を読む。
+`報告`・`予定`・`起動` はまず `items/` と日別の定時親の記録を読む。
 読めない項目は記録して飛ばし、`done` 以外はGitHubとworkerの状態を[照合](references/state-tool.md#照合)する。
 照合中は[続行](references/continue.md)の理由を確認するだけで送信しない。
 
-- `報告`：`stopped` だけ続行し、[前日以前の後始末](references/schedule.md#前日以前の後始末)をする。
+- `報告`：旧形式の `stopped` だけ続行し、[前日以前の後始末](references/schedule.md#前日以前の後始末)をする。
   今日より前の最新の予定と比べ、本人の依頼だけを[朝の報告](references/digest.md#朝の報告)に載せる。
-  報告後は[朝の報告画面](references/morning.md)を開き、利用できなければ本文を返す。
+  定時親の対象は[共通報告](references/morning.md#定時親の報告)へ案内する。
+  旧形式の対象は[朝の報告画面](references/morning.md)を開き、利用できなければ本文を返す。
 - `退勤予定`：[今日の予定登録](references/schedule.md#今日の予定登録)を行い、[退勤予定](references/digest.md#退勤予定)を返す。
 - `予定`：[明日の予定](references/plan.md)に従い候補追加・着手判定・予定作成を行う。
 - `起動`：退勤時刻の返事がなければ[自動承認の条件](references/launch.md#返事がなかった日)を確認し、該当分を承認する。

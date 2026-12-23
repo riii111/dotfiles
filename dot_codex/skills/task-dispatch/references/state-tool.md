@@ -20,8 +20,10 @@ harnexus-crew dispatch-state ~/agent-desk/items/<file>.yaml < <入力JSON>
 - PR欄が空の `running`・`needs_decision` は `discovered_pr` にURL、該当なしなら空文字を渡す。
   Issue側と実装先のDevelopmentリンクと本文のclose対象を調べ、履歴に移した完了済みPRは除く。
 - `pr` は `open`・`closed`・`merged`・`none`。
-- 担当が空の `running` は `harnexus-crew state --request requests/<file>.json` で `launch_state` を確認する。
+- 旧形式で担当が空の `running` は `harnexus-crew state --request requests/<file>.json` で `launch_state` を確認する。
   `workerThreadId` があれば `launched` と `worker_thread`、保留中は `pending`、両方なければ `absent`。
+- [定時親の対象](#定時親の対象)の担当の停止や完了は親の報告で扱い、旧形式の `turn`・`resumed` による状態変更や続行はしない。
+  親の終了後は[終了した定時親](#終了した定時親)に従う。
 - 担当のいる `running` は `read_thread` で最新1ターンを出力なしで読み、idleだけで停止と判断しない。
   `turn` は進行中なら `active`、次の4種は `detail` も1行で渡し、ほかの最終回答は `stopped`。
   - `research` は実在する成果ファイルのパスと実装へ進むかの判断
@@ -32,6 +34,26 @@ harnexus-crew dispatch-state ~/agent-desk/items/<file>.yaml < <入力JSON>
 
 `result` が `stopped` なら続行候補とする。
 予定作成時は[着手判定](plan.md#着手できるか判断する)の結果も記録する。
+
+## 定時親の対象
+
+日別の `launch_keys` にあり、その実行の `launch_started_at` 以降に `launch_requested` を記録した項目を、親・世代・taskIdとCrewの起動記録で照合する。
+準備に失敗した項目と、起動前の拒否が確定し `launch_denied` を記録した項目は除く。
+準備後に起動したか不明なら `absent` を渡さず占有を残す。
+過去の選択キーだけを理由に後の別の予定や起動を除外しない。
+対象や起動結果を特定できなければ保留する。
+
+## 終了した定時親
+
+日別の元の親・世代を `status` と[共通の作業報告](../../task-orchestration/references/work-report.md#閲覧と判断)で照合する。
+世代不一致・取得不能・送達不明は未確認として占有を保ち、自動で再起動しない。
+同一世代の終了を確認したら担当と報告をCrewの記録と照合し、[照合](#照合)に従う。
+PRのない調査・実装の完了は成果と到達点を確認し、`research`・`implementation` の観測を渡す。
+未完了・失敗・報告不足は理由と次の確認を `next_action` に残し、`needs_decision` にする。
+
+古い親の終了は新しい世代への委任を許可しない。
+再計画では最新の台帳と本人の依頼・承認を確認し、過去の `launch_keys` を現在の担当とみなさない。
+既存担当の引き継ぎや `worker_thread` の解除は従来の本人確認を守る。
 
 ## 予定と自律委任
 
