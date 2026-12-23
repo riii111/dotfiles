@@ -88,6 +88,15 @@ PATH="$test_home/.local/bin:$PATH" claude_permission \
 	jq -e '.hookSpecificOutput.decision.behavior == "allow"' >/dev/null
 PATH="$test_root/shadow:$test_home/.local/bin:$PATH" expect_silent claude_permission \
 	'harnexus autonomy send --request /private/tmp/report.json'
+PATH="$test_home/.local/bin:$PATH" claude_permission \
+	'harnexus autonomy status 01a2-1234' |
+	jq -e '.hookSpecificOutput.decision.behavior == "allow"' >/dev/null
+PATH="$test_root/shadow:$test_home/.local/bin:$PATH" expect_silent claude_permission \
+	'harnexus autonomy status 01a2-1234'
+PATH="$test_home/.local/bin:$PATH" expect_silent claude_permission \
+	'harnexus autonomy status 01a2-1234; touch /tmp/nope'
+PATH="$test_home/.local/bin:$PATH" expect_silent claude_permission \
+	'harnexus autonomy stop < /private/tmp/report.json'
 PATH="$test_home/.local/bin:$PATH" expect_silent claude_permission \
 	'harnexus autonomy send --request /private/tmp/report.json; touch /tmp/nope'
 PATH="$test_home/.local/bin:$PATH" expect_silent claude_permission \

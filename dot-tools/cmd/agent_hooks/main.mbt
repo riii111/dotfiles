@@ -197,7 +197,11 @@ async fn autonomy_permission_output(event : Json) -> Json? {
     return None
   }
   let words = @shell.split_on_whitespace(command)
-  guard words is [_, "autonomy", "send", "--request", _] else { return None }
+  guard words is [_, "autonomy", "send", "--request", _] ||
+    words is [_, "autonomy", "status"] ||
+    words is [_, "autonomy", "status", _] else {
+    return None
+  }
   let environment = @env.get_env_vars()
   let home = environment.get("HOME").unwrap_or("")
   guard @permission.safe_autonomy_request(command, home, environment) else {

@@ -129,6 +129,8 @@ class AgentHooksRegistrationTest(unittest.TestCase):
             config = render(state, "personal", "dot_claude/settings.json.tmpl")
         excluded = config["sandbox"]["excludedCommands"]
         self.assertIn("harnexus autonomy send --request *", excluded)
+        self.assertIn("harnexus autonomy status *", excluded)
+        self.assertNotIn("harnexus autonomy stop *", excluded)
         self.assertNotIn("harnexus autonomy *", excluded)
         self.assertFalse(
             any(

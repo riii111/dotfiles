@@ -8,7 +8,7 @@
 
 自律委任の相談・完了は[自律委任の送信手順](../../task-review-cycle/references/reply-Cursor.md#自律委任の送信)に従い、`autonomy_send` で返す。
 受理だけで相手のターンや作業の完了としない。
-子への連絡・続行は元の許可内で同じ送信手順を使う。
+子への委任は明示された場合だけ `autonomy_delegate` を使い、連絡・続行は元の許可内で同じ送信手順を使う。
 
 ## Claude CodeのCloud
 
