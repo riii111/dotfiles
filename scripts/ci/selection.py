@@ -20,13 +20,11 @@ REPO_ONLY = {
 # Keep new scripts on the full path until their consumers are known.
 CLOUD_TESTS = ("tests/test_cloud_setup.py", "tests/test_reply_reminder_rules.py")
 SKILL_TESTS = (
-    "tests/test_codex_cloud_worker.py",
     "tests/test_test_value_audit.py",
     "tests/test_test_value_audit_bun.py",
     "tests/test_test_value_audit_gradle.py",
 )
 SKILL_TEST_INPUTS = {
-    "dot_codex/skills/task-orchestration/references/codex-cloud-worker.py",
     "dot_codex/skills/task-shaping/LICENSE.pstack",
     "dot_codex/skills/test-value-audit/scripts/bun_runner.py",
     "dot_codex/skills/test-value-audit/scripts/cargo_runner.py",

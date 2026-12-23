@@ -23,7 +23,7 @@ Git管理外の [`~/agent-desk/`](README.md) で、指定された実行か[返�
 
 ## 開始時の確認
 
-`config.yaml`・`harnexus-crew`・`python3`・`yq` が欠けていれば理由を予定・報告・退勤予定に書いて終了する。
+`config.yaml`・`harnexus-crew`・`yq`（Mike Farah版 v4）が欠けていれば理由を予定・報告・退勤予定に書いて終了する。
 早朝は[記録と終了](#記録と終了)に従う。
 本人（owner）は `gh` にログイン中のアカウントとする。
 
