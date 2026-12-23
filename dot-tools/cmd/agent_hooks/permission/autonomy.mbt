@@ -1,6 +1,6 @@
 ///|
 /// Approves only direct autonomy requests whose remaining authority is checked by harnexus.
-async fn safe_autonomy_request(
+pub async fn safe_autonomy_request(
   command : String,
   home : String,
   environment : Map[String, String],
@@ -18,7 +18,7 @@ async fn safe_autonomy_request(
       } else {
         return false
       }
-    [executable, "autonomy", "event" | "continue" | "delegate", "<", path] =>
+    [executable, "autonomy", "send", "--request", path] =>
       if path.has_prefix("/") && safe_autonomy_token(path) {
         executable
       } else {

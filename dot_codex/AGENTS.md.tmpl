@@ -2,7 +2,8 @@
 ## Codex操作
 
 本人が委任した通常のworkerは、起動時に明示された実際の起動元に、担当タスク内の相談と完了報告を`codex_app__send_message_to_thread`で送ってよい。
-レビュー結果を`codex_app__send_message_to_thread`でworkerチャットへ返却し、受理を確認する。
+通常のレビュー結果を`codex_app__send_message_to_thread`でworkerチャットへ返却し、受理を確認する。
+自律委任の連絡は `$task-review-cycle` の自律委任の送信手順に従い、通常送信に切り替えない。
 
 ## Issue候補
 
