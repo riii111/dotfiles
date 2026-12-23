@@ -22,9 +22,10 @@ harnexus-crew dispatch-state ~/agent-desk/items/<file>.yaml < <入力JSON>
 - `pr` は `open`・`closed`・`merged`・`none`。
 - 旧形式で担当が空の `running` は `harnexus-crew state --request requests/<file>.json` で `launch_state` を確認する。
   `workerThreadId` があれば `launched` と `worker_thread`、保留中は `pending`、両方なければ `absent`。
-- 日別の `launch_keys` にあり、`launch_started_at` 以降のその実行で `launch_requested` を記録した定時親の項目は、元の親・世代・taskIdとCrewの起動記録を照合する。
+- 日別の `launch_keys` にあり、`launch_started_at` 以降のその実行で `launch_requested` を記録した項目は定時親の対象とする。
+  元の親・世代・taskIdとCrewの起動記録を照合する。
   準備済みで担当や起動結果が不明なら `absent` を渡さず占有を残す。
-  定時親の担当の停止や完了は親の報告で扱い、旧形式の `turn`・`resumed` による状態変更や続行を行わない。
+  定時親の担当の停止や完了は親の報告で扱い、旧形式の `turn`・`resumed` による状態変更や続行はしない。
   IssueのcloseやPRのmergeは通常どおりGitHubの観測から反映する。
   親の終了後の扱いは[終了した定時親](#終了した定時親)に従う。
 - 担当のいる `running` は `read_thread` で最新1ターンを出力なしで読み、idleだけで停止と判断しない。
@@ -87,6 +88,15 @@ harnexus-crew dispatch-state ~/agent-desk/items/<file>.yaml < <入力JSON>
 サンドボックス外での起動が拒否されたら、`launch_denied` の `facts.requested_at` に直前の `prepare_launch` の `now` を渡す。
 同じ起動に `failed` とAppでの確認事項を記録し、`needs_decision` にする。
 記録に失敗してもその回の起動・送信は再開しない。
+
+### 確実な未送信
+
+同じlockの下で、該当する準備の `launch_requested`、担当が空の `running`、その依頼を起動操作に渡していない事実を確認する。
+起動操作の結果不明や担当の有無を照合できない場合はこの処理を使わず、占有を残す。
+確実に未送信なら台帳に `failed` と理由、`running→needs_decision: <理由>` の `status` を追記する。
+`status` は `needs_decision`、`next_action` は手動親への引き継ぎか本人による確認に設定する。
+担当を作らず、自動で再送しない。
+記録に失敗した場合も再送せず、その項目の照合を残す。
 
 ## 続行
 
