@@ -27,6 +27,7 @@ async fn hook_output(
     "pre-tool-use" =>
       return pre_tool_use_output(event, options, @pr_state.run_lookup)
     "permission-request" => return permission_output(event)
+    "autonomy-permission" => return autonomy_permission_output(event)
     "permission-log" => {
       permission_log(event, home=@env.get_env_var("HOME").unwrap_or(""))
       return None
@@ -55,7 +56,7 @@ async fn hook_output(
     "comment-review-check" => comment_review_decision(event)
     _ =>
       fail(
-        "usage: agent-hooks pre-tool-use [--codex] [--steer-tools] [--require-draft] [--deny-force-push] | git-force-check [--deny-force-push] | github-comment-check | pr-state-check [--deny-merge] | pr-format-check | pr-format-preflight | comment-review-check | permission-request | pr-footer-reset | reply-reminder | worktree-post-add | permission-log | watch-created-pr",
+        "usage: agent-hooks pre-tool-use [--codex] [--steer-tools] [--require-draft] [--deny-force-push] | git-force-check [--deny-force-push] | github-comment-check | pr-state-check [--deny-merge] | pr-format-check | pr-format-preflight | comment-review-check | permission-request | autonomy-permission | pr-footer-reset | reply-reminder | worktree-post-add | permission-log | watch-created-pr",
       )
   }
 
@@ -188,6 +189,30 @@ async fn permission_output(event : Json) -> Json? {
         },
       })
   }
+}
+
+///|
+async fn autonomy_permission_output(event : Json) -> Json? {
+  guard event is { "tool_input": { "command": String(command), .. }, .. } else {
+    return None
+  }
+  let words = @shell.split_on_whitespace(command)
+  guard words is [_, "autonomy", "send", "--request", _] ||
+    words is [_, "autonomy", "status"] ||
+    words is [_, "autonomy", "status", _] else {
+    return None
+  }
+  let environment = @env.get_env_vars()
+  let home = environment.get("HOME").unwrap_or("")
+  guard @permission.safe_autonomy_request(command, home, environment) else {
+    return None
+  }
+  Some({
+    "hookSpecificOutput": {
+      "hookEventName": "PermissionRequest",
+      "decision": { "behavior": "allow" },
+    },
+  })
 }
 
 ///|

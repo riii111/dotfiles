@@ -10,8 +10,7 @@ Issueや報告から許可を推測せず、調査限定など到達点を守る
 workerの成果と相談は統括役の新しいターンで受ける。
 
 - harnexusは `$autonomy-start` で目的・範囲・期限を登録し、`$autonomy-stop` で終える。
-  `launch --autonomy-generation <世代>` で起動し、`harnexus autonomy event` で返す。
-  Cursorのworker・reviewerは元の世代と固定eventIdでホストの `autonomy_event` を使い、直属に返す。
+  `launch --autonomy-generation <世代>` で起動し、[自律委任の送信手順](../../task-review-cycle/references/reply-Cursor.md#自律委任の送信)で返す。
 - Claude CodeのCloudはこのセッションでの委任指示を使う。
   `create_session` で起動し、`send_message` の `@parent` に返す。
 
