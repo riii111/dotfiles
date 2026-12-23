@@ -20,7 +20,7 @@ Crewで依頼したローカルレビューでは、各指摘の採否・解決�
 新方式では `state --request` にある元の依頼の `autonomyReturnEventId` を `--review-event` に指定し、変更ごとに新しい `--event` を使う。
 同一操作の再試行は同じIDと内容を使い、元の指摘ID・base・headを維持する。
 再レビュー前に未判断の指摘も `unknown` で記録する。
-新方式では指摘の記録後、`harnexus-crew review-status --task-id <依頼のtaskId> --worker <WorkerのスレッドID> --head <完全なSHA>` で採否・解決を含む合否を確認する。
+新方式では指摘があれば記録を済ませ、指摘の有無にかかわらず `harnexus-crew review-status --task-id <依頼のtaskId> --worker <WorkerのスレッドID> --head <完全なSHA>` で採否・解決を含む合否を確認する。
 指摘の記録が欠けると未確認になるため、記録してから再照合する。
 
 旧依頼・通常委任・Cloudは従来どおり、各回の送信元と対象版を照合した後に `review-metrics record` を実行する。
