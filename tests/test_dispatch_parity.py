@@ -72,12 +72,19 @@ class DispatchParity(unittest.TestCase):
                 "stopped": [{**active, "active": False}],
                 "ambiguous": [{**active, "repositories": ["org/app", "org/other"]}],
                 "conflict": [active, {**active, "threadId": "other"}],
+                "manual aliases": [
+                    {**active, "issues": ["manual:job", "manual:job-alias"]},
+                    {**active, "threadId": "other", "issues": ["manual:job-alias"]},
+                ],
+                "unrecognized manual alias": [
+                    {**active, "issues": ["manual:job", "job alias"]}
+                ],
                 "unavailable": {"outcome": "tool_error"},
             },
             {"unavailable"},
         )
 
-    def state(self, executable, item, operation, facts):
+    def state(self, executable, item, operation, facts, previous_request=None):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             (root / "items").mkdir()
@@ -85,13 +92,15 @@ class DispatchParity(unittest.TestCase):
             path = root / "items/job.yaml"
             original = json.dumps(item, ensure_ascii=False)
             path.write_text(original)
+            request_path = root / "requests/job.json"
+            if previous_request is not None:
+                request_path.write_text(json.dumps(previous_request))
             request = {"operation": operation, "facts": facts, "now": NOW}
             result = self.invoke([*executable, str(path)], request)
             after = json.loads(
                 subprocess.check_output(["yq", "-o=json", ".", str(path)])
             )
             response = json.loads(result.stdout) if result.returncode == 0 else None
-            request_path = root / "requests/job.json"
             launch = (
                 json.loads(request_path.read_text()) if request_path.exists() else None
             )
@@ -129,6 +138,77 @@ class DispatchParity(unittest.TestCase):
                 },
                 "approval",
                 {},
+            ),
+            "cancel after approval": (
+                {
+                    **base,
+                    "attempts": [
+                        {"result": "planned"},
+                        {"result": "approved"},
+                        {"result": "plan_cancelled"},
+                    ],
+                },
+                "prepare_launch",
+                launch,
+            ),
+            "revoked approval": (
+                {
+                    **base,
+                    "attempts": [
+                        {"result": "planned"},
+                        {"result": "approved"},
+                        {"result": "approval_revoked"},
+                    ],
+                },
+                "prepare_launch",
+                launch,
+            ),
+            "replanned after cancellation": (
+                {
+                    **base,
+                    "attempts": [
+                        {"result": "planned"},
+                        {"result": "approved"},
+                        {"result": "plan_cancelled"},
+                        {"result": "approval_revoked"},
+                        {"result": "planned"},
+                        {"result": "approved"},
+                    ],
+                },
+                "prepare_launch",
+                launch,
+            ),
+            "previous unresolved request": (
+                running,
+                "handoff",
+                {
+                    "request": "explicit",
+                    "current": "blocked",
+                    "included_today": False,
+                    "actor": "本人",
+                    "action": "確認する",
+                },
+            ),
+            "previous request cancelled": (
+                running,
+                "handoff",
+                {"request": "cancelled", "current": "blocked", "included_today": False},
+            ),
+            "previous request unknown": (
+                running,
+                "handoff",
+                {
+                    "request": "unknown",
+                    "current": "unknown",
+                    "included_today": False,
+                    "actor": "本人",
+                    "action": "確認する",
+                },
+            ),
+            "previous request already included": (
+                running,
+                "handoff",
+                {"request": "explicit", "current": "blocked", "included_today": True},
             ),
             "launch": (planned, "prepare_launch", launch),
             "autonomy unavailable": (
@@ -181,11 +261,50 @@ class DispatchParity(unittest.TestCase):
                     "exclude unconfirmed",
                     "missing discovery",
                     "continuation denied",
+                    "cancel after approval",
+                    "revoked approval",
                 }
                 self.assertEqual(old[0], not rejected)
                 if rejected:
                     self.assertEqual(old[2], item)
                     self.assertIsNone(old[3])
+
+    def test_existing_request_and_history(self):
+        item = {
+            "key": "gh:org/app#7",
+            "status": "running",
+            "worker_thread": "worker",
+            "kind": "research",
+            "attempts": [
+                {"result": "launched", "date": "2026-12-17T08:00:00+09:00"},
+                {
+                    "result": "continue_sent",
+                    "date": "2026-12-17T09:00:00+09:00",
+                    "note": "resume ref=old 種類=research",
+                },
+            ],
+        }
+        facts = {
+            "reason": "resume",
+            "ref": "old",
+            "turn": "finished",
+            "turn_ended_at": "2026-12-17T08:30:00+09:00",
+            "max_continues": 2,
+        }
+        request = {"taskId": "org/app#7", "documentRefs": ["/example/task.md"]}
+        script = SCRIPTS / "task-dispatch/references/dispatch-state.py"
+        old = self.state(
+            ["python3", str(script)], item, "preview_continue", facts, request
+        )
+        new = self.state(
+            [CREW, "dispatch-state"], item, "preview_continue", facts, request
+        )
+        self.assertEqual(old, new)
+        self.assertTrue(old[0])
+        self.assertEqual(
+            old[1], {"result": "confirm_delivery", "last_kind": "research"}
+        )
+        self.assertEqual(old[2], item)
 
 
 if __name__ == "__main__":
