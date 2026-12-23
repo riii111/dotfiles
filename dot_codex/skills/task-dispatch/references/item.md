@@ -39,22 +39,22 @@ projectIdは実装先から選び、documentRefsにはIssueのURLを残す。
 - 実装は既定の `draft_pr` なら独立レビュー・必須検証・CI成功を確認したDraft PRまで。
   通知条件付きの許可は `draft_pr` を指定し、条件を決定メモに残す。
 - 実装・検証までなら `implementation` を指定する。
-  workerは検証とcommitの報告で止め、続行を送らずPR作成の判断待ちにする。
+  workerは検証とcommitの報告で止め、PR作成の判断待ちにする。
 
 ## status
 
 - `discovered` は未判定、`ready` は起動可能、`running` は起動済みでPRなし。
 - `needs_decision` は人の判断待ち。
-  本人はAppでworkerに直接、Issue・PRのコメント、または予定のスレッドで答える。
+  委任中の返事は元の親のチャットで、予定への回答は[承認手順](launch.md#承認)で扱う。
 - `review_ready` はPRあり、`done` はIssueのcloseかPRのmerge。
 
-変更は[照合](state-tool.md#照合)、[着手判定](plan.md#着手できるか判断する)、[起動](launch.md)、[続行](continue.md)、[報告への返事](schedule.md#報告のスレッドへの返事)に限る。
+変更は[照合](state-tool.md#照合)、[着手判定](plan.md#着手できるか判断する)、[起動](launch.md)、[報告への返事](schedule.md#報告のスレッドへの返事)に限る。
 [終了した定時親](state-tool.md#終了した定時親)の担当を履歴に移すか、本人がworker不在を確認し、未解決の起動・送達がない場合に `worker_thread` を空にする。
 
 ### PRのある項目
 
 open PRはDraftを含め `review_ready` とし、候補の優先度を最低にする。
-[明示された引き継ぎ](continue.md)を除き続行もAppでの確認依頼もせず、merge・closeだけ追う。
+[明示された引き継ぎ](launch.md#okの受け取り方)を除き、merge・closeを追う。
 [朝の報告](digest.md#朝の報告)ではworkerの最終回答とPR・CIで完了を確認する。
 
 ## attempts
@@ -67,5 +67,5 @@ open PRはDraftを含め `review_ready` とし、候補の優先度を最低に�
   追加分・回答・指定・引き継ぎ・積み先・モデルは[予定](plan.md#明日の予定を作成する)と[承認](launch.md#承認)の表記を使う。
 - `approved` は本人のOK（通常はnoteなし）。
   `plan_cancelled` は予定を閉じた理由、`approval_revoked` はOKを取り消した理由を書く。
-- [台帳処理](state-tool.md)が起動直前に `launch_requested` と `running`、続行の送信直前に `continue_sent` を記録する。
+- [台帳処理](state-tool.md)が起動直前に `launch_requested` と `running` を記録する。
 - `launched` は起動を確認したthreadId、`failed` は「起動」「照合」「送信」のいずれかで始めて失敗理由を書く。

@@ -22,7 +22,7 @@ harnexus-crew dispatch-state ~/agent-desk/items/<file>.yaml < <入力JSON>
 - `pr` は `open`・`closed`・`merged`・`none`。
 - 旧形式で担当が空の `running` は `harnexus-crew state --request requests/<file>.json` で `launch_state` を確認する。
   `workerThreadId` があれば `launched` と `worker_thread`、保留中は `pending`、両方なければ `absent`。
-- [定時親の対象](#定時親の対象)の担当の停止や完了は親の報告で扱い、旧形式の `turn`・`resumed` による状態変更や続行はしない。
+- [定時親の対象](#定時親の対象)の停止や完了は親の報告で扱い、旧形式の `turn`・`resumed` で状態を変更しない。
   親の終了後は[終了した定時親](#終了した定時親)に従う。
 - 担当のいる `running` は `read_thread` で最新1ターンを出力なしで読み、idleだけで停止と判断しない。
   `turn` は進行中なら `active`、次の4種は `detail` も1行で渡し、ほかの最終回答は `stopped`。
@@ -32,7 +32,8 @@ harnexus-crew dispatch-state ~/agent-desk/items/<file>.yaml < <入力JSON>
   - `notification` はメンション・レビュー依頼を避けた通知条件とDraft PR作成の判断待ち
 - PRなし・close済みの `needs_decision` に担当がいれば、最後の判断待ち以降のターン開始を `resumed` に `yes` / `no` で渡す。
 
-`result` が `stopped` なら続行候補とする。
+旧形式の担当が残る項目は `stopped` を含め未確認として本人に示す。
+[担当を外す条件](item.md#status)を満たすまで、再判定・送信・新規起動を保留する。
 予定作成時は[着手判定](plan.md#着手できるか判断する)の結果も記録する。
 
 ## 結果不明の照合
@@ -43,11 +44,13 @@ harnexus-crew dispatch-state ~/agent-desk/items/<file>.yaml < <入力JSON>
   親があれば `harnexus-crew state --parent <ID> --generation <世代>` と `harnexus autonomy history <ID>` も確認する。
   同じ依頼の成功が確定すれば未記録の担当IDと `launched` を補い、起動結果だけで判断待ちなら元の進行状態に戻す。
   記録なしだけで未起動とはみなさない。
-- 続行は `continue_sent` の時刻・理由・refと送信先の受信履歴を照合し、受理済みなら[受理後の状態](continue.md#送信)にする。
+- 過去の `continue_sent` は時刻・理由・refと送信先の受信履歴を照合する。
+  後から受理が判明しても送達以外の判断待ちは残す。
+  送達だけが判断待ちならopen PRありは `review_ready`、ほかは `running` に戻し、変更を `status` に記録して最新ターンを照合する。
 - 予約作成はAppの登録一覧で対象project・指示・日時が一致する新規登録を特定し、IDを補う。
 
 判明した結果を履歴に残し、拒否・未実行も自動再試行しない。
-不明な分だけ占有を維持して本人に確認を頼み、再判定・続行・別の親からの起動を止める。
+不明な分だけ占有を維持して本人に確認を頼み、再判定・送信・別の親からの起動を止める。
 
 ## 定時親の対象
 
@@ -86,7 +89,7 @@ PRなしの `running` は担当を残したまま[照合](#照合)に `research`
 
 - `request` は明示依頼 `explicit`、自動承認のみ `automatic`、取り消し `cancelled`、不明 `unknown`。
 - `current` は停止 `blocked`、再開・進行中 `active`、復旧・完了 `resolved`、不明 `unknown`。
-- `included_today` は今回の起動・続行の報告に既出かを示す真偽値。
+- `included_today` は今回の報告に既出かを示す真偽値。
 - 掲載候補は次の担当 `actor` と操作 `action` を各1行で渡す。
   不明なら状態を確認する人と操作を示す。
 
@@ -110,13 +113,3 @@ CrewはprojectとtaskIdで起動を識別する。
 サンドボックス外での起動が拒否されたら、`launch_denied` の `facts.requested_at` に直前の `prepare_launch` の `now` を渡す。
 同じ起動に `failed` とAppでの確認事項を記録し、`needs_decision` にする。
 記録に失敗してもその回の起動・送信は再開しない。
-
-## 続行
-
-[続行の理由](continue.md)ごとに `reason`、`ref`、`max_continues` を渡す。
-`turn` は `active` か `finished`、後者は終了時刻 `turn_ended_at` も渡す。
-
-- `preview_continue` は予定用の判定だけを返す。
-- `continue` は判定を返し、`no_progress`・`confirm_delivery`・`limit` では `detail` の内容と `needs_decision` を記録する。
-- `prepare_continue` には `eligible: true`、直前の照合による `autonomy_clear: true` と全理由の配列 `reasons` を渡す。
-  終了コード0でも全件 `send` 以外は記録されず、送信しない。

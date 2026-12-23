@@ -16,7 +16,6 @@
 ├── runs/
 │   ├── <日付>-plan.md            # 明日の予定
 │   ├── <日付>-picker.json        # 選択画面の候補
-│   ├── <日付>-report.md          # 朝の報告
 │   └── <日付>-maintenance.md     # 後始末の失敗
 └── .lock/started_at              # 実行の重複を防ぐlockと開始時刻
 ```
