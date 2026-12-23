@@ -45,7 +45,7 @@ launch_generation: "" # 定時親の登録世代
 launch_keys: []   # この親に選んだ台帳キー
 launch_started_at: "" # この実行での準備開始時刻
 immediate: []     # 即時起動ごとの親・世代・対象・開始時刻
-plan_reply: ""    # 現行予定への返事の時刻
+plan_reply: ""    # 同じ早朝分への返事の時刻
 no_reply: false
 amount: ""        # 量の指定
 ```
