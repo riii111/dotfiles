@@ -5,9 +5,8 @@
 Codexのreviewerは`codex_app__send_message_to_thread`を使う。
 Cursorのreviewerはホスト提供の`send_message_to_thread`を使い、Appの承認と送信の受理を確認する。
 
-自律委任では下記の送信手順に従い、reviewerは登録された親を`parentThreadId`、起動元のworkerを`threadId`に指定する。
-Cursorのreviewerはホスト提供の`autonomy_event`を使う。
-それ以外のreviewerは`harnexus autonomy event`を使う。
+自律委任では下記の送信手順に従い、指定された返却先の `threadId` と `reviewId` に `prompt` と `review` を加える。
+`review` には `base`・`head`・`verdict`・`findingIds`・`evidence` を含める。
 
 workerは結果の送信元とbase・headを依頼と照合し、現在のHEADが固定headと一致することも確かめる。
 照合できなければ結果を採用しない。
@@ -17,8 +16,8 @@ reviewerが固定版を確かめられない場合は判定を保留し、依頼
 
 ## 自律委任の送信
 
-workerもreviewerも起動時の許可・世代で直属の依頼元に返す。
-操作ごとのeventIdと入力を送信前に記録する。
-`not_sent` だけ同じ世代・宛先・eventId・入力で再試行できる。
-`pending`・`unknown` は受領記録で照合し、再送しない。
+workerは `threadId` と `prompt`、reviewerは指定された `threadId`・`reviewId` と `prompt`・`review` を送る。
+Cursorはホストの `autonomy_send`、それ以外はJSONを本人所有・権限0600・128 KiB以下の `.json` ファイルに保存し、絶対パスで `harnexus autonomy send --request /absolute/file.json` に渡す。
+送信者・委任関係・有効な世代・方向・レビュー登録と重複はホストが照合する。
+再試行は同じファイルと内容を使い、送達不明なら再送せず履歴で照合する。
 停止・世代違い・返却不能なら通常送信に切り替えず停止する。

@@ -47,6 +47,10 @@ T3 Codeでは`t3_thread_wait`・`t3_thread_read`・`t3_thread_send`を使う。
 idleやtimeoutだけで停止と判断せず、結果の受取方法を変えない。
 指摘対応はworkerとreviewerに任せ、[最終判定](references/merge-evidence.md#独立レビューの最終判定)の対象版を照合する。
 原文は記録の不足・矛盾、失敗調査、本人の詳細要求時だけ、最新1ターン・出力なしから読む。
+レビュー返却の受理後もworkerの次のターンを確認する。
+起動に失敗したら、reviewerの最終回答とworkerのエラーを照合し、原因と復旧先のworker IDを管理元に記録する。
+モデル設定が原因なら、起動記録から変更前のモデルと推論強度を確認し、許可の範囲で同じworkerを元の設定で再開する。
+結果は再送せず、workerがreviewerの最終回答から対象版の判定を回収したことを確認する。
 追加指示は最終回答・明示エラー・履歴の進行から分かる不足に限る。
 相談は経路や再開を問わず[相談の判断](references/consultation.md)に従う。
 

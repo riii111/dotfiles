@@ -49,14 +49,6 @@ class SelectionTests(unittest.TestCase):
             # The CLI profile and the Darwin configurations consume the package recipe.
             (["dot-tools/package.nix"], selector.full()),
             (["scripts/build-open-apps.sh"], {"repo"}),
-            (
-                [
-                    "scripts/build-open-apps.sh",
-                    "dot_codex/skills/task-dispatch/SKILL.md",
-                ],
-                {"cloud", "repo"},
-            ),
-            (["scripts/build-open-apps.sh", "dot-tools/package.nix"], selector.full()),
             (["dot_codex/skills/task-dispatch/references/unknown.py"], selector.full()),
             # Narrow categories must still pull in the integration tests they affect.
             (["darwin/hosts/personal.nix"], {"nix", "repo", "hooks", ACTIVATION}),

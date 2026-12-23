@@ -22,6 +22,18 @@ async fn pre_tool_use_output(
   }
   let bash = name == "Bash"
   guard bash || name.has_prefix("mcp__") else { return None }
+  if name == "mcp__codex_app__send_message_to_thread" ||
+    name == "mcp__codex_link__send_message_to_thread" {
+    if event is { "tool_input": { "prompt": String(prompt), .. } as input, .. } &&
+      prompt.trim_start().has_prefix("$task-review-cycle") &&
+      (input is { "model": _, .. } || input is { "thinking": _, .. }) {
+      return Some(
+        pre_tool_use_decision(
+          "deny", "レビュー返却で宛先の model・thinking は変更できません。再送せず、結果と拒否理由を最終回答に残してください。",
+        ),
+      )
+    }
+  }
   let codex = options.contains("--codex")
   let verdicts : Array[Verdict] = []
   let add = (decision : (String, String)?) => {
