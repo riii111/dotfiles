@@ -1,5 +1,32 @@
 # レビューとPR headの記録
 
+## レビュー判定と指摘
+
+自律委任では `harnexus-crew state --request <依頼JSON>` で依頼単位の方式を確認する。
+`reviewProtocol: 1` の依頼は、返却イベントとともにホストへ判定が保存される。
+同じstateの `parentThreadId`・`autonomyGeneration`・`autonomyReturnEventId` を、ホストの `review-status` に次の形式で渡して照会する。
+
+```json
+{"parentThreadId":"<親ID>","generation":"<世代>","eventId":"<autonomyReturnEventId>"}
+```
+
+このJSONを `harnexus autonomy review-status` の標準入力に渡す。
+返却の送信元・依頼回・親世代・担当・base・headと送達をstateおよび現在のHEADと照合し、保存された判定と指摘IDを確認する。
+`harnexus-crew review-status --task <タスクID> --worker <WorkerのスレッドID> --head <完全なSHA>` でも指摘の採否・解決を含めた合否を確認する。
+この依頼ではWorkerによる `review-metrics record` の二重記録は不要。
+登録・照会の失敗、結果不明、未送達、記録不足、世代やIDの不一致は未確認とし、旧方式の合格を使わない。
+同じSHAでも再依頼は新しい依頼回として扱い、前回の合格を使わない。
+
+各指摘の採否・解決状況は判定と別に、`harnexus-crew review-record --help` に従いサンドボックス外で記録する。
+新方式では `state --request` にある元の依頼の `autonomyReturnEventId` を `--review-event` に指定し、変更ごとに新しい `--event` を使う。
+同一操作の再試行は同じIDと内容を使い、元の指摘ID・base・headを維持する。
+再レビュー前に未判断の指摘も `unknown` で記録する。
+
+旧依頼・通常委任・Cloudは従来どおり、各回の送信元と対象版を照合した後に `review-metrics record` を実行する。
+新たな自律レビューではホストの `review-capabilities` が未対応を明示した場合だけ旧方式を使い、通信障害や結果不明を旧版とみなさない。
+
+## 計測とPR head
+
 `review-metrics` の標準入力にJSONを渡す。
 共通項目は次の通り。
 
@@ -8,7 +35,7 @@
 - 時刻は自動記録に任せる。
   根拠のある過去の観測を復元するときだけ `at` にUnix時刻のミリ秒を指定する。
 
-各回の送信元と対象版を照合したら `review-metrics record` に共通項目と次を渡す。
+旧方式の `review-metrics record` には共通項目と次を渡す。
 
 - `reviewer` は照合した担当、`base` は完全な基点SHA
 - `verdict` は `lgtm`・`changes`・`pending` のいずれか
