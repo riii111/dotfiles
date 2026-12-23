@@ -12,7 +12,6 @@
 
 このJSONを `harnexus autonomy review-status` の標準入力に渡す。
 返却の送信元・依頼回・親世代・担当・base・headと送達をstateおよび現在のHEADと照合し、保存された判定と指摘IDを確認する。
-`harnexus-crew review-status --task <タスクID> --worker <WorkerのスレッドID> --head <完全なSHA>` でも指摘の採否・解決を含めた合否を確認する。
 この依頼ではWorkerによる `review-metrics record` の二重記録は不要。
 登録・照会の失敗、結果不明、未送達、記録不足、世代やIDの不一致は未確認とし、旧方式の合格を使わない。
 同じSHAでも再依頼は新しい依頼回として扱い、前回の合格を使わない。
@@ -21,6 +20,8 @@ Crewで依頼したローカルレビューでは、各指摘の採否・解決�
 新方式では `state --request` にある元の依頼の `autonomyReturnEventId` を `--review-event` に指定し、変更ごとに新しい `--event` を使う。
 同一操作の再試行は同じIDと内容を使い、元の指摘ID・base・headを維持する。
 再レビュー前に未判断の指摘も `unknown` で記録する。
+新方式では指摘の記録後、`harnexus-crew review-status --task-id <依頼のtaskId> --worker <WorkerのスレッドID> --head <完全なSHA>` で採否・解決を含む合否を確認する。
+指摘の記録が欠けると未確認になるため、記録してから再照合する。
 
 旧依頼・通常委任・Cloudは従来どおり、各回の送信元と対象版を照合した後に `review-metrics record` を実行する。
 Codex Cloudでは指摘とその対応もworkerチャットに残し、Crewの記録コマンドは使わない。
