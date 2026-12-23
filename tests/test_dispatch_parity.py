@@ -84,6 +84,42 @@ class DispatchParity(unittest.TestCase):
             {"unavailable"},
         )
 
+    def test_legacy_assignment_key_forms(self):
+        """Compare legacy assignment lookup, not reservation admission.
+
+        H4 2b3a48fd and C6 ccb49b04 reject surrounding spaces and
+        gh:manual:work at reservation admission; this legacy lookup accepts
+        both. Their reservation code is not executed by this test.
+        """
+        script = SCRIPTS / "task-orchestration/references/dispatch-check.py"
+        cases = {
+            "https://github.com/Org/App/issues/7/": "gh:org/app#7",
+            "GH:Org/App#7": "gh:org/app#7",
+            "org/app#007": None,
+            "  org/app#7  ": "gh:org/app#7",
+            "gh:manual:work": "manual:work",
+        }
+        for issue, key in cases.items():
+            with self.subTest(issue=issue):
+                rows = [
+                    {
+                        "active": True,
+                        "threadId": "fixture",
+                        "repositories": ["org/app"],
+                        "issues": [issue],
+                    }
+                ]
+                expected = {
+                    "owners": {key: ["fixture"]} if key else {},
+                    "unresolved": []
+                    if key
+                    else [{"threadId": "fixture", "issue": issue}],
+                }
+                for command in (["python3", str(script)], [CREW, "dispatch-check"]):
+                    result = self.invoke(command, rows)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(json.loads(result.stdout), expected)
+
     def state(self, executable, item, operation, facts, previous_request=None):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
