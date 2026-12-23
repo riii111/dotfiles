@@ -213,6 +213,37 @@ async test "the documented preflight command passes the combined hook" {
 }
 
 ///|
+async test "review replies preserve the recipient settings" {
+  let send = "mcp__codex_app__send_message_to_thread"
+  let reply = "$task-review-cycle\nLGTM"
+  for
+    input in (
+      [
+        { "prompt": reply, "model": "available-model" },
+        { "prompt": reply, "thinking": "high" },
+        { "prompt": "  " + reply, "model": "other", "thinking": "minimal" },
+      ] : Array[Json]) {
+    let event : Json = { "tool_name": send, "tool_input": input }
+    assert_eq(combined(event, ["--codex"]).map(pair => pair.0), Some("deny"))
+  }
+  for
+    event in (
+      [
+        { "tool_name": send, "tool_input": { "prompt": reply } },
+        {
+          "tool_name": send,
+          "tool_input": { "prompt": "設定変更", "model": "other" },
+        },
+        {
+          "tool_name": "mcp__codex_app__create_thread",
+          "tool_input": { "prompt": reply, "thinking": "high" },
+        },
+      ] : Array[Json]) {
+    assert_eq(combined(event, ["--codex"]), None)
+  }
+}
+
+///|
 async test "pre-tool-use runs each check on the tools its hook matched" {
   let comment : Json = {
     "tool_name": "mcp__github__add_issue_comment",

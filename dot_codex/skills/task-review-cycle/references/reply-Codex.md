@@ -4,8 +4,11 @@ Cursorのreviewerはホスト提供の`send_message_to_thread`を使ってくだ
 自律委任では元の許可・世代と固定eventIdを使い、直属のworkerに返してください。
 Cursorのreviewerはホスト提供の`autonomy_event`、それ以外は`harnexus autonomy event`を使ってください。
 reviewerは登録された親を`parentThreadId`、workerを`threadId`に指定してください。
-messageの先頭に $task-review-cycle を置き、対象SHA・判定・指摘・確認事項・検証結果を続けてください。
-送信が受理されたか確認してください。
+既存のworkerへの返却は再レビューも含めて `model` と `thinking` を省略してください。
+本人が指定した設定変更は返却と分けてください。
+promptの先頭に $task-review-cycle を置き、対象SHA・判定・指摘・確認事項・検証結果を続けてください。
+送信の受理状況を確認し、受理後や結果が不明なときも再送しないでください。
+受理後にworkerが起動できない場合に備え、最終回答にも宛先ID、受理状況とレビュー結果を残してください。
 通常のローカルCodexのworkerは、返信が届かないときにこのレビューの最終回答を読みます。
 送信が拒否された場合は再送せず、最終回答に対象のbase・headの完全なSHA、判定、指摘、確認事項、検証結果と未送信の理由を残してください。
 自律委任では指定の返却手順に従ってください。
