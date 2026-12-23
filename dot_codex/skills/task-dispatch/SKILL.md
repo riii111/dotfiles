@@ -43,7 +43,7 @@ Git管理外の [`~/agent-desk/`](README.md) で、指定された実行か[返�
 予定・起動・報告・その返事ではlock取得後に次を実行する。
 
 ```sh
-harnexus autonomy list | python3 ~/.codex/skills/task-orchestration/references/dispatch-check.py
+harnexus autonomy list | harnexus-crew dispatch-check
 ```
 
 `owners` のkeyはIssue側のリポジトリ・番号で大文字小文字を区別せず照合し、手動登録の別名も含める。

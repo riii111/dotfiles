@@ -5,7 +5,7 @@
 取得不能を `none` や `false` で補わない。
 
 ```sh
-python3 ~/.codex/skills/task-dispatch/references/dispatch-state.py ~/agent-desk/items/<file>.yaml < <入力JSON>
+harnexus-crew dispatch-state ~/agent-desk/items/<file>.yaml < <入力JSON>
 ```
 
 外部の照会・送信は呼び出し側が行う。
