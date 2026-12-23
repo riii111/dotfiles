@@ -25,7 +25,7 @@ workerの成果と相談は統括役の新しいターンで受ける。
 ローカルでは自律登録の `issues` にIssue側の `owner/repo#番号` を指定し、開始・再開時に照合する。
 
 ```sh
-harnexus autonomy list | python3 ~/.codex/skills/task-orchestration/references/dispatch-check.py
+harnexus autonomy list | harnexus-crew dispatch-check
 ```
 
 - 各keyの `owners` が自分のスレッドだけか確認する。

@@ -70,7 +70,7 @@ openかつ担当者0人と確認できた子孫を「未割当の追加候補」
 親子で同じ作業を重ねない。
 親の担当を外れた場合や子が他者に割り当てられた場合は前回の候補を引き継がない。
 
-`dispatch-purpose.py` に次のJSONを渡す。
+`harnexus-crew dispatch-purpose` に次のJSONを渡す。
 
 - `candidates` は `key`・`purpose`・`rank` を持つオブジェクトを優先順に並べた配列。
   `rank` はGitHub Projectの優先度・期限と依存関係で決め、小さい整数から並べる。
@@ -81,7 +81,7 @@ openかつ担当者0人と確認できた子孫を「未割当の追加候補」
   [本人の選択](launch.md#目的の選択)を検証するときだけ `selection` を加える。
 
 ```sh
-python3 ~/.codex/skills/task-dispatch/references/dispatch-purpose.py < <入力JSON>
+harnexus-crew dispatch-purpose < <入力JSON>
 ```
 
 推奨は `selected` だけに `planned` を記録し、積む場合はnoteに `積み先=<PR番号>` を足す。
