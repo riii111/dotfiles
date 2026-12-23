@@ -35,25 +35,43 @@ harnexus-crew dispatch-state ~/agent-desk/items/<file>.yaml < <入力JSON>
 `result` が `stopped` なら続行候補とする。
 予定作成時は[着手判定](plan.md#着手できるか判断する)の結果も記録する。
 
+## 結果不明の照合
+
+次回のlock取得後、未解決の操作（記録直後の中断を含む）を再送せず次の記録と突き合わせる。
+
+- 起動は保存した依頼と `harnexus-crew state --request <絶対パス>`、担当の実ターンを照合する。
+  親があれば `harnexus-crew state --parent <ID> --generation <世代>` と `harnexus autonomy history <ID>` も確認する。
+  同じ依頼の成功が確定すれば未記録の担当IDと `launched` を補い、起動結果だけで判断待ちなら元の進行状態に戻す。
+  記録なしだけで未起動とはみなさない。
+- 続行は `continue_sent` の時刻・理由・refと送信先の受信履歴を照合し、受理済みなら[受理後の状態](continue.md#送信)にする。
+- 予約作成はAppの登録一覧で対象project・指示・日時が一致する新規登録を特定し、IDを補う。
+
+判明した結果を履歴に残し、拒否・未実行も自動再試行しない。
+不明な分だけ占有を維持して本人に確認を頼み、再判定・続行・別の親からの起動を止める。
+
 ## 定時親の対象
 
-日別の `launch_keys` にあり、その実行の `launch_started_at` 以降に `launch_requested` を記録した項目を、親・世代・taskIdとCrewの起動記録で照合する。
+日別の早朝・即時それぞれの `launch_keys` にあり、その実行の `launch_started_at` 以降に `launch_requested` を記録した項目が対象。
+親・世代・taskIdとCrewの起動記録を照合する。
 準備に失敗した項目と、起動前の拒否が確定し `launch_denied` を記録した項目は除く。
 準備後に起動したか不明なら `absent` を渡さず占有を残す。
-過去の選択キーだけを理由に後の別の予定や起動を除外しない。
+履歴へ移した担当や過去の選択キーだけを理由に後の別の予定や起動を除外しない。
 対象や起動結果を特定できなければ保留する。
 
 ## 終了した定時親
 
-日別の元の親・世代を `status` と[共通の作業報告](../../task-orchestration/references/work-report.md#閲覧と判断)で照合する。
-世代不一致・取得不能・送達不明は未確認として占有を保ち、自動で再起動しない。
-同一世代の終了を確認したら担当と報告をCrewの記録と照合し、[照合](#照合)に従う。
-PRのない調査・実装の完了は成果と到達点を確認し、`research`・`implementation` の観測を渡す。
-未完了・失敗・報告不足は理由と次の確認を `next_action` に残し、`needs_decision` にする。
+日別の元の親・世代を `harnexus autonomy status <ID>`、[共通の作業報告](../../task-orchestration/references/work-report.md#閲覧と判断)、[起動記録と親履歴](#結果不明の照合)で照合する。
+次をすべて確認できるまで占有を保ち、不足を `next_action` に残す。
 
-古い親の終了は新しい世代への委任を許可しない。
-再計画では最新の台帳と本人の依頼・承認を確認し、過去の `launch_keys` を現在の担当とみなさない。
-既存担当の引き継ぎや `worker_thread` の解除は従来の本人確認を守る。
+- 同じ世代が終了し、同じtaskIdの担当本人も最新ターンを終了している。
+- 親の受理と依頼の到達点を、担当の最終回答・実在する調査資料やcommit・該当PRで確認できる。
+- 起動・相談・レビュー・返却・差し戻しに未解決の送達や進行中の作業がない。
+
+PRなしの `running` は担当を残したまま[照合](#照合)に `research` または実装・検証までなら `implementation` を渡す。
+`attempts` の `launched` を残し、`status` の理由に親・世代・taskId・担当ID・成果を記録して `worker_thread` を空にする。
+状態を維持するときも同じ形式で記録し、古いOKは閉じる。
+本人の新依頼があれば不在の申告を求めず、成果を決定メモに引き継ぎ、種類と到達点を更新して[再判定](plan.md#着手できるか判断する)する。
+終了だけで次の依頼を承認しない。
 
 ## 予定と自律委任
 
@@ -85,6 +103,9 @@ PRのない調査・実装の完了は成果と到達点を確認し、`research
 手動依頼の参照先がなければ[決定メモ](launch.md#決めたことのメモ)に依頼内容を残す。
 `prepare_launch` が台帳と同名の `requests/<file>.json` に[起動依頼](../../task-session-launch/references/request.md)を保存する。
 終了コード0かつ `result` が `prepared` のときだけ起動する。
+CrewはprojectとtaskIdで起動を識別する。
+履歴に移した担当と重なる新依頼では、生成された依頼の `taskId` だけに今回の `launch_requested` の日時（数字のみ）をハイフンで付け、未使用を確認する。
+そのIDを起動・報告・照合で固定し、結果不明や拒否を別IDで再試行しない。
 
 サンドボックス外での起動が拒否されたら、`launch_denied` の `facts.requested_at` に直前の `prepare_launch` の `now` を渡す。
 同じ起動に `failed` とAppでの確認事項を記録し、`needs_decision` にする。

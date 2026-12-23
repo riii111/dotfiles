@@ -17,9 +17,7 @@ sources:
     add:                    # クエリ外から加えるIssue。省略可
       - org/repo#456
 limits:
-  max_waiting_reviews: 3
   max_continues: 2          # 同じ理由での続行上限
-  max_questions_per_plan: 3 # 予定ごとの問いの上限
   run_minutes: 30           # 1回の制限時間
 schedule:
   plan_at: "17:00"          # Calendar無効時と退勤時刻の返事待ち
@@ -31,7 +29,7 @@ calendar:
 `query` は `gh search issues` にそのまま渡し、本人担当の検索結果から[未割当の子Issue](plan.md#候補を台帳に追加する)もたどる。
 `add` は `<owner>/<repo>#<番号>` で指定する。
 案件名と親Issueは[書き方](digest.md#書き方)、優先順は[予定作成](plan.md#明日の予定を作成する)に従う。
-`max_waiting_reviews` は[新規起動の枠](launch.md#新規起動する件数)、`max_continues` は[続行](continue.md)に使う。
+`max_continues` は[続行](continue.md)に使う。
 
 ## 実行の時刻
 

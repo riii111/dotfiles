@@ -13,7 +13,7 @@ Git管理外の [`~/agent-desk/`](README.md) で、指定された実行か[返�
 [設定と時刻](references/config.md)に従い、手動でも登録と同じ `skills.dispatch` を使う。
 定期実行は毎回新しいCodexスレッドで動き、通知はAppに任せる。
 
-- 22時〜翌5時のGitHub書き込みを避け、新規起動は早朝だけとする。
+- 22時〜翌5時のGitHub書き込みを避け、新規起動は原則早朝とする。
   起動・実装・レビューはtask-session-launch・task-worker・task-review-cycleに従う。
 - 後から変えにくい判断は予定で聞き、その項目だけ返事まで起動を待つ。
   ほかは可能な限りworkerが暫定で決め、朝の報告で選択肢を示す。
@@ -28,13 +28,14 @@ Git管理外の [`~/agent-desk/`](README.md) で、指定された実行か[返�
 本人（owner）は `gh` にログイン中のアカウントとする。
 
 全実行で `.lock/` をmkdirで作り、`.lock/started_at` に現在時刻を書く。
-取得できなければ待たず、次のように処理する。
+返事の処理が競合したら2秒間隔で3回までmkdirを再試行し、取れなければ変更せず再度の返事を頼む。
+取得後に日別記録・予定・台帳・委任状況を読み直す。
+返事以外で取得できなければ次のように処理する。
 
-- 開始から `limits.run_minutes` の2倍を過ぎていれば作り直す。
+- 開始から `limits.run_minutes` の2倍を過ぎ、前の実行の終了を確認できた場合だけ作り直す。
   前回の実行が残っていたと記録し、その回は起動・送信しない。
 - それ以外は記録せず終了する。
-  返事への対応では、少し後に再度返事するよう伝える。
-  予定作成では[予約を10分後へ移す](references/schedule.md#scheduled-taskの扱い)。
+  定時の予定作成では[予約を10分後へ移す](references/schedule.md#scheduled-taskの扱い)。
 
 `limits.run_minutes` 分を過ぎたら新しい項目に手を付けず記録に進む。
 
@@ -57,6 +58,7 @@ harnexus autonomy list | harnexus-crew dispatch-check
 
 ## 実行別の手順
 
+返事も含め[結果不明の照合](references/state-tool.md#結果不明の照合)を先に行う。
 `報告`・`予定`・`起動` はまず `items/` と日別の定時親の記録を読む。
 読めない項目は記録して飛ばし、`done` 以外はGitHubとworkerの状態を[照合](references/state-tool.md#照合)する。
 照合中は[続行](references/continue.md)の理由を確認するだけで送信しない。
@@ -72,21 +74,22 @@ harnexus autonomy list | harnexus-crew dispatch-check
 
 ### 返事への対応
 
-[報告](references/schedule.md#報告のスレッドへの返事)・[退勤予定](references/schedule.md#退勤予定のスレッドへの返事)・[予定](references/launch.md#承認)のスレッドでのみ受ける。
+[報告](references/schedule.md#報告のスレッドへの返事)・[退勤予定](references/schedule.md#退勤予定のスレッドへの返事)・[予定](references/launch.md#承認)の各スレッドで受ける。
+別スレッドからも[現行予定を特定した返事](references/launch.md#okの受け取り方)を受ける。
 予定への「選んだ」は[選択画面の確定](references/picker.md#確定)に従う。
-起動・続行は翌早朝に任せる。
+本人が「今から」などと明示した対象だけ[即時起動](references/launch.md#即時起動)し、ほかは翌早朝に任せる。
 
 ## 記録と終了
 
 保留・失敗を含む履歴を [attempts](references/item.md#attempts) に残す。
 後始末以外の項目外の問題は `runs/<日付>-plan.md` の `## そのほか` に記し、遂行に影響する分だけ朝に伝える。
-早朝と返事では予定の本文を書き換えない。
+早朝と返事では「本人の依頼」への追記以外は予定の本文を書き換えない。
 
 報告は[画面の有無](references/morning.md)に応じて返し、退勤予定は書いた本文だけを返す。
 予定は[画面の有無に応じた案内](references/digest.md#スレッドでのやりとり)を返す。
 早朝は起動・送信件数、返事には対応を短く返す。
 
-途中で止まっても記録を済ませ、取得したlockを消す。
+途中で止まっても記録を済ませ、自分が取得したlockだけを開始時刻と照合して消す。
 無人でも承認されるよう `rm ~/agent-desk/.lock/started_at` と `rmdir ~/agent-desk/.lock` を別々に絶対パスで実行する。
 
 ## 安全上の制約

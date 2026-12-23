@@ -5,7 +5,8 @@
 朝の報告前に次を行う。
 
 1. 前日以前の `days/<日付>.yaml` の `plan_task` は `automation_update` で削除する。
-   `plan_thread` は `set_thread_archived` でアーカイブする。
+   `plan_thread` は `immediate` の親と兼ねていなければ `set_thread_archived` でアーカイブする。
+   兼任時は即時親の記録とともに残す。
    `launch_thread` に世代がある場合は `harnexus autonomy status <ID>` で照合し、同じ世代が稼働中ならアーカイブしない。
    停止・期限切れでも共通報告の参照にIDと世代を残す。
    世代不一致・取得不能・登録結果不明ならアーカイブせず調査する。
@@ -43,6 +44,8 @@ launch_thread: "" # 早朝のスレッドID
 launch_generation: "" # 定時親の登録世代
 launch_keys: []   # この親に選んだ台帳キー
 launch_started_at: "" # この実行での準備開始時刻
+immediate: []     # 即時起動ごとの親・世代・対象・開始時刻
+plan_reply: ""    # 現行予定への返事の時刻
 no_reply: false
 amount: ""        # 量の指定
 ```
@@ -77,7 +80,7 @@ Claudeではこの操作と `set_thread_archived` に `mcp__codex_link__` を付
   Claudeの `runSettings` には `model` と `reasoningEffort` を渡す。
   同じ設定の `target` に `type: project` と `projectId`、`executionEnvironment` に `local` を指定する。
   確定したIDをすぐ書く。
-  作成結果不明なら作り直さず `## そのほか` に書き、Appでの確認を求める。
+  作成結果不明なら作り直さず `## そのほか` に書き、[次回照合](state-tool.md#結果不明の照合)に回す。
 - 予定作成時にlockを取れなければ自身の時刻を10分後へ移して終了する。
   手動で予定を作った場合は当日の未実行の予約を取り消す。
   通常は翌朝の削除まで `plan_task` を残す。
@@ -86,4 +89,4 @@ Claudeではこの操作と `set_thread_archived` に `mcp__codex_link__` を付
 
 `CODEX_THREAD_ID` を予定作成では時間切れでも `plan_thread`、早朝では[親の準備](launch.md#起動の手順)時に `launch_thread` に記す。
 定時親のID・世代・対象は日付をまたいで保持する。
-予定と旧形式の早朝スレッドは翌朝の[後始末](#前日以前の後始末)でアーカイブする。
+即時親を兼ねない予定と旧形式の早朝スレッドは翌朝の[後始末](#前日以前の後始末)でアーカイブする。

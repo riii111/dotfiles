@@ -48,7 +48,7 @@ harnexus-desk-dispatch-picker ~/agent-desk/runs/<日付>-picker.json
    外れた項目と理由を返し、代替は加えない。
 3. 残ったキーだけを `selection.keys` に、残った件数を `selection.count` にして[目的の選択](launch.md#目的の選択)を検証する。
    残りがなければ新たに承認しない。
-   枠超過や検証失敗は変更せず確認する。
+   検証失敗は変更せず確認する。
 4. 検証成功後に限り、[目的の選択](launch.md#目的の選択)と同じく未予定分に `planned`（`launch 追加分`）、選択分に `approved` を記録する。
    未割当は `approved` のnoteを `担当外でOK` とし、積み先があれば予定に残す。
    既存の承認・個別委任・続行を維持し、選ばなかった未承認の推奨は承認しない。

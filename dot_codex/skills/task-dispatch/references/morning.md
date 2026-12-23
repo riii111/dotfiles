@@ -6,7 +6,7 @@
 
 ## 定時親の報告
 
-日別の親と世代ごとに[共通の作業報告](../../task-orchestration/references/work-report.md#閲覧と判断)を案内する。
+日別の早朝・即時の親と世代ごとに[共通の作業報告](../../task-orchestration/references/work-report.md#閲覧と判断)を案内する。
 [定時親の対象](state-tool.md#定時親の対象)は旧形式の朝報に重複掲載せず、旧朝報から直接送信・続行しない。
 起動前の失敗など共通報告にないものは、台帳の状態と確認が必要な点を朝報に残す。
 

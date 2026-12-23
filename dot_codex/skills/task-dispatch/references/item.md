@@ -26,7 +26,7 @@ attempts: []
 
 既定は実装（`implementation`）。
 調査（`research`）はローカルのファイルで返す。
-予定か報告のスレッドで[本人が指定](launch.md#okの受け取り方)したときだけ変更する。
+[本人が指定](launch.md#okの受け取り方)したときだけ変更する。
 
 ## implementation_repo
 
@@ -49,7 +49,7 @@ projectIdは実装先から選び、documentRefsにはIssueのURLを残す。
 - `review_ready` はPRあり、`done` はIssueのcloseかPRのmerge。
 
 変更は[照合](state-tool.md#照合)、[着手判定](plan.md#着手できるか判断する)、[起動](launch.md)、[続行](continue.md)、[報告への返事](schedule.md#報告のスレッドへの返事)に限る。
-本人がスレッドでworkerがないと伝えた場合だけ `worker_thread` を空にする。
+[終了した定時親](state-tool.md#終了した定時親)の担当を履歴に移すか、本人がworker不在を確認し、未解決の起動・送達がない場合に `worker_thread` を空にする。
 
 ### PRのある項目
 
