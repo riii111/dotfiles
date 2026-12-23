@@ -1,0 +1,192 @@
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = ROOT / "dot_codex/skills"
+NOW = "2026-12-18T08:00:00+09:00"
+CREW = os.environ.get("DISPATCH_PARITY_CREW", shutil.which("harnexus-crew"))
+
+
+@unittest.skipUnless(CREW and shutil.which("yq"), "harnexus-crew and yq required")
+class DispatchParity(unittest.TestCase):
+    def invoke(self, command, data):
+        return subprocess.run(
+            command, input=json.dumps(data), text=True, capture_output=True
+        )
+
+    def compare_filter(self, name, script, cases, invalid):
+        for label, data in cases.items():
+            with self.subTest(case=label):
+                old = self.invoke(["python3", str(script)], data)
+                new = self.invoke([CREW, name], data)
+                self.assertEqual(old.returncode == 0, label not in invalid, old.stderr)
+                self.assertEqual(
+                    old.returncode == 0, new.returncode == 0, (old.stderr, new.stderr)
+                )
+                if old.returncode == 0:
+                    self.assertEqual(json.loads(old.stdout), json.loads(new.stdout))
+                else:
+                    self.assertFalse(old.stdout or new.stdout)
+
+    def test_purpose(self):
+        candidates = [
+            {"key": "a", "purpose": "auth", "rank": 0},
+            {"key": "b", "purpose": "auth", "rank": 0},
+            {"key": "c", "purpose": "pay", "rank": 1},
+            {"key": "d", "purpose": "auth", "rank": 2},
+        ]
+        data = {"candidates": candidates, "limit": 3}
+        self.compare_filter(
+            "dispatch-purpose",
+            SCRIPTS / "task-dispatch/references/dispatch-purpose.py",
+            {
+                "default": data,
+                "empty": {"candidates": [], "limit": 3},
+                "selection": {**data, "selection": {"keys": ["a", "c"], "count": 2}},
+                "too many": {
+                    **data,
+                    "selection": {"purposes": ["auth", "pay"], "count": 4},
+                },
+                "duplicate": {**data, "selection": {"keys": ["a", "a"], "count": 2}},
+            },
+            {"too many", "duplicate"},
+        )
+
+    def test_autonomy_assignments(self):
+        active = {
+            "active": True,
+            "threadId": "parent",
+            "repositories": ["org/app"],
+            "issues": ["#7", "manual:job"],
+        }
+        self.compare_filter(
+            "dispatch-check",
+            SCRIPTS / "task-orchestration/references/dispatch-check.py",
+            {
+                "active": [active],
+                "stopped": [{**active, "active": False}],
+                "ambiguous": [{**active, "repositories": ["org/app", "org/other"]}],
+                "conflict": [active, {**active, "threadId": "other"}],
+                "unavailable": {"outcome": "tool_error"},
+            },
+            {"unavailable"},
+        )
+
+    def state(self, executable, item, operation, facts):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "items").mkdir()
+            (root / "requests").mkdir()
+            path = root / "items/job.yaml"
+            original = json.dumps(item, ensure_ascii=False)
+            path.write_text(original)
+            request = {"operation": operation, "facts": facts, "now": NOW}
+            result = self.invoke([*executable, str(path)], request)
+            after = json.loads(
+                subprocess.check_output(["yq", "-o=json", ".", str(path)])
+            )
+            response = json.loads(result.stdout) if result.returncode == 0 else None
+            request_path = root / "requests/job.json"
+            launch = (
+                json.loads(request_path.read_text()) if request_path.exists() else None
+            )
+            if response and "request" in response:
+                response["request"] = "<request>"
+            if launch:
+                launch["documentRefs"] = [
+                    "<morning-result>" if ref.endswith("/morning-result.md") else ref
+                    for ref in launch["documentRefs"]
+                ]
+            return result.returncode == 0, response, after, launch
+
+    def test_state(self):
+        base = {"key": "gh:org/app#7", "status": "ready", "attempts": []}
+        planned = {**base, "attempts": [{"result": "planned"}, {"result": "approved"}]}
+        launch = {
+            "checks_passed": True,
+            "autonomy_clear": True,
+            "project_id": "project",
+            "display_name": "Sample",
+            "umbrella": "",
+        }
+        running = {**base, "status": "running", "worker_thread": "worker"}
+        cases = {
+            "planned and approved": (planned, "approval", {}),
+            "cancelled": (
+                {
+                    **base,
+                    "attempts": [
+                        {"result": "planned"},
+                        {"result": "approved"},
+                        {"result": "plan_cancelled"},
+                        {"result": "approval_revoked"},
+                    ],
+                },
+                "approval",
+                {},
+            ),
+            "launch": (planned, "prepare_launch", launch),
+            "autonomy unavailable": (
+                planned,
+                "prepare_launch",
+                {**launch, "autonomy_clear": False},
+            ),
+            "exclude delegated": (planned, "exclude", {"delegated": True}),
+            "exclude unconfirmed": (planned, "exclude", {"delegated": False}),
+            "closed issue": (
+                running,
+                "reconcile",
+                {"issue": "closed", "discovered_pr": ""},
+            ),
+            "missing discovery": (running, "reconcile", {"issue": "closed"}),
+            "open pr": (
+                running,
+                "reconcile",
+                {
+                    "issue": "open",
+                    "discovered_pr": "https://github.com/org/app/pull/1",
+                    "pr": "open",
+                },
+            ),
+            "continuation denied": (
+                running,
+                "prepare_continue",
+                {
+                    "autonomy_clear": False,
+                    "eligible": True,
+                    "reasons": [
+                        {
+                            "reason": "stopped",
+                            "ref": "",
+                            "turn": "finished",
+                            "max_continues": 2,
+                        }
+                    ],
+                },
+            ),
+        }
+        script = SCRIPTS / "task-dispatch/references/dispatch-state.py"
+        for label, (item, operation, facts) in cases.items():
+            with self.subTest(case=label):
+                old = self.state(["python3", str(script)], item, operation, facts)
+                new = self.state([CREW, "dispatch-state"], item, operation, facts)
+                self.assertEqual(old, new)
+                rejected = label in {
+                    "autonomy unavailable",
+                    "exclude unconfirmed",
+                    "missing discovery",
+                    "continuation denied",
+                }
+                self.assertEqual(old[0], not rejected)
+                if rejected:
+                    self.assertEqual(old[2], item)
+                    self.assertIsNone(old[3])
+
+
+if __name__ == "__main__":
+    unittest.main()
