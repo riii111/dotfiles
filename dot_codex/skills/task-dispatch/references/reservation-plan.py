@@ -3,8 +3,11 @@
 
 import json
 import os
+from pathlib import Path
+import re
 import subprocess
 import sys
+import tempfile
 
 
 def text(value):
@@ -19,7 +22,7 @@ def count(value):
     return value
 
 
-def build(data):
+def build(data, root):
     plan = text(data["planId"])
     revision = text(data["planRevision"])
     slot = data["slot"]
@@ -33,13 +36,24 @@ def build(data):
     for source in data["candidates"]:
         key = text(source["key"])
         task_id = text(source["taskId"])
+        match = re.fullmatch(
+            r"gh:([a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+#[1-9][0-9]*)|manual:([a-z0-9-]+)",
+            key,
+        )
+        if not match or task_id != (match[1] or f"manual/{match[2]}"):
+            raise ValueError("key and taskId mismatch")
         request = {"kind": "candidate", "taskId": task_id, "slotId": slot_id}
         result = subprocess.run(
-            ["harnexus-crew", "reservation-observe"],
+            [str(root / "bin/harnexus-crew"), "reservation-observe"],
             input=json.dumps(request),
             text=True,
             capture_output=True,
             check=True,
+            env={
+                "PATH": str(root / "bin") + os.pathsep + os.defpath,
+                "HOME": str(root),
+                "HARNEXUS_STATE_PATH": str(root / "host/threads.json"),
+            },
         )
         candidate = json.loads(result.stdout)["candidate"]
         if candidate["taskId"] != task_id or candidate["slotId"] != slot_id:
@@ -101,11 +115,23 @@ def build(data):
 
 
 def main():
-    if len(sys.argv) != 2:
-        raise ValueError("usage: reservation-plan.py OUTPUT < INPUT")
-    snapshot = build(json.load(sys.stdin))
+    if len(sys.argv) != 3:
+        raise ValueError("usage: reservation-plan.py STATE_DIR OUTPUT < INPUT")
+    root = Path(sys.argv[1]).resolve(strict=True)
+    allowed = (Path(tempfile.gettempdir()).resolve(), Path("/private/tmp").resolve())
+    if (
+        not root.is_dir()
+        or not any(root != parent and root.is_relative_to(parent) for parent in allowed)
+        or root.stat().st_uid != os.getuid()
+        or root.stat().st_mode & 0o077
+    ):
+        raise ValueError("private temporary directory required")
+    output = Path(sys.argv[2]).resolve()
+    if not output.is_relative_to(root) or output == root:
+        raise ValueError("output must be inside the isolated directory")
+    snapshot = build(json.load(sys.stdin), root)
     encoded = (json.dumps(snapshot, ensure_ascii=False, indent=2) + "\n").encode()
-    fd = os.open(sys.argv[1], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    fd = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as output:
         output.write(encoded)
 

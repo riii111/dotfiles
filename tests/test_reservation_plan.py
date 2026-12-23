@@ -16,13 +16,23 @@ class ReservationPlanTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
-        executable = self.root / "harnexus-crew"
+        self.root = Path(self.temp.name) / "isolated"
+        self.root.mkdir(mode=0o700)
+        (self.root / "bin").mkdir()
+        (self.root / "agent-desk").mkdir()
+        (self.root / "agent-desk/marker").write_text("isolated")
+        caller = Path(self.temp.name) / "caller"
+        (caller / "agent-desk").mkdir(parents=True)
+        (caller / "agent-desk/marker").write_text("caller")
+        executable = self.root / "bin/harnexus-crew"
         executable.write_text("""#!/usr/bin/env python3
-import json, sys
+import json, os, sys
+from pathlib import Path
+if (Path(os.environ["HOME"]) / "agent-desk/marker").read_text() != "isolated":
+    sys.exit(1)
 request = json.load(sys.stdin)
 task = request["taskId"]
-if task == "failure":
+if task == "org/repo#8":
     sys.exit(1)
 identity = "gh:" + task
 candidate = {"taskId": task, "identities": [identity], "repositories": ["org/repo"], "issues": [task], "operations": ["research"], "slotId": request["slotId"], "startsAt": "2030-01-01T06:00:00+09:00", "endsAt": "2030-01-01T07:00:00+09:00", "slotLimit": 2, "continuationLimit": 1}
@@ -31,7 +41,7 @@ print(json.dumps({"candidate": candidate}))
         executable.chmod(0o755)
         self.env = {
             **os.environ,
-            "PATH": str(self.root) + os.pathsep + os.environ["PATH"],
+            "HOME": str(caller),
         }
         self.output = self.root / "plan.json"
         self.input = {
@@ -57,7 +67,7 @@ print(json.dumps({"candidate": candidate}))
 
     def run_plan(self):
         return subprocess.run(
-            ["python3", str(SCRIPT), str(self.output)],
+            ["python3", str(SCRIPT), str(self.root), str(self.output)],
             input=json.dumps(self.input),
             text=True,
             capture_output=True,
@@ -78,8 +88,31 @@ print(json.dumps({"candidate": candidate}))
 
     def test_observation_failure_leaves_no_plan(self):
         self.input["candidates"].append(
-            {**self.input["candidates"][0], "taskId": "failure"}
+            {
+                **self.input["candidates"][0],
+                "key": "gh:org/repo#8",
+                "taskId": "org/repo#8",
+            }
         )
+        self.assertNotEqual(self.run_plan().returncode, 0)
+        self.assertFalse(self.output.exists())
+
+    def test_mismatched_key_and_task_are_rejected(self):
+        self.input["candidates"][0]["key"] = "manual:example"
+        self.assertNotEqual(self.run_plan().returncode, 0)
+        self.assertFalse(self.output.exists())
+
+    def test_missing_isolation_and_output_outside_it_are_rejected(self):
+        command = ["python3", str(SCRIPT)]
+        missing = subprocess.run(
+            command + [str(self.output)],
+            input=json.dumps(self.input),
+            text=True,
+            capture_output=True,
+            env=self.env,
+        )
+        self.assertNotEqual(missing.returncode, 0)
+        self.output = Path(self.temp.name) / "outside.json"
         self.assertNotEqual(self.run_plan().returncode, 0)
         self.assertFalse(self.output.exists())
 
