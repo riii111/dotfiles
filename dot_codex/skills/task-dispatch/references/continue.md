@@ -37,5 +37,6 @@
 全理由を `prepare_continue` で記録し、終了コード0かつ全件 `send` のときだけ送る。
 `codex_app__send_message_to_thread` の `threadId` に `worker_thread` を指定し、1通にまとめる。
 
-受理を確認できなければ再送せず、`failed` と `needs_decision` を記録し、`next_action` にAppでの送信確認を書く。
-`resume` 受理後はPRありなら `review_ready` を維持し、なければ `running` にして `status` を記録する。
+受理を確認できなければ再送せず、`failed` と `needs_decision` を記録し、`next_action` に[次回の照合対象](state-tool.md#結果不明の照合)を書く。
+`resume`・`stopped` とも後から受理を確認した場合も含め、送達以外の判断待ちは維持する。
+ほかはopen PRがあれば `review_ready`、なければ `running` に戻し、変更を `status` に記録して最新ターンを照合する。
