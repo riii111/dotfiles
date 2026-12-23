@@ -16,6 +16,42 @@ REPO_ONLY = {
     "scripts/build-open-apps.sh",
     "scripts/setup-default-apps.sh",
 }
+# These existing files are not inputs to Darwin builds or Darwin-only tests.
+# Linux selection remains independent and continues to cover their effects.
+DARWIN_UNRELATED = {
+    "scripts/cloud-setup.sh",
+    "scripts/codex-cloud-setup.sh",
+    "scripts/cloud-setup/claude-settings.py",
+    "scripts/cloud-setup/codex-auth.sh",
+    "scripts/cloud-setup/codex-settings.py",
+    "scripts/cloud-setup/crew-moon.sh",
+    "scripts/cloud-setup/crew.sh",
+    "scripts/cloud-setup/refresh.sh",
+    "scripts/install-agent-hooks.sh",
+    "bin/executable_pr-confirm",
+    "dot_codex/skills/task-discovery/scripts/ledger.py",
+    "private_dot_config/private_harnexus/pr-watch.json.tmpl",
+    "dot_zprofile",
+    "dot_zshenv",
+    "dot_zshrc.tmpl",
+    "run_after_git-prune-gone-links.sh",
+    "run_after_install-agents-retro.sh",
+    "run_after_zz-notify-affected.sh.tmpl",
+    "run_onchange_after_install-gh-extensions.sh",
+    "run_onchange_after_install-pi.sh",
+    "private_dot_config/cmux/private_settings.json",
+    "private_dot_config/kitty/tab_bar.py",
+    "private_dot_config/wezterm/wezterm.lua",
+    "tests/test_agent_hooks_registration.py",
+    "tests/test_git_guard_pr_push.py",
+    "tests/test_moonbit_async.py",
+    "tests/test_pr_confirm.py",
+    "tests/test_shell_environment.py",
+    "tests/test_task_discovery.py",
+    "tests/test_task_issue_url.py",
+    "tests/test_task_issue_validate.py",
+    "tests/test_tool_install_scripts.py",
+}
 # These inputs are exercised by the select job's skill and cloud setup tests.
 # Keep new scripts on the full path until their consumers are known.
 CLOUD_TESTS = ("tests/test_cloud_setup.py", "tests/test_reply_reminder_rules.py")
@@ -130,6 +166,19 @@ def ondemand_lists(selected: set[str]) -> tuple[list[str], list[str]]:
     return [name for name in tests if name not in darwin], darwin
 
 
+def needs_darwin(paths: list[str]) -> bool:
+    for path in paths:
+        # Deleted paths, including the old side of a rename, have unknown consumers.
+        if not Path(path).is_file():
+            return True
+        if path in DARWIN_UNRELATED:
+            continue
+        selected = select([path])
+        if selected & {"nix", "dot_tools"} or ondemand_lists(selected)[1]:
+            return True
+    return False
+
+
 def is_commit(revision: str) -> bool:
     return (
         subprocess.run(
@@ -171,10 +220,16 @@ def main() -> None:
         )
     ):
         selected = full()
+        darwin_required = True
     else:
-        selected = select(changed_paths(args.base or args.before))
+        paths = changed_paths(args.base or args.before)
+        selected = (
+            select(paths) if all(Path(path).is_file() for path in paths) else full()
+        )
+        darwin_required = needs_darwin(paths)
     for name in sorted(ALL | {"cloud", "skill_tests"}):
         print(f"{name}={str(name in selected).lower()}")
+    print(f"darwin={str(darwin_required).lower()}")
     # A deleted on-demand test has nothing left to run.
     linux, darwin = ondemand_lists(
         {

@@ -23,6 +23,7 @@ jobs:
       dot_tools: ${{ steps.paths.outputs.dot_tools }}
       repo: ${{ steps.paths.outputs.repo }}
       hooks: ${{ steps.paths.outputs.hooks }}
+      darwin: ${{ steps.paths.outputs.darwin }}
       ondemand: ${{ steps.paths.outputs.ondemand }}
       ondemand_darwin: ${{ steps.paths.outputs.ondemand_darwin }}
     steps:
@@ -114,7 +115,7 @@ jobs:
   # Only what must build, run or import aarch64-darwin derivations.
   darwin:
     needs: select
-    if: needs.select.outputs.nix == 'true' || needs.select.outputs.dot_tools == 'true' || needs.select.outputs.ondemand_darwin != ''
+    if: needs.select.outputs.darwin == 'true'
     runs-on: macos-latest
     permissions:
       contents: read
@@ -164,7 +165,7 @@ jobs:
           DOT_TOOLS: ${{ needs.select.outputs.dot_tools }}
           REPO: ${{ needs.select.outputs.repo }}
           ONDEMAND: ${{ needs.select.outputs.ondemand }}
-          ONDEMAND_DARWIN: ${{ needs.select.outputs.ondemand_darwin }}
+          DARWIN: ${{ needs.select.outputs.darwin }}
         run: |
           [ "$SELECT_RESULT" = success ]
           expect() { if [ "$1" = true ]; then [ "$2" = success ]; else [ "$2" = skipped ]; fi; }
@@ -172,9 +173,6 @@ jobs:
           if [ "$NIX" = true ] || [ "$DOT_TOOLS" = true ] || [ "$REPO" = true ] || [ -n "$ONDEMAND" ]; then
             linux=true
           fi
-          darwin=false
-          if [ "$NIX" = true ] || [ "$DOT_TOOLS" = true ] || [ -n "$ONDEMAND_DARWIN" ]; then
-            darwin=true
-          fi
           expect "$linux" "$LINUX_RESULT"
-          expect "$darwin" "$DARWIN_RESULT"
+          [ "$DARWIN" = true ] || [ "$DARWIN" = false ]
+          expect "$DARWIN" "$DARWIN_RESULT"

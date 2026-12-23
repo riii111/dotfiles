@@ -1,8 +1,10 @@
 import importlib.util
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 SELECTOR_PATH = Path(__file__).with_name("selection.py")
@@ -15,6 +17,65 @@ INTEGRATION = "tests/ondemand/test_affected_integration.py"
 
 
 class SelectionTests(unittest.TestCase):
+    def test_aggregate_requires_selected_jobs_to_succeed(self):
+        workflow = SELECTOR_PATH.parents[2] / ".github/workflows/main-verify.yml"
+        script = workflow.read_text().split(
+            '          [ "$SELECT_RESULT" = success ]\n', 1
+        )[1]
+        script = '[ "$SELECT_RESULT" = success ]\n' + "\n".join(
+            line.removeprefix("          ") for line in script.splitlines()
+        )
+        base = {
+            "SELECT_RESULT": "success",
+            "LINUX_RESULT": "success",
+            "DARWIN_RESULT": "success",
+            "NIX": "true",
+            "DOT_TOOLS": "true",
+            "REPO": "true",
+            "ONDEMAND": "",
+            "DARWIN": "true",
+        }
+        for darwin, result, succeeds in (
+            ("true", "success", True),
+            ("true", "failure", False),
+            ("true", "skipped", False),
+            ("false", "skipped", True),
+            ("false", "failure", False),
+            ("", "skipped", False),
+        ):
+            with self.subTest(darwin=darwin, result=result):
+                env = {**os.environ, **base, "DARWIN": darwin, "DARWIN_RESULT": result}
+                actual = subprocess.run(
+                    ["bash", "-e", "-c", script], env=env, capture_output=True
+                )
+                self.assertEqual(actual.returncode == 0, succeeds)
+
+    def test_darwin_selection_preserves_linux_checks(self):
+        safe = [
+            "scripts/cloud-setup.sh",
+            "dot_zshrc.tmpl",
+            "private_dot_config/wezterm/wezterm.lua",
+        ]
+        self.assertTrue(all(Path(path).is_file() for path in selector.DARWIN_UNRELATED))
+        self.assertFalse(selector.DARWIN_UNRELATED & selector.SKILL_TEST_INPUTS)
+        self.assertEqual(selector.select(safe), selector.full())
+        self.assertFalse(selector.needs_darwin(safe))
+        for path in (
+            "flake.lock",
+            "darwin/hosts/personal.nix",
+            "dot-tools/package.nix",
+            ACTIVATION,
+            "scripts/ci/selection.py",
+        ):
+            with self.subTest(path=path):
+                self.assertTrue(selector.needs_darwin(safe + [path]))
+        self.assertFalse(selector.needs_darwin(["README.md"]))
+        self.assertTrue(selector.needs_darwin(["deleted.md"]))
+
+    def test_missing_fast_path_tests_keep_darwin_fallback(self):
+        with patch.object(selector, "CLOUD_TESTS", ("missing-test.py",)):
+            self.assertTrue(selector.needs_darwin(["scripts/cloud-setup/skills.list"]))
+
     def test_path_categories_and_ondemand_targets(self):
         cases = [
             (["README.md"], set()),
@@ -118,12 +179,14 @@ class SelectionTests(unittest.TestCase):
             git("mv", "unknown", "renamed.md")
             git("commit", "-qm", "rename")
             self.assertIn("repo=true", run("--base", base).stdout.splitlines())
+            self.assertIn("darwin=true", run("--base", base).stdout.splitlines())
             self.assertNotEqual(run("--base", "bad-base").returncode, 0)
 
             before = git("rev-parse", "HEAD")
             (repo / "renamed.md").write_text("docs\n")
             git("commit", "-qam", "docs only")
             self.assertIn("repo=false", run("--before", before).stdout.splitlines())
+            self.assertIn("darwin=false", run("--before", before).stdout.splitlines())
             # Removing a named fast-path test uses full discovery on the new tree.
             for name in (*selector.CLOUD_TESTS, *selector.SKILL_TESTS):
                 test = repo / name
@@ -142,6 +205,7 @@ class SelectionTests(unittest.TestCase):
                 with self.subTest(before=before):
                     lines = run("--before", before).stdout.splitlines()
                     self.assertIn("repo=true", lines)
+                    self.assertIn("darwin=true", lines)
                     # Only on-demand tests present in the checkout are listed.
                     self.assertIn("ondemand=", lines)
                     self.assertIn("ondemand_darwin=", lines)
