@@ -141,6 +141,7 @@ class DispatchParity(unittest.TestCase):
                 json.loads(request_path.read_text()) if request_path.exists() else None
             )
             if response and "request" in response:
+                self.assertEqual(response["request"], str(request_path))
                 response["request"] = "<request>"
             if launch:
                 launch["documentRefs"] = [
