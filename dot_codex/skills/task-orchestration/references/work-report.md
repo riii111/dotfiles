@@ -2,6 +2,7 @@
 
 本人が承認したHarnexusの手動自律委任で使う。
 正式な起動・相談・完了の返却は元の経路で行い、報告の保存や画面表示を送達・受理の代わりにしない。
+相談・完了の連絡は[自律委任の送信手順](../../task-review-cycle/references/reply-Cursor.md#自律委任の送信)で親に返す。
 対応するCrew・Harnexus・Deskが導入されている環境で使い、未対応や取得失敗を空の報告や完了と扱わない。
 詳細な入出力と制約は [Crewの作業報告](https://github.com/riii111/harnexus-crew/blob/main/docs/work-reports.md) と [Deskの共通報告](https://github.com/riii111/harnexus-desk/blob/main/docs/common-report.md) を参照する。
 
