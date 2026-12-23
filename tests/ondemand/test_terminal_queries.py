@@ -59,6 +59,14 @@ class TerminalQueriesTest(unittest.TestCase):
                 "GIT_CONFIG_GLOBAL": os.devnull,
             }
             subprocess.run(["git", "init", "-q", directory], env=env, check=True)
+            subprocess.run(
+                [shutil.which("lefthook"), "run", "post-merge"],
+                cwd=home,
+                env=dict(env, DOTCTL_SYNC_DOTFILES="1"),
+                check=True,
+                capture_output=True,
+            )
+            self.assertFalse((destination / ".probe").exists())
             master, slave = pty.openpty()
             fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 26, 100, 0, 0))
             process = subprocess.Popen(
