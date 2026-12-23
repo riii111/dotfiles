@@ -164,6 +164,42 @@ async test "issue close is never authorized by a broad reservation grant" {
 }
 
 ///|
+async test "reservation grant cannot authorize review returns or autonomy sends" {
+  let allowed = async fn(_ : String, _ : String, _ : String?) {
+    @async.sleep(0)
+    "allowed"
+  }
+  let not_reserved = async fn(_ : String, _ : String, _ : String?) {
+    @async.sleep(0)
+    "not_reserved"
+  }
+  let events : Array[Json] = [
+    {
+      "tool_name": "mcp__codex_app__send_message_to_thread",
+      "tool_input": { "prompt": "$task-review-cycle\nLGTM", "model": "other" },
+    },
+    {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "/home/u/.local/bin/harnexus autonomy send --request /tmp/event.json",
+      },
+      "cwd": "/",
+      "hook_event_name": "PermissionRequest",
+    },
+  ]
+  for event in events {
+    assert_true(
+      reservation_decision(event, Some("worker"), allowed)
+      is RejectReservationOperation,
+    )
+    assert_true(
+      reservation_decision(event, Some("worker"), not_reserved)
+      is PassToExistingPolicy,
+    )
+  }
+}
+
+///|
 suberror ReservationLookupFailure {
   LookupFailure
 }
