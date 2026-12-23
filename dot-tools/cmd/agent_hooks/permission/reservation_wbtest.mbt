@@ -2,8 +2,8 @@
 async test "reservation decisions recheck each hook event and retain legacy policy" {
   let event : Json = {
     "hook_event_name": "PreToolUse",
-    "tool_name": "Bash",
-    "tool_input": { "command": "gh issue close 17 --repo owner/repo" },
+    "tool_name": "mcp__github__create_pull_request",
+    "tool_input": { "owner": "owner", "repo": "repo", "draft": true },
     "cwd": "/work/repo",
     "session_id": "untrusted-event-session",
   }
@@ -28,9 +28,9 @@ async test "reservation decisions recheck each hook event and retain legacy poli
     reservation_decision(event, Some("worker"), lookup) is PassToExistingPolicy,
   )
   assert_eq(requests, [
-    ("worker", "github_write", Some("owner/repo")),
-    ("worker", "github_write", Some("owner/repo")),
-    ("worker", "github_write", Some("owner/repo")),
+    ("worker", "draft_pr", Some("owner/repo")),
+    ("worker", "draft_pr", Some("owner/repo")),
+    ("worker", "draft_pr", Some("owner/repo")),
   ])
   assert_true(
     reservation_decision(event, None, lookup) is RejectReservationOperation,
@@ -64,6 +64,10 @@ async test "reservation prototype rejects uncertain operations and responses" {
       "tool_input": { "command": "gh issue close 17 --repo owner/$REPO" },
     },
     { "tool_name": "Bash", "tool_input": { "command": "git push origin HEAD" } },
+    {
+      "tool_name": "Bash",
+      "tool_input": { "command": "gh issue close 17 --repo owner/repo" },
+    },
     {
       "tool_name": "mcp__other__create_pull_request",
       "tool_input": { "owner": "owner", "repo": "repo", "draft": true },
@@ -136,38 +140,68 @@ async test "reservation failures and legacy denials stay closed" {
 }
 
 ///|
+async test "issue close is never authorized by a broad reservation grant" {
+  let event : Json = {
+    "tool_name": "Bash",
+    "tool_input": { "command": "gh issue close 17 --repo owner/repo" },
+  }
+  let mut result = "allowed"
+  let lookup = async fn(source : String, operation : String, repo : String?) {
+    @async.sleep(0)
+    assert_eq(source, "worker")
+    assert_eq(operation, "github_write")
+    assert_eq(repo, Some("owner/repo"))
+    result
+  }
+  assert_true(
+    reservation_decision(event, Some("worker"), lookup)
+    is RejectReservationOperation,
+  )
+  result = "not_reserved"
+  assert_true(
+    reservation_decision(event, Some("worker"), lookup) is PassToExistingPolicy,
+  )
+}
+
+///|
 suberror ReservationLookupFailure {
   LookupFailure
 }
 
 ///|
-test "reservation notification contains only an identifier and a version" {
+test "reservation notification contains only an identifier and an opaque revision" {
   assert_true(
     valid_reservation_notification({
       "reservationId": "reservation-1",
-      "version": 1,
+      "revision": "v1/$literal",
     }),
   )
   assert_false(
     valid_reservation_notification({
       "reservationId": "reservation-1",
-      "version": 0,
+      "revision": " \t ",
     }),
   )
   assert_false(
     valid_reservation_notification({
       "reservationId": "reservation-1",
-      "version": 1,
+      "revision": "v1",
       "approved": true,
     }),
   )
   assert_false(
-    valid_reservation_notification({ "reservationId": "", "version": 1 }),
+    valid_reservation_notification({ "reservationId": " \n ", "revision": "v1" }),
   )
   assert_false(
     valid_reservation_notification({
       "reservationId": "reservation-1",
-      "version": "1",
+      "revision": 1,
+    }),
+  )
+  assert_false(
+    valid_reservation_notification({
+      "reservationId": "reservation-1",
+      "version": 1,
     }),
   )
 }

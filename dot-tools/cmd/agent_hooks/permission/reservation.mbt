@@ -89,7 +89,7 @@ pub async fn reservation_decision(
   if result == "not_reserved" {
     return PassToExistingPolicy
   }
-  if result == "allowed" && (action is GitHubWrite(_) || action is DraftPr(_)) {
+  if result == "allowed" && action is DraftPr(_) {
     return PermitClassifiedOperation
   }
   RejectReservationOperation
@@ -101,14 +101,10 @@ pub fn valid_reservation_notification(input : Json) -> Bool {
   guard input is Object(fields) &&
     fields.length() == 2 &&
     fields.get("reservationId") is Some(String(id)) &&
-    id != "" &&
-    id
-    .iter()
-    .all(c => {
-      c.is_ascii_alphabetic() || c.is_ascii_digit() || c == '-' || c == '_'
-    }) &&
-    fields.get("version") is Some(Number(version, ..)) else {
+    id.trim() != "" &&
+    fields.get("revision") is Some(String(revision)) &&
+    revision.trim() != "" else {
     return false
   }
-  version > 0.0 && version <= 9007199254740991.0 && version == version.floor()
+  true
 }
