@@ -29,4 +29,7 @@ post-merge:
       # Captured PTY output cannot receive replies to terminal queries.
       env:
         TERM: dumb
-      run: chezmoi apply --force < /dev/null
+      run: |
+        if [ "$DOTCTL_SYNC_DOTFILES" != 1 ]; then
+          chezmoi apply --force < /dev/null
+        fi

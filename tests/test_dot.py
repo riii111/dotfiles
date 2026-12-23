@@ -187,6 +187,35 @@ class SyncCheckoutsTest(unittest.TestCase):
             self.sync([self.target("first"), self.target("second")])
         self.assertEqual(self.calls, [])
 
+    def test_detached_main_commit_blocks_all_pulls(self):
+        target = self.target("app")
+        self.init(target.path)
+        subprocess.run(["git", "switch", "-q", "--detach"], cwd=target.path, check=True)
+        with self.assertRaisesRegex(RuntimeError, "a detached HEAD"):
+            self.sync([target])
+        self.assertEqual(self.calls, [])
+
+    def test_pull_colors_only_for_terminal_and_skips_only_dotfiles_hook(self):
+        pull = ["git", "pull", "--ff-only"]
+        done = subprocess.CompletedProcess(pull, 0)
+        with (
+            mock.patch.dict(os.environ, NO_COLOR=""),
+            mock.patch("sys.stdout.isatty", return_value=True) as tty,
+            mock.patch.object(cli.subprocess, "run", return_value=done) as run,
+        ):
+            cli.run_sync_command(self.target("app"), pull, self.root)
+            self.assertIn("color.diff=always", run.call_args.args[0])
+            self.assertIsNone(run.call_args.kwargs["env"])
+            tty.return_value = False
+            cli.run_sync_command(self.target("app"), pull, self.root)
+            self.assertEqual(run.call_args.args[0], pull)
+            cli.run_sync_command(self.target("dotfiles"), pull, self.root)
+            self.assertEqual(run.call_args.kwargs["env"]["DOTCTL_SYNC_DOTFILES"], "1")
+            cli.run_sync_command(
+                self.target("dotfiles"), ["chezmoi", "apply"], self.root
+            )
+            self.assertIsNone(run.call_args.kwargs["env"])
+
     def test_other_targets_finish_after_a_failing_step(self):
         self.init(self.root / "first")
         self.init(self.root / "second")

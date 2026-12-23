@@ -689,20 +689,28 @@ def command_work_tools_update(args: argparse.Namespace) -> int:
 
 
 def run_sync_command(target: SyncTarget, command: list[str], cwd: Path) -> bool:
+    label = f"{target.name}: {shlex.join(command)}"
+    capture = target.name != "dotfiles"
+    env = None
+    if command[:2] == ["git", "pull"]:
+        if not capture:
+            env = dict(os.environ, DOTCTL_SYNC_DOTFILES="1")
+        elif sys.stdout.isatty() and not os.environ.get("NO_COLOR"):
+            command = ["git", "-c", "color.diff=always", *command[1:]]
     try:
         result = subprocess.run(
             command,
             cwd=cwd,
+            env=env,
             check=False,
             text=True,
             errors="replace",
-            capture_output=target.name != "dotfiles",
+            capture_output=capture,
         )
     except OSError as exc:
-        print(f"{target.name}: {shlex.join(command)}: {exc}", file=sys.stderr)
+        print(f"{label}: {exc}", file=sys.stderr)
         return False
     output = "\n".join(part.rstrip() for part in (result.stdout, result.stderr) if part)
-    label = f"{target.name}: {shlex.join(command)}"
     if result.returncode:
         print(f"{label}: failed (exit {result.returncode})\n{output}", file=sys.stderr)
         return False
@@ -769,16 +777,12 @@ def set_up_after_pull(target: SyncTarget, force: bool) -> bool:
     if not target.setup_follows_commit:
         return set_up(target)
 
-    record = target.path / run_capture(
-        "git", "rev-parse", "--git-path", "dotctl-setup", cwd=target.path
-    )
+    record_path, head = run_capture(
+        "git", "rev-parse", "--git-path", "dotctl-setup", "HEAD", cwd=target.path
+    ).rsplit("\n", 1)
+    record = target.path / record_path
     # The steps are part of the record, so editing them here runs the setup again.
-    finished = "\n".join(
-        [
-            run_capture("git", "rev-parse", "HEAD", cwd=target.path),
-            *(shlex.join(step) for step in target.setup),
-        ]
-    )
+    finished = "\n".join([head, *(shlex.join(step) for step in target.setup)])
     if not force and record.is_file() and record.read_text() == finished:
         return True
     # A setup that fails halfway undoes an earlier success, so its record goes first.
@@ -811,22 +815,28 @@ def sync_checkouts(targets: list[SyncTarget], force: bool = False) -> int:
             print(f"{name}: " + ("cloned" if succeeded else "clone failed"))
         return 1
 
-    # Check every branch before any pull can update a checkout.
-    for target in targets:
-        branch = run_capture("git", "branch", "--show-current", cwd=target.path)
-        if branch != "main":
-            raise RuntimeError(
-                f"{target.name} is on {branch or 'a detached HEAD'}, not main: "
-                f"{target.path}"
+    def checked_head(target: SyncTarget) -> str:
+        current = run_capture(
+            "git",
+            "branch",
+            "--format=%(if)%(HEAD)%(then)%(objectname:short) %(refname)%(end)",
+            cwd=target.path,
+        )
+        head, _, ref = current.partition(" ")
+        if ref != "refs/heads/main":
+            branch = (
+                ref.removeprefix("refs/heads/")
+                if ref.startswith("refs/heads/")
+                else "a detached HEAD"
             )
+            raise RuntimeError(f"{target.name} is on {branch}, not main: {target.path}")
+        return head
 
-    before = {
-        target.name: run_capture("git", "rev-parse", "--short", "HEAD", cwd=target.path)
-        for target in targets
-    }
-    # dotfiles pull can run chezmoi via post-merge; Crew validates task.json
-    # and updates managed links only after both dotfiles operations finish.
+    # Crew validates task.json and updates managed links after chezmoi finishes.
     dotfiles = next((target for target in targets if target.name == "dotfiles"), None)
+
+    def current_head(target: SyncTarget) -> str:
+        return run_capture("git", "rev-parse", "--short", "HEAD", cwd=target.path)
 
     def sync_target(target: SyncTarget, dependency=None) -> bool:
         if not run_sync_step(target, ("git", "pull", "--ff-only")):
@@ -848,6 +858,10 @@ def sync_checkouts(targets: list[SyncTarget], force: bool = False) -> int:
             return False
 
     with ThreadPoolExecutor(max_workers=max(1, len(targets))) as pool:
+        # Check every branch before any pull can update a checkout.
+        before = {
+            t.name: head for t, head in zip(targets, pool.map(checked_head, targets))
+        }
         dotfiles_job = pool.submit(sync_target, dotfiles) if dotfiles else None
         jobs = {dotfiles.name: dotfiles_job} if dotfiles else {}
         jobs.update(
@@ -862,11 +876,11 @@ def sync_checkouts(targets: list[SyncTarget], force: bool = False) -> int:
             }
         )
         results = {name: job.result() for name, job in jobs.items()}
+        heads = list(pool.map(current_head, targets))
 
     summary = []
     notices = []
-    for target in targets:
-        after = run_capture("git", "rev-parse", "--short", "HEAD", cwd=target.path)
+    for target, after in zip(targets, heads):
         if target.name in cloned:
             state = f"{after} (cloned)"
         elif before[target.name] == after:
