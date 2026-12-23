@@ -165,7 +165,6 @@ jobs:
           DOT_TOOLS: ${{ needs.select.outputs.dot_tools }}
           REPO: ${{ needs.select.outputs.repo }}
           ONDEMAND: ${{ needs.select.outputs.ondemand }}
-          ONDEMAND_DARWIN: ${{ needs.select.outputs.ondemand_darwin }}
           DARWIN: ${{ needs.select.outputs.darwin }}
         run: |
           [ "$SELECT_RESULT" = success ]
