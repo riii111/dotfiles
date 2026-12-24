@@ -74,8 +74,8 @@
 
 ## 閲覧と判断
 
-停止・期限切れの場合も親と元の世代を確認する。
 `harnexus-desk report --parent PARENT --generation GENERATION --desk DESK` が出力するURLで閲覧する。
+停止・期限切れの場合も元の親と世代を指定する。
 Deskを開けない場合や親が照合する必要がある場合は、`harnexus-crew reports --parent PARENT --generation GENERATION` で照会する。
 Deskを開けない場合は、照会結果の目標・申告・確認結果・不足・質問・次の担当をチャットで伝える。
 照会自体が失敗した場合は失敗を明示し、既存の返却内容から分かる範囲を伝える。
