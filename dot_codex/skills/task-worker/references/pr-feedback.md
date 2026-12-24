@@ -12,7 +12,7 @@
 判断に迷う場合は返信せず本人に相談する。
 本人の短い日本語の常体を使い、挨拶・敬語・キャラ口調を避ける。
 `personal-writing` の `references/review.md` にあるBot向けの用例も参照する。
-例えば「[コミット](URL) で直した。〜」「ここは〜なので修正不要。」と書く。
+例えば `[コミット](URL) で直した。〜` や「ここは〜なので修正不要。」と書く。
 
 `bot-review-reply` にJSONを標準入力で渡す。
 `repo` は `OWNER/REPO`、`pr` と `comment` はPR番号と元のレビューコメントの数値ID、`head` は確認したPRの40桁SHA、`body` は返信本文。
