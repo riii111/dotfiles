@@ -32,10 +32,9 @@ harnexus autonomy list | harnexus-crew dispatch-check
 - 各keyの `owners` が自分のスレッドだけか確認する。
   登録漏れは起動前に直し、別の親が担当中の仕事だけ重複起動を避ける。
 - 登録・再登録後の初回起動前は、`~/agent-desk/.lock` があれば定時処理の終了を待つ。
-  待った後に自律登録と対象の台帳・[定時親の対象](../../task-dispatch/references/state-tool.md#定時親の対象)を取り直して同じ仕事を確認する。
+  待った後に自律登録と対象の台帳を取り直し、[定時親の対象](../../task-dispatch/references/state-tool.md#定時親の対象)と[終了した定時親](../../task-dispatch/references/state-tool.md#終了した定時親)に従って同じ仕事の占有と成果を確認する。
   定時親は `issues` に一括登録しないため、一覧だけで不在と判定しない。
-  準備済みで起動不明なら占有を残し、その仕事だけ照合する。
-  稼働中なら完了を待ち、停止済みのworkerや既存PRも成果を引き継いで残りだけ進める。
+  占有中は完了を待ち、確認済みの成果を引き継いで残りだけ進める。
 - 定時dispatchがなければ台帳不要、Issueも手動登録もなければkeyの照合も不要。
   Cloudから同じ定時案件を扱う場合はローカルの統括役が登録と重複確認を担う。
 

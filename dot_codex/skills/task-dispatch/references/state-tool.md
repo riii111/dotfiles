@@ -22,8 +22,10 @@ harnexus-crew dispatch-state ~/agent-desk/items/<file>.yaml < <入力JSON>
 - `pr` は `open`・`closed`・`merged`・`none`。
 - 旧形式で担当が空の `running` は `harnexus-crew state --request requests/<file>.json` で `launch_state` を確認する。
   `workerThreadId` があれば `launched` と `worker_thread`、保留中は `pending`、両方なければ `absent`。
-- [定時親の対象](#定時親の対象)の停止や完了は親の報告で扱い、旧形式の `turn`・`resumed` で状態を変更しない。
-  親の終了後は[終了した定時親](#終了した定時親)に従う。
+- [定時親の対象](#定時親の対象)で親が占有中なら `scheduled_parent_active: true` を渡す。
+  Issue・PRの観測後、旧形式の `turn`・`resumed` は渡さず、停止や完了は親の報告で扱う。
+  親の終了後は[終了した定時親](#終了した定時親)で引き継ぎの条件を確認し、揃ったら省略または `false` とする。
+  占有が不明なら照合を止め、占有を残す。
 - 担当のいる `running` は `read_thread` で最新1ターンを出力なしで読み、idleだけで停止と判断しない。
   `turn` は進行中なら `active`、次の4種は `detail` も1行で渡し、ほかの最終回答は `stopped`。
   - `research` は実在する成果ファイルのパスと実装へ進むかの判断
