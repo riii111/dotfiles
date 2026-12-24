@@ -109,7 +109,6 @@ PRなしの `running` は担当を残したまま[照合](#照合)に `research`
 
 手動依頼の参照先がなければ[決定メモ](launch.md#決めたことのメモ)に依頼内容を残す。
 `prepare_launch` が台帳と同名の `requests/<file>.json` に[起動依頼](../../task-session-launch/references/request.md)を保存する。
-予定の `積み先=#番号` から積み先PRのURLと `stackPullRequest` を生成する。
 終了コード0かつ `result` が `prepared` のときだけ起動する。
 CrewはprojectとtaskIdで起動を識別する。
 履歴に移した担当と重なる新依頼では、生成された依頼の `taskId` だけに今回の `launch_requested` の日時（数字のみ）をハイフンで付け、未使用を確認する。
