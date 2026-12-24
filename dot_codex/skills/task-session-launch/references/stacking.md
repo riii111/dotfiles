@@ -17,6 +17,8 @@ PRのbaseをmainまでたどり、新しいPRを含め3段までとする。
 
 ## 起動依頼への反映
 
-積む場合は積み先のhead branchを `startingBranch`、PRのURLを `documentRefs` に加える。
-積まなければ `startingBranch` は省く。
+積む場合は確認した積み先のhead branchを `startingBranch`、PRのURLを `stackPullRequest` と `documentRefs` に加える。
+参照資料のPRや引き継ぐPRだけでは積み先とみなさない。
+依存なしと確認できた場合は `stackPullRequest: null` を渡し、不明なら省く。
+開始branchの指定がなければ `startingBranch` も省く。
 [worker](../../task-worker/SKILL.md#積んだpr)は積み先をbaseにPRを作り、`gh stack link` で登録する。
