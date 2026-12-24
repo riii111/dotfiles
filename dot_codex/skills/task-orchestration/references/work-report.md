@@ -13,8 +13,9 @@
    登録失敗は起動成功と分けて扱い、担当を再起動しない。
    `reportRegistration.status` が `unconfirmed` の場合、保存済み報告と起動記録を照合し、返された `input` の `eventId` と内容を維持して `harnexus-crew report-write --input FILE` で復旧する。
    `saved_inconsistent` は保存後の担当不整合を示すため、自動再送せず保存内容・起動記録・世代を調査する。
-   `not_attempted` は既存起動の再照会、`not_attempted_unbound` は担当の紐付け未確認を示す。
-   登録済みとみなさず、起動記録と保存済み報告を照合する。
+   `not_attempted`・`not_attempted_unbound` は登録済みとみなさず、起動記録と保存済み報告を照合する。
+   登録の未実行が確定し担当の紐付けが確認できたら、親が起動依頼の `report` を使い、下記の初版の形式で新しい `eventId` により登録する。
+   元の登録操作の結果が不明なら同じ入力を取り戻すまで情報不足を維持する。
    新たに対象PRが確定したら親が `expectedPullRequests` を更新する。
    登録済みの目標・到達点と担当は変更できない。
 2. 登録が済むまでは担当は書き込めない。

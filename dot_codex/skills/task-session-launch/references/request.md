@@ -26,8 +26,8 @@
   ユーザーが開始branchを明示した場合と、[PRの積み方](stacking.md)で積むと決めた場合だけ指定する。
   省略時はprojectのdefault branchから作る。
 - stackPullRequest: 任意。
-  積む場合は確認した積み先のPR URLを指定し、同じURLを `documentRefs` に、head branchを `startingBranch` に渡す。
-  依存なしと確認できた場合は `null`、不明なら省略する。
+  積み先のPR URL、依存なしが確認済みなら `null`、不明なら省略する。
+  起動依頼への反映は[PRの積み方](stacking.md#起動依頼への反映)に従う。
 - displayName: 任意。
   一覧で仕事が分かる一行の名前（Issueのタイトルなど）。
 - report: 自律起動で使う任意の作業報告の初期値。
