@@ -84,9 +84,9 @@
 - Conventional Commits 1.0.0（英語）。
   タイトルのみ、本文なし。
   issue番号は入れない
-- PRへのコメントは経路を問わず投稿せず、下書きをチャット内に返す。
+- PRへのコメントは下書きをチャット内に返す。
   Conversationコメント、インラインレビューコメント、返信、レビュー送信を含む。
-  例外は、ユーザーが `review-draft` を明示的に呼んだときだけ。
+  例外は、ユーザーが `review-draft` を明示的に呼んだときのPendingレビューと、ローカルのpr-wakeが起動したworkerによる自分のPRのCodeRabbit指摘への `bot-review-reply` による返信に限る。
   専用コマンド `pending-review` で、本人のPendingレビューへコメントを追加し、そのPendingレビューのコメントの文面を更新・削除する。
   既存スレッドへの返信も下書きとして追加できる。送信・resolveは含まない
 - Issueへのコメントは `gh issue comment` で投稿する。

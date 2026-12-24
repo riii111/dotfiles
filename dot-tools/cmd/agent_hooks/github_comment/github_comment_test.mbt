@@ -49,6 +49,7 @@ test "denies the review mutations that the pending-review command wraps, and all
   // The command saves only into the user's pending review and cannot submit it, so it is the one exception.
   let allowed = [
     "pending-review <<'JSON'\n{\"repo\":\"a/b\",\"pr\":1}\nJSON", "~/.nix-profile/bin/pending-review < request.json",
+    "bot-review-reply < request.json", "~/.nix-profile/bin/bot-review-reply < request.json",
   ]
   for command in allowed {
     assert_false(@github_comment.is_comment_request(bash(command)), msg=command)
