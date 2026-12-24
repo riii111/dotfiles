@@ -114,6 +114,55 @@ def reserve(repo, comment):
         os.close(directory)
 
 
+def check_watch(repo, pr):
+    worker = os.environ.get("CODEX_THREAD_ID", "")
+    if not re.fullmatch(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", worker):
+        raise Refused("a local Codex worker ID is required")
+    if os.environ.get("T3CODE_THREAD_ID"):
+        raise Refused("only local Codex workers are supported")
+    home = pwd.getpwuid(os.getuid()).pw_dir
+    result = subprocess.run(
+        [str(Path(home) / ".local/bin/pr-wake"), "watch", "status", "--json"],
+        env={"HOME": home, "PATH": "/usr/bin:/bin"},
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        timeout=30,
+        check=False,
+    )
+    if result.returncode:
+        raise Refused("pr-wake status could not be verified")
+    try:
+        status = json.loads(result.stdout)
+        entries = status["prs"]
+        if (
+            not isinstance(entries, list)
+            or not status.get("sender")
+            or status.get("senderError")
+        ):
+            raise Refused("pr-wake status is incomplete")
+        matches = [
+            entry
+            for entry in entries
+            if isinstance(entry, dict)
+            and isinstance(entry.get("pr"), str)
+            and entry["pr"].lower() == f"https://github.com/{repo}/pull/{pr}".lower()
+        ]
+        if len(matches) != 1:
+            raise Refused("PR watch registration is missing or ambiguous")
+        watch = matches[0]
+        if not (
+            watch.get("worker") == worker
+            and watch.get("status") == "watching"
+            and watch.get("reason") is None
+            and watch.get("awaitingAnswer") is True
+            and watch.get("handingOver") is False
+        ):
+            raise Refused("the current worker has no active PR notification")
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        raise Refused("pr-wake returned invalid status") from error
+
+
 def run(data):
     if (
         os.environ.get("HARNEXUS_EXECUTION_ENV") == "cloud"
@@ -122,6 +171,7 @@ def run(data):
     ):
         raise Refused("automatic replies are limited to the local host")
     repo, pr, comment, head, fix, body = request(data)
+    check_watch(repo, pr)
     base = f"repos/{repo}"
     pull = f"{base}/pulls/{pr}"
     marker = MARKER.format(comment)
@@ -181,6 +231,7 @@ def run(data):
         and details.get("head", {}).get("sha") == head,
         "PR changed during verification",
     )
+    check_watch(repo, pr)
     response = api(
         f"{pull}/comments/{comment}/replies", {"body": body + "\n\n" + marker}
     )

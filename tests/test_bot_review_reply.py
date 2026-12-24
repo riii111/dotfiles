@@ -1,7 +1,9 @@
 import importlib.util
+import json
 from pathlib import Path
 import tempfile
 import threading
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -12,6 +14,7 @@ MODULE_PATH = (
 spec = importlib.util.spec_from_file_location("bot_review_reply", MODULE_PATH)
 reply = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(reply)
+CHECK_WATCH = reply.check_watch
 
 HEAD = "a" * 40
 FIX = "b" * 40
@@ -86,6 +89,9 @@ class ReplyTest(unittest.TestCase):
         self.api = patch.object(reply, "api", self.github)
         self.api.start()
         self.addCleanup(self.api.stop)
+        self.watch = patch.object(reply, "check_watch")
+        self.watch.start()
+        self.addCleanup(self.watch.stop)
 
     def test_reply_once_and_stop_retry(self):
         self.assertEqual(reply.run(REQUEST), "reply-url")
@@ -121,19 +127,19 @@ class ReplyTest(unittest.TestCase):
     def test_reject_wrong_owner_bot_or_pr(self):
         for bad in ("owner", "bot", "target"):
             with self.subTest(bad=bad):
-                self.github = FakeGitHub()
-                self.api.stop()
-                self.api = patch.object(reply, "api", self.github)
-                self.api.start()
+                github = FakeGitHub()
                 if bad == "owner":
-                    self.github.pr["user"]["id"] = 99
+                    github.pr["user"]["id"] = 99
                 elif bad == "bot":
-                    self.github.comment["user"] = {"id": 99, "type": "User"}
+                    github.comment["user"] = {"id": 99, "type": "User"}
                 else:
-                    self.github.comment["pull_request_url"] += "0"
-                with self.assertRaises(reply.Refused):
+                    github.comment["pull_request_url"] += "0"
+                with (
+                    patch.object(reply, "api", github),
+                    self.assertRaises(reply.Refused),
+                ):
                     reply.run(REQUEST)
-                self.assertEqual(self.github.posts, [])
+                self.assertEqual(github.posts, [])
 
     def test_fix_requires_link_and_pr_commit(self):
         data = {
@@ -189,6 +195,48 @@ class ReplyTest(unittest.TestCase):
                 reply.run(REQUEST)
         with self.assertRaises(reply.Refused):
             reply.run({**REQUEST, "repo": "../b"})
+        self.assertEqual(self.github.posts, [])
+
+    def test_watch_must_match_current_worker_and_notification(self):
+        worker = "01a2a5d9-2362-7261-848f-70932a1252ef"
+        watch = {
+            "pr": "https://github.com/a/b/pull/7",
+            "worker": worker,
+            "status": "watching",
+            "reason": None,
+            "awaitingAnswer": True,
+            "handingOver": False,
+        }
+        with (
+            patch.object(reply, "check_watch", CHECK_WATCH),
+            patch.dict(reply.os.environ, {"CODEX_THREAD_ID": worker}, clear=True),
+        ):
+            for change in (
+                {"worker": "different"},
+                {"pr": "https://github.com/a/b/pull/8"},
+                {"awaitingAnswer": False},
+                {"status": "halted"},
+                {"reason": "repository is not configured"},
+            ):
+                status = {"sender": "sender", "prs": [{**watch, **change}]}
+                output = SimpleNamespace(returncode=0, stdout=json.dumps(status))
+                with patch.object(reply.subprocess, "run", return_value=output):
+                    with self.assertRaises(reply.Refused):
+                        reply.run(REQUEST)
+                self.assertEqual(self.github.posts, [])
+            status = {"sender": "sender", "prs": [watch]}
+            output = SimpleNamespace(returncode=0, stdout=json.dumps(status))
+            with patch.object(reply.subprocess, "run", return_value=output) as command:
+                self.assertEqual(reply.run(REQUEST), "reply-url")
+            self.assertEqual(command.call_count, 2)
+            self.assertEqual(len(self.github.posts), 1)
+
+    def test_watch_disappearing_before_send_stops_post(self):
+        with patch.object(
+            reply, "check_watch", side_effect=[None, reply.Refused("lost")]
+        ):
+            with self.assertRaises(reply.Refused):
+                reply.run(REQUEST)
         self.assertEqual(self.github.posts, [])
 
 
