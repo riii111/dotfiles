@@ -25,7 +25,15 @@
 - startingBranch: 任意。
   ユーザーが開始branchを明示した場合と、[PRの積み方](stacking.md)で積むと決めた場合だけ指定する。
   省略時はprojectのdefault branchから作る。
+- stackPullRequest: 任意。
+  積み先のPR URL、依存なしが確認済みなら `null`、不明なら省略する。
+  起動依頼への反映は[PRの積み方](stacking.md#起動依頼への反映)に従う。
 - displayName: 任意。
   一覧で仕事が分かる一行の名前（Issueのタイトルなど）。
+- report: 自律起動で使う任意の作業報告の初期値。
+  `title`・`goal`・`target`・`expectedPullRequests` を渡す。
+  `target` は実際の目標を `research`・`implementation`・`draft_pr`・`merge` から選び、許可上限の `completionTarget` から推測しない。
+  `expectedPullRequests` は確定した対象PRのURLの配列とし、なければ空配列にする。
+  担当の紐付け後の登録と失敗時の扱いは[作業報告](../../task-orchestration/references/work-report.md#登録と更新)に従う。
 
 資料本文は参照文書へ置き、JSONには上記の項目だけを書く。

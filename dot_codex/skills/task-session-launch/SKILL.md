@@ -24,7 +24,7 @@ Crew未導入なら停止して報告する。
    - 本人の指定時だけ `--model`・`--thinking` を渡す。
      Cursorは `harnexus cursor models --json` にある `cursor-` 付きIDを使い、対応する思考量が明示された場合だけ渡す。
      T3 Codeでは思考量を渡さず、作成後にT3 Codeで設定するよう本人に伝える。
-4. 成功時はthreadId・model・effort、既存ならそのID、失敗確定時は理由を報告して終了する。
+4. 成功時はthreadId・model・effortと作業報告の登録結果、既存ならそのID、失敗確定時は理由を報告して終了する。
    結果不明・モデル不一致では再送せず[送達の確認](#送達の確認)に進む。
    `create_thread`・`t3_thread_launch` は直接呼ばない。
 

@@ -158,7 +158,7 @@ Calendarで退勤予定を確認した日や退勤時刻の返事があった日
    同じ親から `harnexus-crew launch --request <絶対パス> --autonomy-generation <保存した世代>` を一度だけ実行する。
    `planned` のnoteの指定だけを `--model`・`--thinking` に渡す。
    親・世代・taskId・workerが一致した成功だけ `worker_thread` と `launched` に保存する。
-   起動済みの担当は[共通の作業報告](../../task-orchestration/references/work-report.md)に登録する。
+   [共通の作業報告](../../task-orchestration/references/work-report.md)の登録結果も確認し、起動結果と分けて扱う。
 5. 拒否は[起動拒否を記録](state-tool.md#起動)してその回の起動を打ち切る。
    その他の失敗・結果不明・モデル不一致は再実行せず、項目の占有を残してApp・Crewの起動記録・親の履歴を照合する。
    準備後に中断し、起動操作に渡したか確かめられない場合も占有を残す。

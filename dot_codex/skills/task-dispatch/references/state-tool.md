@@ -22,8 +22,10 @@ harnexus-crew dispatch-state ~/agent-desk/items/<file>.yaml < <入力JSON>
 - `pr` は `open`・`closed`・`merged`・`none`。
 - 旧形式で担当が空の `running` は `harnexus-crew state --request requests/<file>.json` で `launch_state` を確認する。
   `workerThreadId` があれば `launched` と `worker_thread`、保留中は `pending`、両方なければ `absent`。
-- [定時親の対象](#定時親の対象)の停止や完了は親の報告で扱い、旧形式の `turn`・`resumed` で状態を変更しない。
-  親の終了後は[終了した定時親](#終了した定時親)に従う。
+- [定時親の対象](#定時親の対象)で親が占有中なら `scheduled_parent_active: true` を渡す。
+  Issue・PRの観測後、旧形式の `turn`・`resumed` は渡さず、停止や完了は親の報告で扱う。
+  親の終了後は[終了した定時親](#終了した定時親)で引き継ぎの条件を確認し、揃ったら省略または `false` とする。
+  占有が不明なら照合を止め、占有を残す。
 - 担当のいる `running` は `read_thread` で最新1ターンを出力なしで読み、idleだけで停止と判断しない。
   `turn` は進行中なら `active`、次の4種は `detail` も1行で渡し、ほかの最終回答は `stopped`。
   - `research` は実在する成果ファイルのパスと実装へ進むかの判断
@@ -99,12 +101,15 @@ PRなしの `running` は担当を残したまま[照合](#照合)に `research`
 
 - `project_id` は確認5の結果、`display_name` は子Issueの題名か手動依頼の要約。
 - `umbrella` は設定の親Issue（`owner/repo#番号`）、なければ空文字。
+- `report` は本人の許可と実際の目標から作った[作業報告の初期値](../../task-session-launch/references/request.md)を渡す。
+- 積み先も引き継ぎもなく、依存なしと確認した場合だけ `stackPullRequest: null` を渡す。
 - 確認した積み先か引き継ぐPRがあれば、実装先のhead branchを `starting_branch` に渡す。
   `gh pr view <番号> --repo <owner>/<repo> --json headRefName` で取得する。
   引き継ぎは `handoff: true` も加える。
 
 手動依頼の参照先がなければ[決定メモ](launch.md#決めたことのメモ)に依頼内容を残す。
 `prepare_launch` が台帳と同名の `requests/<file>.json` に[起動依頼](../../task-session-launch/references/request.md)を保存する。
+予定の `積み先=#番号` から積み先PRのURLと `stackPullRequest` を生成する。
 終了コード0かつ `result` が `prepared` のときだけ起動する。
 CrewはprojectとtaskIdで起動を識別する。
 履歴に移した担当と重なる新依頼では、生成された依頼の `taskId` だけに今回の `launch_requested` の日時（数字のみ）をハイフンで付け、未使用を確認する。
