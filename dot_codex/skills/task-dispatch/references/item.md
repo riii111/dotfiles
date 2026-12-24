@@ -55,7 +55,6 @@ projectIdは実装先から選び、documentRefsにはIssueのURLを残す。
 
 open PRはDraftを含め `review_ready` とし、候補の優先度を最低にする。
 [明示された引き継ぎ](launch.md#okの受け取り方)を除き、merge・closeを追う。
-[朝の報告](digest.md#朝の報告)ではworkerの最終回答とPR・CIで完了を確認する。
 
 ## attempts
 
