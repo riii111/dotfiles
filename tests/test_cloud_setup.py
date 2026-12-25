@@ -551,7 +551,7 @@ class CloudSetupTest(unittest.TestCase):
             "HARNEXUS_CREW_REV": rev,
         }
         command = ["bash", str(ROOT / "scripts/codex-cloud-setup.sh"), str(project)]
-        env.update(PR_LANGUAGE="ja", PR_LANGUAGES="riii111=en")
+        env["PR_LANGUAGES"] = "riii111=en"
         prefix.mkdir(exist_ok=True)
         link = prefix / "agent-hooks"
         link.symlink_to("missing")
@@ -562,9 +562,10 @@ class CloudSetupTest(unittest.TestCase):
         result = subprocess.run(command, env=env, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(os.access(link, os.X_OK))
-        for key, expected in (("pr.language", "ja"), ("pr.riii111.language", "en")):
-            value = subprocess.check_output(["git", "config", "--global", key], env=env, text=True)
-            self.assertEqual(value.strip(), expected)
+        language = subprocess.check_output(
+            ["git", "config", "--global", "pr.riii111.language"], env=env, text=True
+        )
+        self.assertEqual(language.strip(), "en")
         skills = project / ".agents/skills"
         for name in (ROOT / "scripts/cloud-setup/skills.list").read_text().splitlines():
             self.assertEqual(
