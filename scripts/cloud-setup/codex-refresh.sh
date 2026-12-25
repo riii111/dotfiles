@@ -2,6 +2,8 @@
 # Also usable before Codex starts, when the host supports a maintenance script.
 set -euo pipefail
 state="$HOME/.local/share/dotfiles-cloud"
+# SessionStart inherits the project's cwd. Do not load its Git configuration or Python modules.
+cd "$state"
 exec 9>"$state/refresh.lock"
 flock -n 9 || exit 0
 exec >"$state/refresh.log" 2>&1

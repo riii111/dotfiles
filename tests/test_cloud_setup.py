@@ -660,7 +660,8 @@ for line in sys.stdin:
         self.commit(source, "worker", "updated")
         worker = skills / "task-worker/SKILL.md"
         original = worker.resolve()
-        subprocess.run(start, shell=True, check=True, env=env)
+        (project / "json.py").write_text("raise RuntimeError('project module imported')\n")
+        subprocess.run(start, shell=True, check=True, env=env, cwd=project)
         self.assertEqual(worker.read_text(), "updated")
         self.assertTrue(original.is_file())
         self.assertFalse((skills / "explore").is_symlink())

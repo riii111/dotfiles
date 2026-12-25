@@ -89,7 +89,7 @@ for name in "${cloud_skills[@]}"; do
 	stage_skill "$name"
 done
 task_json() {
-	python3 - "$1" <<'PY'
+	python3 -I - "$1" <<'PY'
 import json
 import sys
 from pathlib import Path
@@ -112,7 +112,7 @@ task_json "$skills" >"$stage/config/harnexus/task.json"
 install -m 0600 "$dotfiles/private_dot_config/private_harnexus/models.json" "$stage/models.json"
 install -m 0644 "$dotfiles/dot_codex/rules/command-constraints.rules" "$stage/command-constraints.rules"
 cat "$dotfiles/.chezmoitemplates/agents-common.md" "$own/codex-instructions.md" "$dotfiles/.chezmoitemplates/agents-issue.md" >"$stage/AGENTS.md"
-python3 "$own/codex-settings.py" "$stage/hooks.json"
+python3 -I "$own/codex-settings.py" "$stage/hooks.json"
 install -m 0755 "$own/codex-refresh.sh" "$stage/refresh.sh"
 printf '%s\n' "$project" >"$stage/project"
 printf '%s\0' "${DOTFILES_REPO:-https://github.com/riii111/dotfiles.git}" "$crew_repo" \
@@ -135,7 +135,7 @@ done
 ln -s "$stage" "$stage/next"
 mv -Tf "$stage/next" "$current"
 # Codex discovers user hooks only through the published ~/.codex/hooks.json.
-if ! python3 "$own/codex-settings.py" --trust-only "$project"; then
+if ! python3 -I "$own/codex-settings.py" --trust-only "$project"; then
 	if [[ -n $previous ]]; then
 		ln -s "$previous" "$stage/rollback"
 		mv -Tf "$stage/rollback" "$current"
