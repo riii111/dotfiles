@@ -1,16 +1,14 @@
 #!/usr/bin/env bash
-# Run in a Codex Cloud environment with a dotfiles checkout and the target repository.
+# Install once per Cloud HOME. Older refresh scripts pass a checkout argument.
 set -euo pipefail
 
 dotfiles=${DOTFILES_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
-project=${1:?usage: codex-cloud-setup.sh PROJECT_DIRECTORY}
-project=$(cd "$project" && pwd)
 own="$dotfiles/scripts/cloud-setup"
 # shellcheck source=/dev/null
 . "$own/crew.sh"
 # shellcheck source=/dev/null
 . "$own/stage-skill.sh"
-skills="$project/.agents/skills"
+skills="$HOME/.agents/skills"
 config="${XDG_CONFIG_HOME:-$HOME/.config}/harnexus"
 state="$HOME/.local/share/dotfiles-cloud"
 current="$state/current"
@@ -36,7 +34,7 @@ task_prefix="$stage/bin"
 mkdir -p "$stage/skills" "$stage/config/harnexus" "$stage/hooks" "$task_prefix"
 discover_cloud_skills
 
-# Only replace links pointing to our own generation. A checkout may have its own skills.
+# Only replace links pointing to our own generation. Leave personal skills alone.
 declare -A links=()
 for name in "${cloud_skills[@]}"; do
 	links["$skills/$name"]="skills/$name"
@@ -67,8 +65,8 @@ fingerprint() (
 previous=$(readlink "$current" || :)
 if [[ -e $current || -L $current ]]; then
 	if [[ ${previous%/*} != "$state" || ! ${previous##*/} =~ ^version\.[a-zA-Z0-9]{8}$ ||
-		$(cat "$current/project") != "$project" || $(fingerprint "$current") != "$(cat "$current/.digest")" ]]; then
-		echo 'codex-cloud-setup: installation edited or belongs to a different project' >&2
+		$(fingerprint "$current") != "$(cat "$current/.digest")" ]]; then
+		echo 'codex-cloud-setup: installation edited' >&2
 		exit 1
 	fi
 elif [[ -e $state/hooks/agent-hooks ]]; then
@@ -114,7 +112,7 @@ install -m 0644 "$dotfiles/dot_codex/rules/command-constraints.rules" "$stage/co
 cat "$dotfiles/.chezmoitemplates/agents-common.md" "$own/codex-instructions.md" "$dotfiles/.chezmoitemplates/agents-issue.md" >"$stage/AGENTS.md"
 python3 -I "$own/codex-settings.py" "$stage/hooks.json"
 install -m 0755 "$own/codex-refresh.sh" "$stage/refresh.sh"
-printf '%s\n' "$project" >"$stage/project"
+install -m 0755 "$own/codex-check.py" "$stage/check"
 printf '%s\0' "${DOTFILES_REPO:-https://github.com/riii111/dotfiles.git}" "$crew_repo" \
 	"${HARNEXUS_CREW_REV:-}" "$prefix" "${HARNEXUS_CREW_TOOLCHAIN:-moon}" \
 	"${XDG_CONFIG_HOME:-$HOME/.config}" >"$stage/options"
@@ -123,7 +121,7 @@ printf '%s\0' "${DOTFILES_REPO:-https://github.com/riii111/dotfiles.git}" "$crew
 revision=$(git -C "$dotfiles" rev-parse HEAD)
 if [[ -n $(git -C "$dotfiles" status --porcelain) ]]; then revision+=-dirty; fi
 printf '%s\n' "$revision" >"$stage/revision"
-(cd "$stage" && sha256sum options project revision >refresh.sha256)
+(cd "$stage" && sha256sum options revision >refresh.sha256)
 fingerprint "$stage" >"$stage/.digest"
 for path in "${!links[@]}"; do
 	mkdir -p "$(dirname "$path")"
@@ -135,7 +133,7 @@ done
 ln -s "$stage" "$stage/next"
 mv -Tf "$stage/next" "$current"
 # Codex discovers user hooks only through the published ~/.codex/hooks.json.
-if ! python3 -I "$own/codex-settings.py" --trust-only "$project"; then
+if ! python3 -I "$own/codex-settings.py" --trust-only "$state"; then
 	if [[ -n $previous ]]; then
 		ln -s "$previous" "$stage/rollback"
 		mv -Tf "$stage/rollback" "$current"
@@ -145,8 +143,14 @@ if ! python3 -I "$own/codex-settings.py" --trust-only "$project"; then
 	exit 1
 fi
 if [[ -n $previous ]]; then
+	# Migrate the original checkout-scoped links only after the new hooks are verified.
+	legacy=
+	if [[ -f $previous/project ]]; then legacy=$(cat "$previous/project"); fi
 	for dir in "$previous"/skills/*; do
 		name=${dir##*/}
+		if [[ -n $legacy && ! $legacy/.agents/skills -ef $skills && $(readlink "$legacy/.agents/skills/$name") == "$current/skills/$name" ]]; then
+			unlink "$legacy/.agents/skills/$name"
+		fi
 		if [[ ! -d $current/skills/$name && $(readlink "$skills/$name") == "$current/skills/$name" ]]; then
 			unlink "$skills/$name"
 		fi
