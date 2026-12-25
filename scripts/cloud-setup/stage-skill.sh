@@ -8,6 +8,8 @@ discover_cloud_skills() {
 		name=${dir##*/}
 		if grep -Fxq -- "$name" "$own/local-only-skills.list"; then
 			continue
+		elif [[ $? != 1 ]]; then
+			return 1
 		fi
 		if [[ ! -f $dir/SKILL.md ]]; then
 			echo "cloud-setup: $dir needs a portable SKILL.md or a local-only entry" >&2
