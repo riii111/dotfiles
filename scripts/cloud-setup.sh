@@ -58,6 +58,22 @@ fi
 own="$dotfiles/scripts/cloud-setup"
 # shellcheck source=/dev/null
 . "$own/crew.sh"
+# shellcheck source=/dev/null
+. "$own/stage-skill.sh"
+
+skills="$HOME/.codex/skills"
+claude_skills="$HOME/.claude/skills"
+config="${XDG_CONFIG_HOME:-$HOME/.config}/harnexus"
+discover_cloud_skills
+for name in "${cloud_skills[@]}"; do
+	# A refresh may introduce a skill name already used by a personal installation.
+	if [[ -e $skills/$name || -L $skills/$name || -e $claude_skills/$name || -L $claude_skills/$name ]]; then
+		if [[ -L $skills/$name || ! -L $claude_skills/$name || $(readlink "$claude_skills/$name") != "$skills/$name" ]]; then
+			echo "cloud-setup: skill $name already exists outside this setup" >&2
+			exit 1
+		fi
+	fi
+done
 
 hooks="$HOME/.claude/hooks"
 python3 "$own/claude-settings.py" --check-legacy "$HOME/.claude/settings.json" "$hooks"
@@ -106,26 +122,11 @@ install -m 0755 "$own/refresh.sh" "$hooks/cloud-refresh.sh"
 mv -f "$stage/options" "$state/options"
 python3 "$own/claude-settings.py" "$HOME/.claude/settings.json" "$hooks" "${guards[@]}"
 
-# The cloud harness adds attribution lines unless user instructions say otherwise; settings alone do not stop it.
-cat "$dotfiles/.chezmoitemplates/agents-common.md" - >"$HOME/.claude/CLAUDE.md" <<'MD'
-
-## Claude Code Cloud
-
-- コミットメッセージとPR本文に、Co-Authored-By・Claude-Session・Generated with などの帰属行を付けない。
-MD
-
 # The skills, task.json and task CLI are switched as one set: they are prepared in $stage, and when the
 # CLI cannot be built or cannot fill the staged templates, the set in place stays as it was.
-skills="$HOME/.codex/skills"
-claude_skills="$HOME/.claude/skills"
-config="${XDG_CONFIG_HOME:-$HOME/.config}/harnexus"
-task_skills=()
-while IFS= read -r name; do
-	[[ -n $name ]] && task_skills+=("$name")
-done <"$own/skills.list"
 mkdir -p "$stage/skills" "$stage/config/harnexus"
-for name in "${task_skills[@]}"; do
-	cp -R "$dotfiles/dot_codex/skills/$name" "$stage/skills/$name"
+for name in "${cloud_skills[@]}"; do
+	stage_skill "$name"
 done
 task_json() {
 	cat <<JSON
@@ -157,25 +158,29 @@ fi
 if [[ $switch_set == yes ]]; then
 	mkdir -p "$skills" "$claude_skills" "$config"
 	rm -rf "${skills:?}/code-review" "${claude_skills:?}/code-review"
-	for name in "${task_skills[@]}"; do
+	for name in "${cloud_skills[@]}"; do
 		rm -rf "${skills:?}/$name" "${claude_skills:?}/$name"
 		mv "$stage/skills/$name" "$skills/$name"
 		ln -s "$skills/$name" "$claude_skills/$name"
 	done
 	task_json "$skills" >"$config/task.json"
+	install_skill_models
 fi
 
-if [[ -n ${PR_LANGUAGE:-} ]]; then
-	git config --global pr.language "$PR_LANGUAGE"
+# The cloud harness adds attribution lines unless user instructions say otherwise; settings alone do not stop it.
+cat "$dotfiles/.chezmoitemplates/agents-common.md" - >"$HOME/.claude/CLAUDE.md" <<'MD'
+
+## Claude Code Cloud
+
+- コミットメッセージとPR本文に、Co-Authored-By・Claude-Session・Generated with などの帰属行を付けない。
+MD
+
+if [[ -f $claude_skills/pr-review/references/pr-format-judge.txt ]]; then
+	printf '%s\n' 'PR の作成・編集前は、`~/.claude/skills/pr-review/references/pr-format-judge.txt` の基準でタイトルと本文を確認する。' >>"$HOME/.claude/CLAUDE.md"
 fi
-read -ra pr_languages <<<"${PR_LANGUAGES:-}"
-for entry in "${pr_languages[@]}"; do
-	if [[ $entry != ?*=@(ja|en) ]]; then
-		echo "cloud-setup: skipping PR_LANGUAGES entry that is not OWNER=ja or OWNER=en: $entry" >&2
-		continue
-	fi
-	git config --global "pr.${entry%%=*}.language" "${entry#*=}"
-done
+
+# shellcheck source=/dev/null
+. "$own/pr-language.sh"
 git config --global commit.gpgsign false
 # The rest is installed first, so the session can still start; the exit status reports the missing guards.
 if ((${#missing[@]})); then

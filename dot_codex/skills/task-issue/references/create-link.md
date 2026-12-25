@@ -1,9 +1,11 @@
 # 作成リンク
 
+以下のコマンドの `SKILL_DIR` には、読み込んだ task-issue の `SKILL.md` があるディレクトリを指定する。
+
 本人が自分で投稿する場合、確定本文をファイルに保存し、次のコマンドを実行する。
 
 ```bash
-python3 ~/.codex/skills/task-issue/scripts/issue-url.py --title '<題名>' --body-file <本文ファイル> --repo OWNER/REPO
+python3 "$SKILL_DIR/scripts/issue-url.py" --title '<題名>' --body-file <本文ファイル> --repo OWNER/REPO
 ```
 
 `repo` と `url` を示し、開いた画面での確認と投稿を本人に依頼する。

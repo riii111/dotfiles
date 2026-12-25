@@ -67,7 +67,7 @@ SKILL_TEST_INPUTS = {
     "dot_codex/skills/test-value-audit/scripts/gradle-audit.init.gradle",
     "dot_codex/skills/test-value-audit/scripts/gradle_runner.py",
     "dot_codex/skills/test-value-audit/scripts/trial.py",
-    "scripts/cloud-setup/skills.list",
+    "scripts/cloud-setup/local-only-skills.list",
     *CLOUD_TESTS,
     *SKILL_TESTS,
 }

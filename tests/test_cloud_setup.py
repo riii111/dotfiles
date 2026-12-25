@@ -551,14 +551,33 @@ class CloudSetupTest(unittest.TestCase):
             "HARNEXUS_CREW_REV": rev,
         }
         command = ["bash", str(ROOT / "scripts/codex-cloud-setup.sh"), str(project)]
+        env["PR_LANGUAGES"] = "riii111=en"
+        prefix.mkdir(exist_ok=True)
+        link = prefix / "agent-hooks"
+        link.symlink_to("missing")
+        conflict = subprocess.run(command, env=env, capture_output=True, text=True)
+        self.assertNotEqual(conflict.returncode, 0)
+        self.assertEqual(os.readlink(link), "missing")
+        link.unlink()
         result = subprocess.run(command, env=env, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(os.access(link, os.X_OK))
+        language = subprocess.check_output(
+            ["git", "config", "--global", "pr.riii111.language"], env=env, text=True
+        )
+        self.assertEqual(language.strip(), "en")
         skills = project / ".agents/skills"
-        for name in (ROOT / "scripts/cloud-setup/skills.list").read_text().splitlines():
+        local_only = set((ROOT / "scripts/cloud-setup/local-only-skills.list").read_text().splitlines())
+        expected = {p.parent.name for p in (ROOT / "dot_codex/skills").glob("*/SKILL.md")} - local_only
+        self.assertEqual({p.name for p in skills.iterdir()}, expected)
+        for name in expected:
             self.assertEqual(
                 (skills / name / "SKILL.md").read_text(),
                 (ROOT / "dot_codex/skills" / name / "SKILL.md").read_text(),
             )
+        validator = skills / "task-issue/scripts/validate.py"
+        subprocess.run([str(validator), "--help"], check=True, capture_output=True)
+        self.assertTrue((skills / "pr-review/references/pr-format-judge.txt").is_file())
         settings = json.loads((self.home / ".codex/hooks.json").read_text())
         for event in ("PreToolUse", "PermissionRequest"):
             self.assertEqual(len(settings["hooks"][event]), 1)

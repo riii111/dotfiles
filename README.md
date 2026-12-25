@@ -18,6 +18,7 @@ Use `#work` instead of `#personal` on the work machine.
 After applying Codex hooks, restart Codex and trust them with `/hooks`.
 
 For Claude Code Cloud, see [cloud-setup.sh](scripts/cloud-setup.sh).
+For Codex Cloud setup, shared skills and network requirements, see [Cloud development environments](scripts/cloud-setup/README.md).
 For Finder file associations, run [build-open-apps.sh](scripts/build-open-apps.sh) and [setup-default-apps.sh](scripts/setup-default-apps.sh).
 
 ## Update
