@@ -149,7 +149,8 @@ if [[ -n $previous ]]; then
 	for dir in "$previous"/skills/*; do
 		name=${dir##*/}
 		if [[ -n $legacy && ! $legacy/.agents/skills -ef $skills && $(readlink "$legacy/.agents/skills/$name") == "$current/skills/$name" ]]; then
-			unlink "$legacy/.agents/skills/$name"
+			unlink "$legacy/.agents/skills/$name" ||
+				echo "codex-cloud-setup: updated, but could not remove legacy link $legacy/.agents/skills/$name" >&2
 		fi
 		if [[ ! -d $current/skills/$name && $(readlink "$skills/$name") == "$current/skills/$name" ]]; then
 			unlink "$skills/$name"
