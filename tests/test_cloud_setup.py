@@ -611,7 +611,7 @@ for line in sys.stdin:
         }
         source = self.dotfiles_repo("dotfiles")
         env["DOTFILES_REPO"] = str(source)
-        command = ["bash", str(source / "scripts/codex-cloud-setup.sh"), str(project)]
+        command = ["bash", str(source / "scripts/codex-cloud-setup.sh")]
         env["PR_LANGUAGES"] = "riii111=en"
         prefix.mkdir(exist_ok=True)
         link = prefix / "agent-hooks"
@@ -627,7 +627,7 @@ for line in sys.stdin:
             ["git", "config", "--global", "pr.riii111.language"], env=env, text=True
         )
         self.assertEqual(language.strip(), "en")
-        skills = project / ".agents/skills"
+        skills = self.home / ".agents/skills"
         local_only = set((ROOT / "scripts/cloud-setup/local-only-skills.list").read_text().splitlines())
         expected = {p.parent.name for p in (ROOT / "dot_codex/skills").glob("*/SKILL.md")} - local_only
         self.assertEqual({p.name for p in skills.iterdir()}, expected)
@@ -651,7 +651,9 @@ for line in sys.stdin:
             self.assertEqual(len(settings["hooks"][event]), 1)
         self.assertEqual((prefix / ".harnexus-crew.commit").read_text().strip(), rev)
         task = json.loads((self.home / ".config/harnexus/task.json").read_text())
+        self.assertEqual(Path(task["templates"]["reviewer"]), skills / "task-review-cycle/references/reviewer.md")
         self.assertTrue(Path(task["templates"]["reviewer"]).is_file())
+        self.assertTrue(os.access(self.home / ".local/share/dotfiles-cloud/current/check", os.X_OK))
         start = settings["hooks"]["SessionStart"][0]["hooks"][0]["command"]
         del env["DOTFILES_REPO"], env["HARNEXUS_CREW_REV"], env["HARNEXUS_CREW_REPO"]
         personal = skills / "personal"
@@ -663,6 +665,7 @@ for line in sys.stdin:
         (project / "json.py").write_text("raise RuntimeError('project module imported')\n")
         subprocess.run(start, shell=True, check=True, env=env, cwd=project)
         self.assertEqual(worker.read_text(), "updated")
+        self.assertFalse((project / ".agents").exists())
         self.assertTrue(original.is_file())
         self.assertFalse((skills / "explore").is_symlink())
         self.assertTrue((skills / "new/SKILL.md").is_file())
