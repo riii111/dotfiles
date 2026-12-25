@@ -576,7 +576,7 @@ class CloudSetupTest(unittest.TestCase):
         for name in expected:
             self.assertEqual(
                 (skills / name / "SKILL.md").read_text(),
-                (ROOT / "dot_codex/skills" / name / "SKILL.md").read_text(),
+                (source / "dot_codex/skills" / name / "SKILL.md").read_text(),
             )
         validator = skills / "task-issue/scripts/validate.py"
         subprocess.run([str(validator), "--help"], check=True, capture_output=True)

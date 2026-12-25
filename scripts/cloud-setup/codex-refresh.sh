@@ -5,8 +5,11 @@ state="$HOME/.local/share/dotfiles-cloud"
 exec 9>"$state/refresh.lock"
 flock -n 9 || exit 0
 exec >"$state/refresh.log" 2>&1
-# shellcheck source=/dev/null
-. "$state/current/options"
+(cd "$state/current" && sha256sum --quiet -c refresh.sha256)
+mapfile -d '' -t options <"$state/current/options"
+export DOTFILES_REPO=${options[0]} HARNEXUS_CREW_REPO=${options[1]}
+export HARNEXUS_CREW_REV=${options[2]} HARNEXUS_CREW_PREFIX=${options[3]}
+export HARNEXUS_CREW_TOOLCHAIN=${options[4]} XDG_CONFIG_HOME=${options[5]}
 project=$(cat "$state/current/project")
 export GIT_TERMINAL_PROMPT=0
 latest=$(git ls-remote --exit-code -- "$DOTFILES_REPO" HEAD | awk '$2 == "HEAD" { print $1 }')

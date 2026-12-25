@@ -19,7 +19,15 @@ mkdir -p "$state"
 exec 8>"$state/setup.lock"
 flock 8
 stage=$(mktemp -d "$state/version.XXXXXXXX")
-trap '[[ $(readlink "$current") == "$stage" ]] || rm -rf "$stage"' EXIT
+created=()
+cleanup() {
+	if [[ $(readlink "$current") == "$stage" ]]; then return; fi
+	for path in "${created[@]}"; do
+		if [[ $(readlink "$path") == "$current/${links[$path]}" ]]; then unlink "$path"; fi
+	done
+	rm -rf "$stage"
+}
+trap cleanup EXIT
 task_prefix="$stage/bin"
 mkdir -p "$stage/skills" "$stage/config/harnexus" "$stage/hooks" "$task_prefix"
 discover_cloud_skills
@@ -103,23 +111,22 @@ cat "$dotfiles/.chezmoitemplates/agents-common.md" "$own/codex-instructions.md" 
 python3 "$own/codex-settings.py" "$stage/hooks.json" "$current/hooks/agent-hooks" "$current/refresh.sh"
 install -m 0755 "$own/codex-refresh.sh" "$stage/refresh.sh"
 printf '%s\n' "$project" >"$stage/project"
-{
-	printf 'export DOTFILES_REPO=%q\n' "${DOTFILES_REPO:-https://github.com/riii111/dotfiles.git}"
-	printf 'export HARNEXUS_CREW_REPO=%q\n' "$crew_repo"
-	printf 'export HARNEXUS_CREW_REV=%q\n' "${HARNEXUS_CREW_REV:-}"
-	printf 'export HARNEXUS_CREW_PREFIX=%q\n' "$prefix"
-	printf 'export HARNEXUS_CREW_TOOLCHAIN=%q\n' "${HARNEXUS_CREW_TOOLCHAIN:-moon}"
-	printf 'export XDG_CONFIG_HOME=%q\n' "${XDG_CONFIG_HOME:-$HOME/.config}"
-} >"$stage/options"
+printf '%s\0' "${DOTFILES_REPO:-https://github.com/riii111/dotfiles.git}" "$crew_repo" \
+	"${HARNEXUS_CREW_REV:-}" "$prefix" "${HARNEXUS_CREW_TOOLCHAIN:-moon}" \
+	"${XDG_CONFIG_HOME:-$HOME/.config}" >"$stage/options"
 # shellcheck source=/dev/null
 . "$own/pr-language.sh"
 revision=$(git -C "$dotfiles" rev-parse HEAD)
 if [[ -n $(git -C "$dotfiles" status --porcelain) ]]; then revision+=-dirty; fi
 printf '%s\n' "$revision" >"$stage/revision"
+(cd "$stage" && sha256sum options project revision >refresh.sha256)
 fingerprint "$stage" >"$stage/.digest"
 for path in "${!links[@]}"; do
 	mkdir -p "$(dirname "$path")"
-	if [[ ! -L $path ]]; then ln -s "$current/${links[$path]}" "$path"; fi
+	if [[ ! -L $path ]]; then
+		ln -sT "$current/${links[$path]}" "$path"
+		created+=("$path")
+	fi
 done
 ln -s "$stage" "$stage/next"
 mv -Tf "$stage/next" "$current"

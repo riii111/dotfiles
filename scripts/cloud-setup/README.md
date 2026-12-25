@@ -26,7 +26,7 @@ MoonBit 版の CLI は、セットアップが固定ツールチェーンと cor
 旧版で構築した環境は一度だけ新規に作り直し、上のセットアップを環境の初期化時に実行する。対象 checkout は同じ絶対パスで使う。キャッシュ再利用時に Maintenance script を指定できる環境では、以下をその欄に一度登録する。チャットへの貼り付けは不要。
 
 ```sh
-"$HOME/.local/share/dotfiles-cloud/current/refresh.sh"
+"$HOME/.local/share/dotfiles-cloud/current/refresh.sh" || echo "更新失敗。旧版を使用します。refresh.log を確認してください" >&2
 ```
 
 セットアップは同じ処理を SessionStart（起動・再開）にも登録する。CLI は `/hooks` で内容を確認し信頼した場合に実行する。管理された Cloud チャットでの自動発火は未確認。どちらの起動経路も使えない場合は自動更新されない。起動後の変更は読み込み済みの指示や SKILL にすぐ反映されないことがある。
