@@ -535,6 +535,7 @@ class CloudSetupTest(unittest.TestCase):
         self.assertEqual((prefix / ".harnexus-crew.commit").read_text().strip(), rev)
         self.assertEqual(skill.read_text(), "previous skill")
 
+    @needs_flock
     def test_codex_setup_installs_the_shared_skills_and_hook_config(self):
         repo, rev = self.crew_repo()
         project = self.home / "project"
@@ -550,7 +551,9 @@ class CloudSetupTest(unittest.TestCase):
             "HARNEXUS_CREW_REPO": str(repo),
             "HARNEXUS_CREW_REV": rev,
         }
-        command = ["bash", str(ROOT / "scripts/codex-cloud-setup.sh"), str(project)]
+        source = self.dotfiles_repo("dotfiles")
+        env["DOTFILES_REPO"] = str(source)
+        command = ["bash", str(source / "scripts/codex-cloud-setup.sh"), str(project)]
         env["PR_LANGUAGES"] = "riii111=en"
         prefix.mkdir(exist_ok=True)
         link = prefix / "agent-hooks"
@@ -584,9 +587,24 @@ class CloudSetupTest(unittest.TestCase):
         self.assertEqual((prefix / ".harnexus-crew.commit").read_text().strip(), rev)
         task = json.loads((self.home / ".config/harnexus/task.json").read_text())
         self.assertTrue(Path(task["templates"]["reviewer"]).is_file())
-        second = subprocess.run(command, env=env, capture_output=True, text=True)
-        self.assertNotEqual(second.returncode, 0)
-        self.assertIn("already exists", second.stderr)
+        start = settings["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+        del env["DOTFILES_REPO"], env["HARNEXUS_CREW_REV"], env["HARNEXUS_CREW_REPO"]
+        personal = skills / "personal"
+        personal.mkdir()
+        (source / "dot_codex/skills/explore").rename(source / "dot_codex/skills/new")
+        self.commit(source, "worker", "updated")
+        worker = skills / "task-worker/SKILL.md"
+        original = worker.resolve()
+        subprocess.run(start, shell=True, check=True, env=env)
+        self.assertEqual(worker.read_text(), "updated")
+        self.assertTrue(original.is_file())
+        self.assertFalse((skills / "explore").is_symlink())
+        self.assertTrue((skills / "new/SKILL.md").is_file())
+        self.assertTrue(personal.is_dir())
+        self.commit(source, "worker", "broken")
+        self.installer.write_text("exit 1\n")
+        self.assertNotEqual(subprocess.run(start, shell=True, env=env).returncode, 0)
+        self.assertEqual(worker.read_text(), "updated")
 
     def test_clones_the_dotfiles_when_piped_into_bash(self):
         settings = self.run_setup(

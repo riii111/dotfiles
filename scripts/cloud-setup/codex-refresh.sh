@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Also usable before Codex starts, when the host supports a maintenance script.
+set -euo pipefail
+state="$HOME/.local/share/dotfiles-cloud"
+exec 9>"$state/refresh.lock"
+flock -n 9 || exit 0
+exec >"$state/refresh.log" 2>&1
+# shellcheck source=/dev/null
+. "$state/current/options"
+project=$(cat "$state/current/project")
+export GIT_TERMINAL_PROMPT=0
+latest=$(git ls-remote --exit-code -- "$DOTFILES_REPO" HEAD | awk '$2 == "HEAD" { print $1 }')
+if [[ $latest == "$(cat "$state/current/revision")" ]]; then
+	complete=true
+	for dir in "$state/current"/skills/*; do
+		[[ -f $project/.agents/skills/${dir##*/}/SKILL.md ]] || complete=false
+	done
+	if $complete; then exit 0; fi
+fi
+checkout=$(mktemp -d)
+trap 'rm -rf "$checkout"' EXIT
+git clone --quiet --depth 1 -- "$DOTFILES_REPO" "$checkout"
+DOTFILES_DIR="$checkout" bash "$checkout/scripts/codex-cloud-setup.sh" "$project"

@@ -7,6 +7,7 @@ path = Path(sys.argv[1])
 binary = shlex.quote(sys.argv[2])
 settings = {"hooks": {}}
 for event, matcher, command, timeout in (
+    ("SessionStart", "^(startup|resume)$", shlex.quote(sys.argv[3]), 120),
     ("PreToolUse", "^(Bash|mcp__.*)$", f"{binary} pre-tool-use --codex", 30),
     ("PermissionRequest", "^Bash$", f"{binary} permission-request", 5),
 ):

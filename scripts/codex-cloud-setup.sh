@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run in a fresh Codex Cloud environment with a dotfiles checkout and the target repository.
+# Run in a Codex Cloud environment with a dotfiles checkout and the target repository.
 set -euo pipefail
 
 dotfiles=${DOTFILES_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
@@ -12,40 +12,67 @@ own="$dotfiles/scripts/cloud-setup"
 . "$own/stage-skill.sh"
 skills="$project/.agents/skills"
 config="${XDG_CONFIG_HOME:-$HOME/.config}/harnexus"
-hooks="$HOME/.local/share/dotfiles-cloud/hooks"
-task_prefix=${HARNEXUS_CREW_PREFIX:-$HOME/.local/bin}
-stage=$(mktemp -d)
-trap 'rm -rf "$stage"' EXIT
+state="$HOME/.local/share/dotfiles-cloud"
+current="$state/current"
+prefix=${HARNEXUS_CREW_PREFIX:-$HOME/.local/bin}
+mkdir -p "$state"
+exec 8>"$state/setup.lock"
+flock 8
+stage=$(mktemp -d "$state/version.XXXXXXXX")
+trap '[[ $(readlink "$current") == "$stage" ]] || rm -rf "$stage"' EXIT
+task_prefix="$stage/bin"
+mkdir -p "$stage/skills" "$stage/config/harnexus" "$stage/hooks" "$task_prefix"
 discover_cloud_skills
+
+# Only replace links pointing to our own generation. A checkout may have its own skills.
+declare -A links=()
 for name in "${cloud_skills[@]}"; do
-	if [[ -e $skills/$name || -L $skills/$name ]]; then
-		echo "codex-cloud-setup: $skills/$name already exists" >&2
+	links["$skills/$name"]="skills/$name"
+done
+links["$prefix/agent-hooks"]=hooks/agent-hooks
+links["$HOME/.codex/AGENTS.md"]=AGENTS.md
+links["$HOME/.codex/hooks.json"]=hooks.json
+links["$HOME/.codex/rules/command-constraints.rules"]=command-constraints.rules
+links["$config/task.json"]=config/harnexus/task.json
+if [[ ! -e $config/models.json && ! -L $config/models.json ]] ||
+	[[ $(readlink "$config/models.json") == "$current/models.json" ]]; then
+	links["$config/models.json"]=models.json
+fi
+# A matching external crew can be reused but must never be replaced.
+if [[ -x $prefix/harnexus-crew && ! -L $prefix/harnexus-crew &&
+	$(cat "$prefix/.harnexus-crew.commit" 2>/dev/null) == "$crew_rev" ]]; then
+	task_prefix=$prefix
+else
+	links["$prefix/harnexus-crew"]=bin/harnexus-crew
+	links["$prefix/.harnexus-crew.commit"]=bin/.harnexus-crew.commit
+fi
+# Preserve edits made through the installed links instead of silently discarding them.
+fingerprint() (
+	cd "$1"
+	find . -type f ! -name .digest ! -name '*.pyc' ! -path '*/__pycache__/*' -print0 |
+		sort -z | xargs -0 sha256sum | sha256sum
+)
+previous=$(readlink "$current" || :)
+if [[ -e $current || -L $current ]]; then
+	if [[ ${previous%/*} != "$state" || ! ${previous##*/} =~ ^version\.[a-zA-Z0-9]{8}$ ||
+		$(cat "$current/project") != "$project" || $(fingerprint "$current") != "$(cat "$current/.digest")" ]]; then
+		echo 'codex-cloud-setup: installation edited or belongs to a different project' >&2
+		exit 1
+	fi
+elif [[ -e $state/hooks/agent-hooks ]]; then
+	echo 'codex-cloud-setup: legacy installation, use a fresh environment' >&2
+	exit 1
+fi
+for path in "${!links[@]}"; do
+	if [[ -e $path || -L $path ]] && [[ -z $previous || $(readlink "$path") != "$current/${links[$path]}" ]]; then
+		echo "codex-cloud-setup: $path already exists" >&2
 		exit 1
 	fi
 done
-if [[ -e $task_prefix/agent-hooks || -L $task_prefix/agent-hooks ]]; then
-	echo "codex-cloud-setup: $task_prefix/agent-hooks already exists" >&2
-	exit 1
+if [[ -n $previous ]]; then
+	cp -a "$current/hooks/." "$stage/hooks/"
+	if [[ $task_prefix != "$prefix" ]]; then cp -a "$current/bin/." "$stage/bin/"; fi
 fi
-if [[ -e $hooks/agent-hooks ]]; then
-	echo "codex-cloud-setup: $hooks/agent-hooks already exists" >&2
-	exit 1
-fi
-# shellcheck disable=SC2154 # Set by crew.sh.
-if [[ -e $task_prefix/harnexus-crew ]] && [[ $(cat "$task_prefix/.harnexus-crew.commit" 2>/dev/null) != "$crew_rev" ]]; then
-	echo "codex-cloud-setup: $task_prefix/harnexus-crew already exists with a different or unknown revision" >&2
-	exit 1
-fi
-rules="$HOME/.codex/rules/command-constraints.rules"
-if [[ -e $rules || -L $rules ]]; then
-	echo "codex-cloud-setup: $rules already exists" >&2
-	exit 1
-fi
-if [[ -e $config/task.json || -e $HOME/.codex/hooks.json || -e $HOME/.codex/AGENTS.md ]]; then
-	echo 'codex-cloud-setup: task.json, hooks.json or AGENTS.md already exists' >&2
-	exit 1
-fi
-mkdir -p "$stage/skills" "$stage/config/harnexus" "$stage/hooks" "$task_prefix"
 for name in "${cloud_skills[@]}"; do
 	stage_skill "$name"
 done
@@ -64,24 +91,50 @@ PY
 }
 task_json "$stage/skills" >"$stage/config/harnexus/task.json"
 install_crew
+rm -rf "$stage/moon" "$stage/harnexus-crew"
 bash "${AGENT_HOOKS_INSTALLER:-$dotfiles/scripts/install-agent-hooks.sh}" "$stage/hooks"
 for name in pre-tool-use permission-request; do
 	printf '{}' | "$stage/hooks/agent-hooks" "$name" >/dev/null
 done
-mkdir -p "$skills" "$config" "$hooks" "$HOME/.codex"
-for name in "${cloud_skills[@]}"; do
-	mv "$stage/skills/$name" "$skills/$name"
-done
-install -m 0755 "$stage/hooks/agent-hooks" "$hooks/agent-hooks"
-ln -s "$hooks/agent-hooks" "$task_prefix/agent-hooks"
+task_json "$skills" >"$stage/config/harnexus/task.json"
+install -m 0600 "$dotfiles/private_dot_config/private_harnexus/models.json" "$stage/models.json"
+install -m 0644 "$dotfiles/dot_codex/rules/command-constraints.rules" "$stage/command-constraints.rules"
+cat "$dotfiles/.chezmoitemplates/agents-common.md" "$own/codex-instructions.md" "$dotfiles/.chezmoitemplates/agents-issue.md" >"$stage/AGENTS.md"
+python3 "$own/codex-settings.py" "$stage/hooks.json" "$current/hooks/agent-hooks" "$current/refresh.sh"
+install -m 0755 "$own/codex-refresh.sh" "$stage/refresh.sh"
+printf '%s\n' "$project" >"$stage/project"
+{
+	printf 'export DOTFILES_REPO=%q\n' "${DOTFILES_REPO:-https://github.com/riii111/dotfiles.git}"
+	printf 'export HARNEXUS_CREW_REPO=%q\n' "$crew_repo"
+	printf 'export HARNEXUS_CREW_REV=%q\n' "${HARNEXUS_CREW_REV:-}"
+	printf 'export HARNEXUS_CREW_PREFIX=%q\n' "$prefix"
+	printf 'export HARNEXUS_CREW_TOOLCHAIN=%q\n' "${HARNEXUS_CREW_TOOLCHAIN:-moon}"
+	printf 'export XDG_CONFIG_HOME=%q\n' "${XDG_CONFIG_HOME:-$HOME/.config}"
+} >"$stage/options"
 # shellcheck source=/dev/null
 . "$own/pr-language.sh"
-task_json "$skills" >"$config/task.json"
-install_skill_models
-mkdir -p "$(dirname "$rules")"
-install -m 0644 "$dotfiles/dot_codex/rules/command-constraints.rules" "$rules"
-cat "$dotfiles/.chezmoitemplates/agents-common.md" "$own/codex-instructions.md" "$dotfiles/.chezmoitemplates/agents-issue.md" >"$HOME/.codex/AGENTS.md"
-python3 "$own/codex-settings.py" "$HOME/.codex/hooks.json" "$hooks/agent-hooks"
 revision=$(git -C "$dotfiles" rev-parse HEAD)
 if [[ -n $(git -C "$dotfiles" status --porcelain) ]]; then revision+=-dirty; fi
+printf '%s\n' "$revision" >"$stage/revision"
+fingerprint "$stage" >"$stage/.digest"
+for path in "${!links[@]}"; do
+	mkdir -p "$(dirname "$path")"
+	if [[ ! -L $path ]]; then ln -s "$current/${links[$path]}" "$path"; fi
+done
+ln -s "$stage" "$stage/next"
+mv -Tf "$stage/next" "$current"
+if [[ -n $previous ]]; then
+	for dir in "$previous"/skills/*; do
+		name=${dir##*/}
+		if [[ ! -d $current/skills/$name && $(readlink "$skills/$name") == "$current/skills/$name" ]]; then
+			unlink "$skills/$name"
+		fi
+	done
+	# skills/list resolves symlinks before SessionStart. Keep the last paths readable.
+	for old in "$state"/version.????????; do
+		if [[ $old != "$previous" && $old != "$stage" && -f $old/.digest ]]; then
+			rm -rf "$old"
+		fi
+	done
+fi
 printf 'dotfiles: %s\nharnexus-crew: %s\nskills: %s\n' "$revision" "$crew_rev" "$skills"
