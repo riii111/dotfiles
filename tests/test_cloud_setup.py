@@ -535,14 +535,73 @@ class CloudSetupTest(unittest.TestCase):
         self.assertEqual((prefix / ".harnexus-crew.commit").read_text().strip(), rev)
         self.assertEqual(skill.read_text(), "previous skill")
 
+    def fake_codex(self):
+        codex = self.home / "codex"
+        codex.write_text("""#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+
+home = Path(os.environ["CODEX_HOME"])
+state = home / "writes.json"
+for line in sys.stdin:
+    request = json.loads(line)
+    method = request["method"]
+    if method == "initialized":
+        continue
+    result = {}
+    if method == "hooks/list":
+        path = home / "hooks.json"
+        hooks = []
+        for event, groups in json.loads(path.read_text())["hooks"].items():
+            group = groups[0]
+            command = group["hooks"][0]
+            hook = dict(source="user", sourcePath=str(path), key=event, enabled=True,
+                        eventName=event[:1].lower() + event[1:], handlerType="command",
+                        command=command["command"], matcher=group["matcher"], timeoutSec=command["timeout"],
+                        currentHash="hash-" + event, trustStatus="trusted" if state.exists() else "untrusted")
+            hook["async"] = False
+            hooks.append(dict(hook, key="other-" + event, source="project"))
+            if os.getenv("MISMATCH"):
+                hook["command"] = "other"
+            hooks.append(hook)
+        result = {"data": [{"hooks": hooks, "errors": []}]}
+    elif method == "config/batchWrite" and not os.getenv("IGNORE_WRITE"):
+        with state.open("x") as output:
+            json.dump(request["params"], output)
+    print(json.dumps({"id": request["id"], "result": result}), flush=True)
+""")
+        codex.chmod(0o755)
+        return {"HOME": str(self.home), "PATH": f"{self.home}:{os.environ['PATH']}"}
+
+    def test_codex_trust_rejects_mismatch_and_verifies_persistence(self):
+        env = self.fake_codex()
+        config = self.home / ".codex"
+        config.mkdir()
+        command = ["python3", str(ROOT / "scripts/cloud-setup/codex-settings.py"), str(self.home)]
+        subprocess.run(command[:-1] + [str(config / "hooks.json")], env=env, check=True)
+        command.append("--trust-only")
+        mismatch = subprocess.run(command, env=dict(env, MISMATCH="1"), capture_output=True, text=True)
+        self.assertNotEqual(mismatch.returncode, 0)
+        self.assertIn("expected one enabled", mismatch.stderr)
+        self.assertFalse((config / "writes.json").exists())
+        failed = subprocess.run(command, env=dict(env, IGNORE_WRITE="1"), capture_output=True, text=True)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn("after restart", failed.stderr)
+        subprocess.run(command, env=env, check=True, capture_output=True)
+        subprocess.run(command, env=env, check=True, capture_output=True)
+        (config / "hooks.json").write_text("{}")
+        changed = subprocess.run(command, env=env, capture_output=True, text=True)
+        self.assertNotEqual(changed.returncode, 0)
+        self.assertIn("differs", changed.stderr)
+
+    @needs_flock
     def test_codex_setup_installs_the_shared_skills_and_hook_config(self):
         repo, rev = self.crew_repo()
         project = self.home / "project"
         project.mkdir()
         prefix = self.home / "bin"
         env = {
-            "PATH": os.environ["PATH"],
-            "HOME": str(self.home),
+            **self.fake_codex(),
             "GIT_CONFIG_NOSYSTEM": "1",
             "AGENT_HOOKS_INSTALLER": str(self.installer),
             "HARNEXUS_CREW_MOON_INSTALLER": str(self.moon_installer),
@@ -550,7 +609,9 @@ class CloudSetupTest(unittest.TestCase):
             "HARNEXUS_CREW_REPO": str(repo),
             "HARNEXUS_CREW_REV": rev,
         }
-        command = ["bash", str(ROOT / "scripts/codex-cloud-setup.sh"), str(project)]
+        source = self.dotfiles_repo("dotfiles")
+        env["DOTFILES_REPO"] = str(source)
+        command = ["bash", str(source / "scripts/codex-cloud-setup.sh"), str(project)]
         env["PR_LANGUAGES"] = "riii111=en"
         prefix.mkdir(exist_ok=True)
         link = prefix / "agent-hooks"
@@ -573,20 +634,48 @@ class CloudSetupTest(unittest.TestCase):
         for name in expected:
             self.assertEqual(
                 (skills / name / "SKILL.md").read_text(),
-                (ROOT / "dot_codex/skills" / name / "SKILL.md").read_text(),
+                (source / "dot_codex/skills" / name / "SKILL.md").read_text(),
             )
         validator = skills / "task-issue/scripts/validate.py"
         subprocess.run([str(validator), "--help"], check=True, capture_output=True)
         self.assertTrue((skills / "pr-review/references/pr-format-judge.txt").is_file())
+        write = json.loads((self.home / ".codex/writes.json").read_text())
+        self.assertTrue(write["reloadUserConfig"])
+        self.assertEqual(write["edits"], [{
+            "keyPath": "hooks.state",
+            "mergeStrategy": "upsert",
+            "value": {name: {"trusted_hash": "hash-" + name} for name in ("SessionStart", "PreToolUse", "PermissionRequest")},
+        }])
         settings = json.loads((self.home / ".codex/hooks.json").read_text())
         for event in ("PreToolUse", "PermissionRequest"):
             self.assertEqual(len(settings["hooks"][event]), 1)
         self.assertEqual((prefix / ".harnexus-crew.commit").read_text().strip(), rev)
         task = json.loads((self.home / ".config/harnexus/task.json").read_text())
         self.assertTrue(Path(task["templates"]["reviewer"]).is_file())
-        second = subprocess.run(command, env=env, capture_output=True, text=True)
-        self.assertNotEqual(second.returncode, 0)
-        self.assertIn("already exists", second.stderr)
+        start = settings["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+        del env["DOTFILES_REPO"], env["HARNEXUS_CREW_REV"], env["HARNEXUS_CREW_REPO"]
+        personal = skills / "personal"
+        personal.mkdir()
+        (source / "dot_codex/skills/explore").rename(source / "dot_codex/skills/new")
+        self.commit(source, "worker", "updated")
+        worker = skills / "task-worker/SKILL.md"
+        original = worker.resolve()
+        (project / "json.py").write_text("raise RuntimeError('project module imported')\n")
+        subprocess.run(start, shell=True, check=True, env=env, cwd=project)
+        self.assertEqual(worker.read_text(), "updated")
+        self.assertTrue(original.is_file())
+        self.assertFalse((skills / "explore").is_symlink())
+        self.assertTrue((skills / "new/SKILL.md").is_file())
+        self.assertTrue(personal.is_dir())
+        retry = dict(env, MISMATCH="1", HARNEXUS_CREW_REPO=str(repo), HARNEXUS_CREW_REV=rev)
+        failed = subprocess.run(command, env=retry, capture_output=True, text=True)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn("expected one enabled", failed.stderr)
+        self.assertEqual(worker.read_text(), "updated")
+        self.commit(source, "worker", "broken")
+        self.installer.write_text("exit 1\n")
+        self.assertNotEqual(subprocess.run(start, shell=True, env=env).returncode, 0)
+        self.assertEqual(worker.read_text(), "updated")
 
     def test_clones_the_dotfiles_when_piped_into_bash(self):
         settings = self.run_setup(
