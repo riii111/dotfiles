@@ -572,6 +572,9 @@ class CloudSetupTest(unittest.TestCase):
                 (skills / name / "SKILL.md").read_text(),
                 (ROOT / "dot_codex/skills" / name / "SKILL.md").read_text(),
             )
+        validator = skills / "task-issue/scripts/validate.py"
+        subprocess.run([str(validator), "--help"], check=True, capture_output=True)
+        self.assertTrue((skills / "pr-review/references/pr-format-judge.txt").is_file())
         settings = json.loads((self.home / ".codex/hooks.json").read_text())
         for event in ("PreToolUse", "PermissionRequest"):
             self.assertEqual(len(settings["hooks"][event]), 1)

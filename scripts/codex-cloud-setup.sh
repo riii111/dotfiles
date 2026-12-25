@@ -8,6 +8,8 @@ project=$(cd "$project" && pwd)
 own="$dotfiles/scripts/cloud-setup"
 # shellcheck source=/dev/null
 . "$own/crew.sh"
+# shellcheck source=/dev/null
+. "$own/stage-skill.sh"
 skills="$project/.agents/skills"
 config="${XDG_CONFIG_HOME:-$HOME/.config}/harnexus"
 hooks="$HOME/.local/share/dotfiles-cloud/hooks"
@@ -37,13 +39,18 @@ if [[ -e $task_prefix/harnexus-crew ]] && [[ $(cat "$task_prefix/.harnexus-crew.
 	echo "codex-cloud-setup: $task_prefix/harnexus-crew already exists with a different or unknown revision" >&2
 	exit 1
 fi
+rules="$HOME/.codex/rules/command-constraints.rules"
+if [[ -e $rules || -L $rules ]]; then
+	echo "codex-cloud-setup: $rules already exists" >&2
+	exit 1
+fi
 if [[ -e $config/task.json || -e $HOME/.codex/hooks.json || -e $HOME/.codex/AGENTS.md ]]; then
 	echo 'codex-cloud-setup: task.json, hooks.json or AGENTS.md already exists' >&2
 	exit 1
 fi
 mkdir -p "$stage/skills" "$stage/config/harnexus" "$stage/hooks" "$task_prefix"
 for name in "${names[@]}"; do
-	cp -R "$dotfiles/dot_codex/skills/$name" "$stage/skills/$name"
+	stage_skill "$name"
 done
 task_json() {
 	python3 - "$1" <<'PY'
@@ -73,7 +80,10 @@ ln -s "$hooks/agent-hooks" "$task_prefix/agent-hooks"
 # shellcheck source=/dev/null
 . "$own/pr-language.sh"
 task_json "$skills" >"$config/task.json"
-cp "$dotfiles/.chezmoitemplates/agents-common.md" "$HOME/.codex/AGENTS.md"
+install_skill_models
+mkdir -p "$(dirname "$rules")"
+install -m 0644 "$dotfiles/dot_codex/rules/command-constraints.rules" "$rules"
+cat "$dotfiles/.chezmoitemplates/agents-common.md" "$own/codex-instructions.md" "$dotfiles/.chezmoitemplates/agents-issue.md" >"$HOME/.codex/AGENTS.md"
 python3 "$own/codex-settings.py" "$HOME/.codex/hooks.json" "$hooks/agent-hooks"
 revision=$(git -C "$dotfiles" rev-parse HEAD)
 if [[ -n $(git -C "$dotfiles" status --porcelain) ]]; then revision+=-dirty; fi

@@ -1,6 +1,10 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # The caller supplies the installation paths.
-crew_repo=${HARNEXUS_CREW_REPO:-https://github.com/riii111/taskctl.git}
+crew_repo=${HARNEXUS_CREW_REPO:-https://github.com/riii111/harnexus-crew.git}
+# Older Claude refresh options persisted this repository's former URL.
+if [[ $crew_repo == https://github.com/riii111/taskctl.git ]]; then
+	crew_repo=https://github.com/riii111/harnexus-crew.git
+fi
 crew_rev=${HARNEXUS_CREW_REV:-f435b3f9290b1f5bb24ae6f4bde705283ae5740a}
 
 # Older CLI revisions use Bun; current revisions use MoonBit or Nix.

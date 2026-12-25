@@ -357,14 +357,14 @@
           {
             "type": "prompt",
             "if": "Bash(gh pr create *)",
-            "prompt": {{ includeTemplate "pr-format-judge.txt" . | toJson }},
+            "prompt": {{ include "dot_codex/skills/pr-review/references/pr-format-judge.txt" | toJson }},
             "continueOnBlock": true,
             "statusMessage": "PRのタイトルと本文を確認しています"
           },
           {
             "type": "prompt",
             "if": "Bash(gh pr edit *)",
-            "prompt": {{ includeTemplate "pr-format-judge.txt" . | toJson }},
+            "prompt": {{ include "dot_codex/skills/pr-review/references/pr-format-judge.txt" | toJson }},
             "continueOnBlock": true,
             "statusMessage": "PRのタイトルと本文を確認しています"
           }

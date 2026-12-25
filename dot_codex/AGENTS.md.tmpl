@@ -5,7 +5,4 @@
 通常のレビュー結果を`codex_app__send_message_to_thread`でworkerチャットへ返却し、受理を確認する。
 自律委任の連絡は `$task-review-cycle` の自律委任の送信手順に従い、通常送信に切り替えない。
 
-## Issue候補
-
-作業中に目にした範囲で、後から対応する価値がある別件の改善を見つけたら、`$task-issue` に従い返答の最後に1行で示す。
-候補を探すための追加調査はせず、現在の作業範囲にも加えない。
+{{ template "agents-issue.md" . }}

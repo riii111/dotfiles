@@ -85,6 +85,13 @@ class ReplyTest(unittest.TestCase):
         )
         self.home.start()
         self.addCleanup(self.home.stop)
+        # The fake GitHub and watch represent a local worker, even on Cloud CI.
+        local = patch.dict(
+            reply.os.environ,
+            {"HARNEXUS_EXECUTION_ENV": "local", "CODEX_ENVIRONMENT_ID": "", "CLAUDE_CODE_REMOTE": ""},
+        )
+        local.start()
+        self.addCleanup(local.stop)
         self.github = FakeGitHub()
         self.api = patch.object(reply, "api", self.github)
         self.api.start()

@@ -5,6 +5,8 @@ description: GitHub Issueの構成と本文を検討し、依頼に応じて改�
 
 # task-issue
 
+以下のコマンドの `SKILL_DIR` には、読み込んだ task-issue の `SKILL.md` があるディレクトリを指定する。
+
 ## 依頼と許可
 
 - 別件は作業に加えず、返答末尾に候補を1行だけ示す。
@@ -28,7 +30,7 @@ description: GitHub Issueの構成と本文を検討し、依頼に応じて改�
 4. 公開先に秘密や非公開情報を含めず、確定前に次を実行し、警告は文脈を見て修正する。
 
    ```bash
-   python3 ~/.codex/skills/task-issue/scripts/validate.py draft --title '<題名>' --body-file <本文ファイル>
+   python3 "$SKILL_DIR/scripts/validate.py" draft --title '<題名>' --body-file <本文ファイル>
    ```
 
 ## 投稿と読み戻し
@@ -41,7 +43,7 @@ description: GitHub Issueの構成と本文を検討し、依頼に応じて改�
 
 ```bash
 gh-loupe issue relations <Issue番号またはURL> --repo OWNER/REPO > <relations.json>
-python3 ~/.codex/skills/task-issue/scripts/validate.py parent --relations-file <relations.json> --expected-parent OWNER/REPO#123
+python3 "$SKILL_DIR/scripts/validate.py" parent --relations-file <relations.json> --expected-parent OWNER/REPO#123
 ```
 
 親なしなら `--expected-parent none` を使う。
