@@ -15,6 +15,10 @@ config="${XDG_CONFIG_HOME:-$HOME/.config}/harnexus"
 state="$HOME/.local/share/dotfiles-cloud"
 current="$state/current"
 prefix=${HARNEXUS_CREW_PREFIX:-$HOME/.local/bin}
+if ! command -v codex >/dev/null; then
+	echo 'codex-cloud-setup: codex CLI is required for hook trust' >&2
+	exit 1
+fi
 mkdir -p "$state"
 exec 8>"$state/setup.lock"
 flock 8
@@ -108,7 +112,7 @@ task_json "$skills" >"$stage/config/harnexus/task.json"
 install -m 0600 "$dotfiles/private_dot_config/private_harnexus/models.json" "$stage/models.json"
 install -m 0644 "$dotfiles/dot_codex/rules/command-constraints.rules" "$stage/command-constraints.rules"
 cat "$dotfiles/.chezmoitemplates/agents-common.md" "$own/codex-instructions.md" "$dotfiles/.chezmoitemplates/agents-issue.md" >"$stage/AGENTS.md"
-python3 "$own/codex-settings.py" "$stage/hooks.json" "$current/hooks/agent-hooks" "$current/refresh.sh"
+python3 "$own/codex-settings.py" "$stage/hooks.json"
 install -m 0755 "$own/codex-refresh.sh" "$stage/refresh.sh"
 printf '%s\n' "$project" >"$stage/project"
 printf '%s\0' "${DOTFILES_REPO:-https://github.com/riii111/dotfiles.git}" "$crew_repo" \
@@ -130,6 +134,16 @@ for path in "${!links[@]}"; do
 done
 ln -s "$stage" "$stage/next"
 mv -Tf "$stage/next" "$current"
+# Codex discovers user hooks only through the published ~/.codex/hooks.json.
+if ! python3 "$own/codex-settings.py" --trust-only "$project"; then
+	if [[ -n $previous ]]; then
+		ln -s "$previous" "$stage/rollback"
+		mv -Tf "$stage/rollback" "$current"
+	else
+		unlink "$current"
+	fi
+	exit 1
+fi
 if [[ -n $previous ]]; then
 	for dir in "$previous"/skills/*; do
 		name=${dir##*/}
