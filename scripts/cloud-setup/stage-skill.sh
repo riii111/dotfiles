@@ -1,5 +1,22 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # Both cloud installers provide dotfiles and stage.
+discover_cloud_skills() {
+	local dir name
+	cloud_skills=()
+	for dir in "$dotfiles"/dot_codex/skills/*; do
+		[[ -d $dir && ! -L $dir ]] || continue
+		name=${dir##*/}
+		if grep -Fxq -- "$name" "$own/local-only-skills.list"; then
+			continue
+		fi
+		if [[ ! -f $dir/SKILL.md ]]; then
+			echo "cloud-setup: $dir needs a portable SKILL.md or a local-only entry" >&2
+			return 1
+		fi
+		cloud_skills+=("$name")
+	done
+}
+
 stage_skill() {
 	local name=$1 file target
 	# Match chezmoi's exclusions when installing from a checkout used for tests.

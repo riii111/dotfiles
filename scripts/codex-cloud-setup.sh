@@ -16,11 +16,8 @@ hooks="$HOME/.local/share/dotfiles-cloud/hooks"
 task_prefix=${HARNEXUS_CREW_PREFIX:-$HOME/.local/bin}
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-names=()
-while IFS= read -r name; do
-	[[ -n $name ]] && names+=("$name")
-done <"$own/skills.list"
-for name in "${names[@]}"; do
+discover_cloud_skills
+for name in "${cloud_skills[@]}"; do
 	if [[ -e $skills/$name || -L $skills/$name ]]; then
 		echo "codex-cloud-setup: $skills/$name already exists" >&2
 		exit 1
@@ -49,7 +46,7 @@ if [[ -e $config/task.json || -e $HOME/.codex/hooks.json || -e $HOME/.codex/AGEN
 	exit 1
 fi
 mkdir -p "$stage/skills" "$stage/config/harnexus" "$stage/hooks" "$task_prefix"
-for name in "${names[@]}"; do
+for name in "${cloud_skills[@]}"; do
 	stage_skill "$name"
 done
 task_json() {
@@ -72,7 +69,7 @@ for name in pre-tool-use permission-request; do
 	printf '{}' | "$stage/hooks/agent-hooks" "$name" >/dev/null
 done
 mkdir -p "$skills" "$config" "$hooks" "$HOME/.codex"
-for name in "${names[@]}"; do
+for name in "${cloud_skills[@]}"; do
 	mv "$stage/skills/$name" "$skills/$name"
 done
 install -m 0755 "$stage/hooks/agent-hooks" "$hooks/agent-hooks"

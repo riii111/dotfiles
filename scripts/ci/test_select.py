@@ -74,7 +74,7 @@ class SelectionTests(unittest.TestCase):
 
     def test_missing_fast_path_tests_keep_darwin_fallback(self):
         with patch.object(selector, "CLOUD_TESTS", ("missing-test.py",)):
-            self.assertTrue(selector.needs_darwin(["scripts/cloud-setup/skills.list"]))
+            self.assertTrue(selector.needs_darwin(["scripts/cloud-setup/local-only-skills.list"]))
 
     def test_path_categories_and_ondemand_targets(self):
         cases = [
@@ -96,7 +96,7 @@ class SelectionTests(unittest.TestCase):
                 {"cloud", "skill_tests"},
             ),
             (
-                ["scripts/cloud-setup/skills.list", "bin/executable_dotctl"],
+                ["scripts/cloud-setup/local-only-skills.list", "bin/executable_dotctl"],
                 {"cloud", "skill_tests", "repo"},
             ),
             (["dot_codex/skills/test-value-audit/scripts/unknown.py"], selector.full()),

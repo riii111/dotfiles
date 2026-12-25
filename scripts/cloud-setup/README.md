@@ -30,7 +30,7 @@ Cloud VM の新しい HOME で、local 用は chezmoi の personal 設定（`tes
 | 項目 | 実行結果と利用条件 |
 | --- | --- |
 | 指示とプロンプト | checkout の `AGENTS.md` は repo 固有。個人の指示は setup が生成する `~/.codex/AGENTS.md` または `~/.claude/CLAUDE.md` から読む。初期状態の検証 VM に個人の AGENTS.md はなかった。Codex の Issue 候補ルール、worker・reviewer のテンプレート、PR 校正基準を同じ配布元から取得する。両 Cloud のテンプレートの配置先は `harnexus-crew check`、モデル指定は `$XDG_CONFIG_HOME/harnexus/models.json`（既定は `~/.config` 以下）で確認できる。 |
-| skills | 配布する26件は [skills.list](skills.list) に列挙してある。Codex CLI の `skills/list` で検出でき、Claude 側からも同じファイルを読める。Issue 検証コマンドと関連文書も配置する。明示呼び出しや、既に開いている Cloud チャットの選択欄への反映は未確認。 |
+| skills | 新規構築時に checkout 内の `dot_codex/skills/` を列挙し、[local 専用の例外](local-only-skills.list) を除いてディレクトリ単位で配布する。通常の skill や配下の script・参照資料の追加、変更、削除に配布リストの更新は不要。検証時の対象は26件。Codex CLI の `skills/list` で検出でき、Claude 側からも同じファイルを読める。Issue 検証コマンドと関連文書も配置する。明示呼び出しや、既に開いている Cloud チャットの選択欄への反映は未確認。 |
 | 除外した skills | `macos-storage-triage` は macOS、`rex-agent-chat`・`cloud-session` はホストのアプリ、`permission-analyze`・`task-discovery`・`work-retro` は端末のログや台帳、`alert-check`・`deploy-preflight` は業務のツール・認証に依存する。local 側でも personal/work で構成が変わる。配布済みの `task-dispatch` で自動起動まで行うには本人の台帳とホスト側の機能が別途必要。 |
 | Codex hooks | CLI の `hooks/list` は local の PreToolUse・PermissionRequest・PostToolUse、Cloud の前二者を列挙した。新しい HOME ではすべて `untrusted`。CLI の手順は再起動して `/hooks` で信頼する。判定器に入力すると `git status --short` は通り、`gh pr comment` は拒否された。管理されたチャットがこれを起動したかは未確認。local の PostToolUse は作成した PR をホストの監視へ登録するため、Cloud への配布対象外。 |
 | Claude hooks | local の PR 校正用 prompt hook は、Cloud でも同じ校正テキストを指示から読める。Cloud の設定では PreToolUse の検査、UserPromptSubmit の返信規約、PostToolUse の PR 署名処理、SessionStart の認証・更新を生成する。local の worktree 初期化、権限ログ、自律委任の承認は端末の状態に依存する。Claude 本体による発火は未確認。 |

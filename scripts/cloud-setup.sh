@@ -64,11 +64,8 @@ own="$dotfiles/scripts/cloud-setup"
 skills="$HOME/.codex/skills"
 claude_skills="$HOME/.claude/skills"
 config="${XDG_CONFIG_HOME:-$HOME/.config}/harnexus"
-task_skills=()
-while IFS= read -r name; do
-	[[ -n $name ]] && task_skills+=("$name")
-done <"$own/skills.list"
-for name in "${task_skills[@]}"; do
+discover_cloud_skills
+for name in "${cloud_skills[@]}"; do
 	# A refresh may introduce a skill name already used by a personal installation.
 	if [[ -e $skills/$name || -L $skills/$name || -e $claude_skills/$name || -L $claude_skills/$name ]]; then
 		if [[ -L $skills/$name || ! -L $claude_skills/$name || $(readlink "$claude_skills/$name") != "$skills/$name" ]]; then
@@ -128,7 +125,7 @@ python3 "$own/claude-settings.py" "$HOME/.claude/settings.json" "$hooks" "${guar
 # The skills, task.json and task CLI are switched as one set: they are prepared in $stage, and when the
 # CLI cannot be built or cannot fill the staged templates, the set in place stays as it was.
 mkdir -p "$stage/skills" "$stage/config/harnexus"
-for name in "${task_skills[@]}"; do
+for name in "${cloud_skills[@]}"; do
 	stage_skill "$name"
 done
 task_json() {
@@ -161,7 +158,7 @@ fi
 if [[ $switch_set == yes ]]; then
 	mkdir -p "$skills" "$claude_skills" "$config"
 	rm -rf "${skills:?}/code-review" "${claude_skills:?}/code-review"
-	for name in "${task_skills[@]}"; do
+	for name in "${cloud_skills[@]}"; do
 		rm -rf "${skills:?}/$name" "${claude_skills:?}/$name"
 		mv "$stage/skills/$name" "$skills/$name"
 		ln -s "$skills/$name" "$claude_skills/$name"

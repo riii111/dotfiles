@@ -567,7 +567,10 @@ class CloudSetupTest(unittest.TestCase):
         )
         self.assertEqual(language.strip(), "en")
         skills = project / ".agents/skills"
-        for name in (ROOT / "scripts/cloud-setup/skills.list").read_text().splitlines():
+        local_only = set((ROOT / "scripts/cloud-setup/local-only-skills.list").read_text().splitlines())
+        expected = {p.parent.name for p in (ROOT / "dot_codex/skills").glob("*/SKILL.md")} - local_only
+        self.assertEqual({p.name for p in skills.iterdir()}, expected)
+        for name in expected:
             self.assertEqual(
                 (skills / name / "SKILL.md").read_text(),
                 (ROOT / "dot_codex/skills" / name / "SKILL.md").read_text(),
