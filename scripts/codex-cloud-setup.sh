@@ -13,6 +13,7 @@ config="${XDG_CONFIG_HOME:-$HOME/.config}/harnexus"
 hooks="$HOME/.local/share/dotfiles-cloud/hooks"
 task_prefix=${HARNEXUS_CREW_PREFIX:-$HOME/.local/bin}
 stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
 names=()
 while IFS= read -r name; do
 	[[ -n $name ]] && names+=("$name")
@@ -23,6 +24,10 @@ for name in "${names[@]}"; do
 		exit 1
 	fi
 done
+if [[ -e $task_prefix/agent-hooks || -L $task_prefix/agent-hooks ]]; then
+	echo "codex-cloud-setup: $task_prefix/agent-hooks already exists" >&2
+	exit 1
+fi
 if [[ -e $hooks/agent-hooks ]]; then
 	echo "codex-cloud-setup: $hooks/agent-hooks already exists" >&2
 	exit 1
@@ -64,6 +69,9 @@ for name in "${names[@]}"; do
 	mv "$stage/skills/$name" "$skills/$name"
 done
 install -m 0755 "$stage/hooks/agent-hooks" "$hooks/agent-hooks"
+ln -s "$hooks/agent-hooks" "$task_prefix/agent-hooks"
+# shellcheck source=/dev/null
+. "$own/pr-language.sh"
 task_json "$skills" >"$config/task.json"
 cp "$dotfiles/.chezmoitemplates/agents-common.md" "$HOME/.codex/AGENTS.md"
 python3 "$own/codex-settings.py" "$HOME/.codex/hooks.json" "$hooks/agent-hooks"
