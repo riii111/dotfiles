@@ -52,6 +52,7 @@ Submit reviewはユーザーがGitHub上で行う。
    解決済みも探すときは `--include-resolved` を付ける。
 2. 候補が1件でも `gh-loupe pr review-thread <PRのURL> <スレッドID>...` で詳細を読む。
    会話で示されたコメントのID・URL・本文を、`comments` 内の同じ項目の `id`・`url`・`body` と照合する。
+   `detailsOmitted` が真で照合に折り畳みの中身が必要なら、`--include-details` を付けて再取得する。
 3. 返信先を1件に特定できなければ、保存せずユーザーにコメントのURLを確認する。
    特定できたら、そのコメントを含むスレッドのGraphQL IDを `reply[].thread` に渡す。
 
