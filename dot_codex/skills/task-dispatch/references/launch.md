@@ -104,8 +104,10 @@ Calendarで退勤予定を確認した日や退勤時刻の返事があった日
 2. Issue側と実装先に関連するopen PRがなく、本人以外の担当者もいないか。
    `planned` のnoteが `launch 指定` で始まれば担当者の確認を省く。
    `launch 指定 引き継ぎ` ではさらに台帳のPRだけを重複確認から外す。
-3. `harnexus-crew state`（引数なし）に同じIssueの別の起動がないか。
-   taskIdの別表記（`#456`・`456` など）とdocumentRefsのIssue URLも調べる。
+3. `harnexus-crew state --issue OWNER/REPO#123` で対象Issueの起動・保留候補を確認し、別の担当がいないか。
+   旧版で未対応、Issueなし、照合が曖昧、取得が不完全な場合は引数なしの `harnexus-crew state` で全件を確認する。
+   taskIdの別表記（`#456`・`456` など）とdocumentRefsのIssue URLを照合し、候補は親・世代と担当の実ターンで稼働状況を確かめる。
+   送達や稼働状況が不明なら起動を保留する。
    自律委任の終了と成果を確認済みで、起動中・稼働中のworkerがいない過去の起動は重複に数えない。
 4. 積み先PR以外の依存先はすべて完了しているか。
    未完の依存先は `ready` のまま `next_action` に記す。

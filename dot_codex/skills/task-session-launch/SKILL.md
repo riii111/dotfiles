@@ -30,7 +30,8 @@ Crew未導入なら停止して報告する。
 
 ## 送達の確認
 
-`harnexus-crew state --request <JSON>` で照会する。
+`harnexus-crew state --request <JSON> --compact` で照会する。
+旧版で未対応の場合や送信本文 `prompt` が必要な場合は `--compact` を外す。
 最上位の `workerThreadId`・`pending`・`pendingThreadId`・`requested` / `actual` を確認する。
 ユーザーがAppで確認した結果だけを、承認を得て記録する。
 送信済みなら`harnexus-crew resolve --request <JSON> --sent [--thread-id <ID>]`、未送信なら`--not-sent`で記録する。

@@ -11,6 +11,8 @@ harnexus-crew dispatch-state ~/agent-desk/items/<file>.yaml < <入力JSON>
 外部の照会・送信は呼び出し側が行う。
 成功時はJSONの `result` に従い、失敗時はその項目を止めて理由を記録する。
 
+起動の照会で旧版が `--compact` に未対応の場合や送信本文 `prompt` が必要な場合は、このオプションを外す。
+
 ## 照合
 
 `reconcile` の `facts` は以下の通り。
@@ -20,7 +22,7 @@ harnexus-crew dispatch-state ~/agent-desk/items/<file>.yaml < <入力JSON>
 - PR欄が空の `running`・`needs_decision` は `discovered_pr` にURL、該当なしなら空文字を渡す。
   Issue側と実装先のDevelopmentリンクと本文のclose対象を調べ、履歴に移した完了済みPRは除く。
 - `pr` は `open`・`closed`・`merged`・`none`。
-- 旧形式で担当が空の `running` は `harnexus-crew state --request requests/<file>.json` で `launch_state` を確認する。
+- 旧形式で担当が空の `running` は `harnexus-crew state --request requests/<file>.json --compact` で `launch_state` を確認する。
   `workerThreadId` があれば `launched` と `worker_thread`、保留中は `pending`、両方なければ `absent`。
 - [定時親の対象](#定時親の対象)で親が占有中なら `scheduled_parent_active: true` を渡す。
   Issue・PRの観測後、旧形式の `turn`・`resumed` は渡さず、停止や完了は親の報告で扱う。
@@ -42,7 +44,7 @@ harnexus-crew dispatch-state ~/agent-desk/items/<file>.yaml < <入力JSON>
 
 次回のlock取得後、未解決の操作（記録直後の中断を含む）を再送せず次の記録と突き合わせる。
 
-- 起動は保存した依頼と `harnexus-crew state --request <絶対パス>`、担当の実ターンを照合する。
+- 起動は保存した依頼と `harnexus-crew state --request <絶対パス> --compact`、担当の実ターンを照合する。
   親があれば `harnexus-crew state --parent <ID> --generation <世代>` と `harnexus autonomy history <ID>` も確認する。
   同じ依頼の成功が確定すれば未記録の担当IDと `launched` を補い、起動結果だけで判断待ちなら元の進行状態に戻す。
   記録なしだけで未起動とはみなさない。

@@ -34,9 +34,10 @@ Codex Cloud分は登録手順へ進む。
 
 ## 進捗と相談
 
-監視済みのローカル案件は `harnexus-crew monitor list --manifest FILE --state FILE` を優先する。
+監視済みのローカル案件で自分の判断待ちを調べるには `harnexus-crew monitor list --manifest FILE --state FILE --actor orchestrator --compact` を使う。
 再開時は定期実行の設定から両ファイルを探し、現在の親と世代を照合する。
-全体は `--all` で `coverage`・`gaps` とタスク・PRの網羅性を確かめる。
+旧版で未対応の場合や判断の根拠を読む場合は `--compact` を外す。
+全体の照合には `harnexus-crew monitor list --manifest FILE --state FILE --all` を使い、 `coverage`・`gaps` とタスク・PRの網羅性を確かめる。
 `prs_unconfirmed` でもworkerの観測を続ける。
 不足は未確認とし、一覧を使えない場合も管理元・起動記録・実スレッド・GitHubのPRで補う。
 
