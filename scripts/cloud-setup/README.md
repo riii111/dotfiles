@@ -8,7 +8,7 @@
 | Claude Code Cloud | `scripts/cloud-setup.sh` が `~/.claude/skills` と `~/.claude/CLAUDE.md` に配置 | 同スクリプトが CLI と `~/.claude/settings.json` の hook を用意し、SessionStart で更新する |
 | Codex Cloud | `scripts/codex-cloud-setup.sh` が `~/.agents/skills` と `~/.codex/AGENTS.md` に配置 | 同スクリプトが CLI と `~/.codex/hooks.json` を用意する。CLI での読み込みとチャットでの自動発火は下記参照 |
 
-Cloud のセットアップには Linux x86_64、Git、Python、hook ビルド用のネットワークが必要。CLI を設置する `~/.local/bin` を Cloud の PATH に含める。Codex の初回セットアップは既存の同名 SKILL、`task.json`、`hooks.json`、`AGENTS.md`、hook 本体があるか、CLI の版が異なるか不明なら停止する。新しい環境で実行し、セットアップが表示する dotfiles commit と CLI commit を記録する。`-dirty` は未コミット変更を含むことを示す。SKILL は HOME で共有し、各 checkout に書き込まない。
+Cloud のセットアップには Linux x86_64、Git、Python と GitHub への接続が必要。CLI を設置する `~/.local/bin` を Cloud の PATH に含める。Codex の初回セットアップは既存の同名 SKILL、`task.json`、`hooks.json`、`AGENTS.md`、hook 本体があるか、CLI の版が異なるか不明なら停止する。新しい環境で実行し、セットアップが表示する dotfiles commit と CLI commit を記録する。`-dirty` は未コミット変更を含むことを示す。SKILL は HOME で共有し、各 checkout に書き込まない。
 
 ### Codex Cloud の初期設定
 
@@ -34,13 +34,13 @@ hook の自動発火を前提にせず、履歴変更・削除・外部送信・
 
 `check` は引数を実行せず、単一のコマンドを CLI の rules と PreToolUse の両方で調べる。例は `~/.local/share/dotfiles-cloud/current/check gh pr comment --help`。終了値 2 は拒否、1 は要確認または検査失敗。0 は両方で拒否・要確認がなかった場合で、ホストの承認は別途必要。パイプや連結したシェル式、MCP の操作を一括で検査する機能はない。チャット全体への強制力はない。
 
-両 Cloud は同じ PR 言語設定を使う。hook は MoonBit 本体と core を GitHub Releases から、async を固定 commit の `codeload.github.com` から取得する。各アーカイブの SHA-256 を照合し、ローカルの MoonBit workspace でビルドする。
+両 Cloud は同じ PR 言語設定を使う。Claude の hook は MoonBit 本体と core を GitHub Releases から、async を固定 commit の `codeload.github.com` から取得する。各アーカイブの SHA-256 を照合し、ローカルの MoonBit workspace でビルドする。
 
-MoonBit 版の CLI は、セットアップが固定ツールチェーンと core を GitHub Releases から取得し、SHA-256 を検証してビルドする。ネットワーク制限では `github.com` と `release-assets.githubusercontent.com` を許可する。既定の CLI commit は `crew.sh` に固定されている。Claude Code Cloud で新 CLI を使う場合も `HARNEXUS_CREW_TOOLCHAIN=moon` と同じ commit を指定する。Codex の更新には Linux の `flock` も必要。
+Claude の MoonBit 版 CLI は、セットアップが固定ツールチェーンと core を GitHub Releases から取得し、SHA-256 を検証してビルドする。既定の CLI commit は `crew.sh` に固定されている。Claude Code Cloud で新 CLI を使う場合も `HARNEXUS_CREW_TOOLCHAIN=moon` と同じ commit を指定する。Codex は main の Actions が固定入力からビルド・検査して公開した Linux x86_64 用バイナリを使用する。ネットワーク制限では `github.com` と `release-assets.githubusercontent.com` を許可する。Codex の更新には Linux の `flock` も必要。
 
 ### 委任済みの個人PRマージ
 
-Codex Cloud は `gh` の実行ファイルを固定した `codex-personal-merge` もビルドし、`~/.local/bin`（または指定したprefix）に配置する。その絶対パスだけを実行ルールに追加する。localのNix版と同じ入力・SHA照合を使う。既存の汎用マージ禁止は維持する。
+Codex Cloud は `/usr/bin/gh` を固定した `codex-personal-merge` を `~/.local/bin`（または指定した prefix）に配置する。`/usr/bin/gh` が実行できない環境ではセットアップを停止する。専用 CLI の絶対パスだけを実行ルールに追加する。local の Nix 版と同じ入力・SHA 照合を使う。既存の汎用マージ禁止は維持する。
 
 CLIが動くにはCloud側で `gh` の認証・ネットワーク・書き込み権限が必要。セットアップは認証情報を新規に配布しない。管理チャットの実行許可は別途ホストに依存する。
 
@@ -94,7 +94,7 @@ dotfiles `cff9799e`、Codex CLI `0.172.0-alpha.2` の Cloud VM で、起動済�
 
 セットアップは同じ処理を SessionStart（起動・再開）にも登録する。CLI の信頼設定もセットアップで行う。管理された Cloud チャットでの自動発火は未確認。どちらの起動経路も使えない場合は自動更新されない。起動後の変更は読み込み済みの指示や SKILL にすぐ反映されないことがある。
 
-更新時は `https://github.com/riii111/dotfiles.git`（初回に `DOTFILES_REPO` で変更可）の既定ブランチから最新版のセットアップを取得して実行するため、信頼できる配布元のみ指定する。取得・ビルドに失敗すると旧版が残る。結果は `~/.local/share/dotfiles-cloud/refresh.log` と `current/revision` で確認する。管理対象はリンクで配置し、リンク先のファイルを直接編集すると更新は停止する。個人の SKILL は別名で置く。
+更新時は `https://github.com/riii111/dotfiles.git`（初回に `DOTFILES_REPO` で変更可）の既定ブランチから最新版を取得するため、信頼できる配布元のみ指定する。配布入力が変わらなければ導入済み世代を検査し、確認した commit を `refresh-seen` に記録する。SKILL や指示だけが変わった場合は既存バイナリを再利用する。バイナリの入力が変わった場合は、入力の識別子に対応する公開 Release の SHA-256 を照合して取得する。Release とそのチェックサムは main の書き込み権限を持つ配布元を信頼する。Codex では Crew の固定リポジトリ・commit を変更できず、ローカルでの暗黙のビルドは行わない。Release の公開待ちや取得・検証失敗時は旧版が残る。結果は `~/.local/share/dotfiles-cloud/refresh.log` と `current/revision` で確認する。`current/revision` は配置した世代の commit、`refresh-seen` の最終行は同じ配布入力と確認した後続 commit を示す。管理対象はリンクで配置し、リンク先のファイルを直接編集すると更新は停止する。個人の SKILL は別名で置く。
 
 Claude Code Cloud の Harnexus チャットで選んだ SKILL は、Cloud 側の `~/.claude/skills/<名前>/SKILL.md` に解決する。配置されていない名前は Cloud 側で読めない。Codex Cloud は `~/.agents/skills` を利用するが、セットアップ後に作った SKILL が同じセッションの選択欄と明示呼び出しに反映されるかは未確認。
 

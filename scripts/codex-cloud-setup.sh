@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2154 # The sourced installers supply these values.
 # Install once per Cloud HOME. Older refresh scripts pass a checkout argument.
 set -euo pipefail
 
@@ -82,7 +83,7 @@ for path in "${!links[@]}"; do
 done
 if [[ -n $previous ]]; then
 	cp -a "$current/hooks/." "$stage/hooks/"
-	if [[ $task_prefix != "$prefix" ]]; then cp -a "$current/bin/." "$stage/bin/"; fi
+	cp -a "$current/bin/." "$stage/bin/"
 fi
 for name in "${cloud_skills[@]}"; do
 	stage_skill "$name"
@@ -101,10 +102,31 @@ print(json.dumps({"templates": {
 PY
 }
 task_json "$stage/skills" >"$stage/config/harnexus/task.json"
-install_crew
-rm -rf "$stage/moon" "$stage/harnexus-crew"
-bash "${AGENT_HOOKS_INSTALLER:-$dotfiles/scripts/install-agent-hooks.sh}" "$stage/hooks" --personal-merge
-[[ -x $stage/hooks/codex-personal-merge ]]
+expected_crew=$(
+	unset HARNEXUS_CREW_REPO HARNEXUS_CREW_REV
+	# shellcheck source=/dev/null
+	. "$own/crew.sh"
+	printf '%s\n%s' "$crew_repo" "$crew_rev"
+)
+if [[ $(printf '%s\n%s' "$crew_repo" "$crew_rev") != "$expected_crew" || ${HARNEXUS_CREW_TOOLCHAIN:-moon} != moon ]]; then
+	echo 'codex-cloud-setup: prebuilt binaries require the pinned Crew revision and repository' >&2
+	exit 1
+fi
+key=$(python3 -I "$own/prebuilt-key.py")
+if [[ -n $previous && $(cat "$current/prebuilt-key" 2>/dev/null) == "$key" &&
+-x $stage/hooks/agent-hooks && -x $stage/hooks/codex-personal-merge && -x $stage/bin/harnexus-crew ]]; then
+	printf '%s\n' "$key" >"$stage/prebuilt-key"
+	echo 'codex-cloud-setup: reused prebuilt binaries'
+else
+	bash "$own/install-prebuilt.sh" "$stage" "$key"
+	echo 'codex-cloud-setup: downloaded prebuilt binaries'
+fi
+printf '%s\n' "$crew_rev" >"$stage/bin/.harnexus-crew.commit"
+[[ -x /usr/bin/gh ]] || {
+	echo 'codex-cloud-setup: /usr/bin/gh is required' >&2
+	exit 1
+}
+XDG_CONFIG_HOME="$stage/config" "$task_prefix/harnexus-crew" check >/dev/null
 for name in pre-tool-use permission-request; do
 	printf '{}' | "$stage/hooks/agent-hooks" "$name" >/dev/null
 done
@@ -129,6 +151,7 @@ printf '%s\0' "${DOTFILES_REPO:-https://github.com/riii111/dotfiles.git}" "$crew
 revision=$(git -C "$dotfiles" rev-parse HEAD)
 if [[ -n $(git -C "$dotfiles" status --porcelain) ]]; then revision+=-dirty; fi
 printf '%s\n' "$revision" >"$stage/revision"
+python3 -I "$own/prebuilt-key.py" --deployment >"$stage/deployment-key"
 (cd "$stage" && sha256sum options revision >refresh.sha256)
 fingerprint "$stage" >"$stage/.digest"
 for path in "${!links[@]}"; do

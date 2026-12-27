@@ -1,0 +1,54 @@
+name: Cloud prebuilt
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: cloud-prebuilt-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          key=$(python3 -I scripts/cloud-setup/prebuilt-key.py)
+          tag="cloud-$key"
+          status=$(curl -sS -o "$RUNNER_TEMP/release.json" -w '%{http_code}' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/riii111/dotfiles/releases/tags/$tag")
+          case "$status" in
+            200) echo 'build=false' >> "$GITHUB_OUTPUT" ;;
+            404) echo 'build=true' >> "$GITHUB_OUTPUT" ;;
+            *) echo "release lookup failed: HTTP $status" >&2; exit 1 ;;
+          esac
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Verify and build
+        if: steps.release.outputs.build == 'true'
+        run: |
+          python3 -m unittest discover -s tests -p test_cloud_setup.py
+          bash scripts/cloud-setup/build-prebuilt.sh "$RUNNER_TEMP/cloud-prebuilt"
+      - name: Publish verified binaries
+        if: steps.release.outputs.build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --notes 'Codex Cloud binaries built from trusted main.' \
+            "$RUNNER_TEMP/cloud-prebuilt/agent-hooks" \
+            "$RUNNER_TEMP/cloud-prebuilt/codex-personal-merge" \
+            "$RUNNER_TEMP/cloud-prebuilt/harnexus-crew" \
+            "$RUNNER_TEMP/cloud-prebuilt/SHA256SUMS"

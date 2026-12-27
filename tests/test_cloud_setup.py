@@ -1,4 +1,5 @@
 import fcntl
+import hashlib
 import json
 import os
 import shutil
@@ -28,7 +29,7 @@ class CloudSetupTest(unittest.TestCase):
             'if [ "${2:-}" = --personal-merge ]; then\n'
             '  printf "#!/bin/sh\\nexit 1\\n" > "$1/codex-personal-merge"\n'
             '  chmod +x "$1/codex-personal-merge"\n'
-            'fi\n'
+            "fi\n"
         )
         self.moon_installer = self.home / "fake-install-moon.sh"
         self.moon_installer.write_text(
@@ -620,7 +621,7 @@ for line in sys.stdin:
         hooks.mkdir(parents=True)
         shutil.copy(ROOT / "scripts/cloud-setup/codex-check.py", root / "check")
         codex = self.home / "codex"
-        codex.write_text("#!/bin/sh\necho '{\"decision\":\"allow\"}'\n")
+        codex.write_text('#!/bin/sh\necho \'{"decision":"allow"}\'\n')
         codex.chmod(0o755)
         hook = hooks / "agent-hooks"
         hook.write_text(
@@ -659,6 +660,35 @@ for line in sys.stdin:
             "HARNEXUS_CREW_REV": rev,
         }
         source = self.dotfiles_repo("dotfiles")
+        crew_config = source / "scripts/cloud-setup/crew.sh"
+        crew_config.write_text(
+            crew_config.read_text()
+            .replace("https://github.com/riii111/harnexus-crew.git", str(repo))
+            .replace("f435b3f9290b1f5bb24ae6f4bde705283ae5740a", rev)
+        )
+        self.commit(source, "worker", "dotfiles-pinned")
+        artifacts = self.home / "artifacts"
+        artifacts.mkdir()
+        (artifacts / "agent-hooks").write_text("#!/bin/sh\ncat >/dev/null\n")
+        (artifacts / "codex-personal-merge").write_text("#!/bin/sh\nexit 1\n")
+        (artifacts / "harnexus-crew").write_text(self.TASKCTL)
+        names = ("agent-hooks", "codex-personal-merge", "harnexus-crew")
+        (artifacts / "SHA256SUMS").write_text(
+            "".join(
+                f"{hashlib.sha256((artifacts / name).read_bytes()).hexdigest()}  {name}\n"
+                for name in names
+            )
+        )
+        (self.home / "curl").write_text(
+            '#!/bin/sh\nwhile [ "$1" != "-o" ]; do shift; done\n'
+            'out=$2; url=$3\necho "${url##*/}" >> "$HOME/downloads"\n'
+            'cp "$FIXTURE_DIR/${url##*/}" "$out"\n'
+        )
+        (self.home / "uname").write_text("#!/bin/sh\necho 'Linux x86_64'\n")
+        (self.home / "gh").write_text("#!/bin/sh\nexit 0\n")
+        for name in ("curl", "uname", "gh"):
+            (self.home / name).chmod(0o755)
+        env["FIXTURE_DIR"] = str(artifacts)
         env["DOTFILES_REPO"] = str(source)
         command = ["bash", str(source / "scripts/codex-cloud-setup.sh")]
         env["PR_LANGUAGES"] = "riii111=en"
@@ -671,6 +701,8 @@ for line in sys.stdin:
         link.unlink()
         result = subprocess.run(command, env=env, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("downloaded prebuilt binaries", result.stdout)
+        self.assertEqual(len((self.home / "downloads").read_text().splitlines()), 4)
         self.assertTrue(os.access(link, os.X_OK))
         merge = prefix / "codex-personal-merge"
         self.assertTrue(os.access(merge, os.X_OK))
@@ -744,12 +776,35 @@ for line in sys.stdin:
         )
         subprocess.run(start, shell=True, check=True, env=env, cwd=project)
         self.assertEqual(worker.read_text(), "updated")
+        self.assertEqual(len((self.home / "downloads").read_text().splitlines()), 4)
         self.assertTrue(os.access(merge, os.X_OK))
         self.assertFalse((project / ".agents").exists())
         self.assertTrue(original.is_file())
         self.assertFalse((skills / "explore").is_symlink())
         self.assertTrue((skills / "new/SKILL.md").is_file())
         self.assertTrue(personal.is_dir())
+        current = self.home / ".local/share/dotfiles-cloud/current"
+        generation = os.readlink(current)
+        with (source / "README.md").open("a") as unrelated:
+            unrelated.write("\nUnrelated documentation update.\n")
+        self.commit(source, "worker", "updated")
+        with (current.parent / "setup.lock").open("w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            refresh = subprocess.Popen(start, shell=True, env=env, cwd=project)
+            time.sleep(0.2)
+            self.assertIsNone(refresh.poll())
+            fcntl.flock(lock, fcntl.LOCK_UN)
+        self.assertEqual(refresh.wait(timeout=30), 0)
+        self.assertEqual(os.readlink(current), generation)
+        self.assertEqual(len((self.home / "downloads").read_text().splitlines()), 4)
+        self.assertTrue((current.parent / "refresh-seen").exists())
+        subprocess.run(start, shell=True, check=True, env=env, cwd=project)
+        self.assertEqual(os.readlink(current), generation)
+        instructions = current / "AGENTS.md"
+        installed = instructions.read_text()
+        instructions.write_text("modified")
+        self.assertNotEqual(subprocess.run(start, shell=True, env=env).returncode, 0)
+        instructions.write_text(installed)
         retry = dict(
             env, MISMATCH="1", HARNEXUS_CREW_REPO=str(repo), HARNEXUS_CREW_REV=rev
         )
@@ -757,10 +812,17 @@ for line in sys.stdin:
         self.assertNotEqual(failed.returncode, 0)
         self.assertIn("expected one enabled", failed.stderr)
         self.assertEqual(worker.read_text(), "updated")
+        with (source / "dot-tools/moon.mod").open("a") as changed:
+            changed.write("\n# changed binary input\n")
         self.commit(source, "worker", "broken")
-        self.installer.write_text("exit 1\n")
+        (artifacts / "agent-hooks").write_text("corrupted")
         self.assertNotEqual(subprocess.run(start, shell=True, env=env).returncode, 0)
         self.assertEqual(worker.read_text(), "updated")
+        self.assertEqual(len((self.home / "downloads").read_text().splitlines()), 8)
+        (artifacts / "agent-hooks").write_text("#!/bin/sh\ncat >/dev/null\n")
+        subprocess.run(start, shell=True, check=True, env=env)
+        self.assertEqual(worker.read_text(), "broken")
+        self.assertEqual(len((self.home / "downloads").read_text().splitlines()), 12)
 
     def test_clones_the_dotfiles_when_piped_into_bash(self):
         settings = self.run_setup(
