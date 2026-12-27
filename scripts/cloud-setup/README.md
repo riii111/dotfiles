@@ -6,18 +6,35 @@
 | --- | --- | --- |
 | ローカル | chezmoi で `~/.codex/skills` と `~/.codex/AGENTS.md` に適用 | Nix と chezmoi の管理対象を使う |
 | Claude Code Cloud | `scripts/cloud-setup.sh` が `~/.claude/skills` と `~/.claude/CLAUDE.md` に配置 | 同スクリプトが CLI と `~/.claude/settings.json` の hook を用意し、SessionStart で更新する |
-| Codex Cloud | `scripts/codex-cloud-setup.sh <対象リポジトリ>` が `.agents/skills` と `~/.codex/AGENTS.md` に配置 | 同スクリプトが CLI と `~/.codex/hooks.json` を用意する。CLI での読み込みとチャットでの自動発火は下記参照 |
+| Codex Cloud | `scripts/codex-cloud-setup.sh` が `~/.agents/skills` と `~/.codex/AGENTS.md` に配置 | 同スクリプトが CLI と `~/.codex/hooks.json` を用意する。CLI での読み込みとチャットでの自動発火は下記参照 |
 
-Cloud のセットアップには Linux x86_64、Git、Python、hook ビルド用のネットワークが必要。CLI を設置する `~/.local/bin` を Cloud の PATH に含める。Codex の初回セットアップは既存の同名 SKILL、`task.json`、`hooks.json`、`AGENTS.md`、hook 本体があるか、CLI の版が異なるか不明なら停止する。新しい環境で実行し、セットアップが表示する dotfiles commit と CLI commit を記録する。`-dirty` は未コミット変更を含むことを示す。対象リポジトリに生成された SKILL は未追跡ファイルになるため、成果に含める前に確認する。
+Cloud のセットアップには Linux x86_64、Git、Python、hook ビルド用のネットワークが必要。CLI を設置する `~/.local/bin` を Cloud の PATH に含める。Codex の初回セットアップは既存の同名 SKILL、`task.json`、`hooks.json`、`AGENTS.md`、hook 本体があるか、CLI の版が異なるか不明なら停止する。新しい環境で実行し、セットアップが表示する dotfiles commit と CLI commit を記録する。`-dirty` は未コミット変更を含むことを示す。SKILL は HOME で共有し、各 checkout に書き込まない。
+
+### Codex Cloud の初期設定
+
+環境の Setup script に以下を追加する。作業リポジトリから独立して dotfiles の既定ブランチを取得する。初回に `codex`、`flock` と GitHub への接続が必要。セットアップと作業の両方で同じ HOME を使う。
 
 ```sh
-export PATH="$HOME/.local/bin:$PATH"
-PR_LANGUAGE=ja PR_LANGUAGES='riii111=en' bash ./scripts/codex-cloud-setup.sh "$PROJECT_DIR"
-cd "$PROJECT_DIR"
-printf '%s' '{"tool_input":{"command":"gh pr create --draft --repo riii111/dotfiles"}}' | agent-hooks pr-format-preflight
+(
+  set -eu
+  cd "$HOME"
+  src=$(mktemp -d)
+  trap 'rm -rf "$src"' EXIT
+  git clone -q --depth 1 https://github.com/riii111/dotfiles.git "$src"
+  PR_LANGUAGE=ja PR_LANGUAGES='riii111=en' bash "$src/scripts/codex-cloud-setup.sh"
+)
 ```
 
-上の例は dotfiles checkout で開始し、`PROJECT_DIR` に対象 checkout の絶対パスを指定する。両 Cloud は同じ PR 言語設定を使う。hook は MoonBit 本体と core を GitHub Releases から、async を固定 commit の `codeload.github.com` から取得する。各アーカイブの SHA-256 を照合し、ローカルの MoonBit workspace でビルドする。
+「設定 → パーソナライズ → カスタム指示 → Codex」に [agents-common.md](../../.chezmoitemplates/agents-common.md) の内容と以下を追加する。既存の指示は残す。個人設定は VM の更新とは別に保存され、原文を変更したときは再反映が必要。
+
+```text
+Cloud では作業前に ~/.agents/skills の該当する SKILL.md を読み、明示呼び出し専用の指定を守る。
+hook の自動発火を前提にせず、履歴変更・削除・外部送信・依存追加前に ~/.local/share/dotfiles-cloud/current/check コマンド 引数... で検査する。拒否なら実行せず、承認が必要なら確認する。検査できない場合も許可とみなさない。
+```
+
+`check` は引数を実行せず、単一のコマンドを CLI の rules と PreToolUse の両方で調べる。例は `~/.local/share/dotfiles-cloud/current/check gh pr comment --help`。終了値 2 は拒否、1 は要確認または検査失敗。0 は両方で拒否・要確認がなかった場合で、ホストの承認は別途必要。パイプや連結したシェル式、MCP の操作を一括で検査する機能はない。チャット全体への強制力はない。
+
+両 Cloud は同じ PR 言語設定を使う。hook は MoonBit 本体と core を GitHub Releases から、async を固定 commit の `codeload.github.com` から取得する。各アーカイブの SHA-256 を照合し、ローカルの MoonBit workspace でビルドする。
 
 MoonBit 版の CLI は、セットアップが固定ツールチェーンと core を GitHub Releases から取得し、SHA-256 を検証してビルドする。ネットワーク制限では `github.com` と `release-assets.githubusercontent.com` を許可する。既定の CLI commit は `crew.sh` に固定されている。Claude Code Cloud で新 CLI を使う場合も `HARNEXUS_CREW_TOOLCHAIN=moon` と同じ commit を指定する。Codex の更新には Linux の `flock` も必要。
 
@@ -27,14 +44,14 @@ MoonBit 版の CLI は、セットアップが固定ツールチェーンと cor
 
 `scripts/codex-cloud-setup.sh` は `hooks.json` の生成後、CLI の [`/hooks` と同じ手順](https://github.com/openai/codex/blob/3abf31016e5dce07567454292571151829135df0/codex-rs/tui/src/hooks_rpc.rs#L64-L99) で信頼設定を保存する。
 
-1. 対象 checkout の `hooks/list` から、生成したユーザー設定の `SessionStart`、`PreToolUse`、`PermissionRequest` を照合する。コマンド、matcher、タイムアウトなどが一致する有効な定義が各1件必要。プロジェクトやプラグインの hook は信頼対象外。
+1. 専用の状態ディレクトリで取得した `hooks/list` から、生成したユーザー設定の `SessionStart`、`PreToolUse`、`PermissionRequest` を照合する。コマンド、matcher、タイムアウトなどが一致する有効な定義が各1件必要。プロジェクトやプラグインの hook は信頼対象外。
 2. `config/batchWrite` で対象の `currentHash` を `~/.codex/config.toml` の `hooks.state` に `trusted_hash` として保存する。既存の他の設定は保持する。ハッシュは環境ごとに取得する。
 3. 別の App Server を起動して3件の `trustStatus` が `trusted` なら `Codex CLI: SessionStart, PreToolUse and PermissionRequest trusted` と表示する。
 
 CLI がない場合は配置前に停止する。信頼設定が失敗した場合（60秒のタイムアウトを含む）は直前の世代へリンクを戻す。CLI が既に保存した設定は残る。配置済みの現行形式の環境で信頼設定だけを再確認・追加する場合は、配布元と `current/refresh.sh`、`current/hooks/agent-hooks` の内容を確認し、dotfiles のルートで以下を実行する。
 
 ```sh
-python3 scripts/cloud-setup/codex-settings.py --trust-only "$PROJECT_DIR"
+python3 scripts/cloud-setup/codex-settings.py --trust-only "$HOME/.local/share/dotfiles-cloud"
 ```
 
 この操作は `hooks.json` が生成予定の内容と異なる場合に停止する。コマンド定義の信頼は、参照先の実行ファイルの改変検知を保証しない。
@@ -53,7 +70,7 @@ dotfiles `cff9799e`、Codex CLI `0.172.0-alpha.2` の Cloud VM で、起動済�
 
 ### Codex の起動時更新
 
-旧版で構築した環境は一度だけ新規に作り直し、上のセットアップを環境の初期化時に実行する。対象 checkout は同じ絶対パスで使う。キャッシュ再利用時に Maintenance script を指定できる環境では、以下をその欄に一度登録する。チャットへの貼り付けは不要。
+キャッシュを再利用する環境ではチャット起動前の Maintenance script を優先し、以下を一度登録する。#407 の旧形式は新しい環境で初期設定を実行する。#409 の環境では更新成功後に旧 checkout 内の管理リンクだけを取り除く。
 
 ```sh
 "$HOME/.local/share/dotfiles-cloud/current/refresh.sh" || echo "更新失敗。旧版を使用します。refresh.log を確認してください" >&2
@@ -63,7 +80,7 @@ dotfiles `cff9799e`、Codex CLI `0.172.0-alpha.2` の Cloud VM で、起動済�
 
 更新時は `https://github.com/riii111/dotfiles.git`（初回に `DOTFILES_REPO` で変更可）の既定ブランチから最新版のセットアップを取得して実行するため、信頼できる配布元のみ指定する。取得・ビルドに失敗すると旧版が残る。結果は `~/.local/share/dotfiles-cloud/refresh.log` と `current/revision` で確認する。管理対象はリンクで配置し、リンク先のファイルを直接編集すると更新は停止する。個人の SKILL は別名で置く。
 
-Claude Code Cloud の Harnexus チャットで選んだ SKILL は、Cloud 側の `~/.claude/skills/<名前>/SKILL.md` に解決する。配置されていない名前は Cloud 側で読めない。Codex Cloud は `.agents/skills` を利用するが、セットアップ後に作った SKILL が同じセッションの選択欄と明示呼び出しに反映されるかは未確認。
+Claude Code Cloud の Harnexus チャットで選んだ SKILL は、Cloud 側の `~/.claude/skills/<名前>/SKILL.md` に解決する。配置されていない名前は Cloud 側で読めない。Codex Cloud は `~/.agents/skills` を利用するが、セットアップ後に作った SKILL が同じセッションの選択欄と明示呼び出しに反映されるかは未確認。
 
 ## local と Cloud で確認した差
 
@@ -85,7 +102,7 @@ Cloud VM の新しい HOME で、local 用は chezmoi の personal 設定（`tes
 - **GitHub の作業**では Git over HTTPS は `github.com`、gh は `api.github.com` を使う。この VM では通常 sandbox の Git fetch が接続エラー、承認経路の fetch と `gh api user` は成功。接続済みの GitHub ツールには別の認証・権限が適用される。
 - **local Claude の sandbox** は上記のうち GitHub・GitHub API に加えて `registry.npmjs.org`、`pypi.org`、`proxy.golang.org`、`results-receiver.actions.githubusercontent.com`、`chatgpt.com` を列挙する。Claude Cloud の認証用設定例には `chatgpt.com`、`*.chatgpt.com`、`auth.openai.com`、`api.openai.com` がある。実際のサービス認証、各プロジェクトの追加 registry、VPN 内の接続先は未検証。これらのドメインの許可は Cloud 環境の管理設定で行う。
 
-管理されたセッションでは、環境のセットアップ段階で HOME と対象 checkout に書き込み、次のセッションで利用する。検証時の通常シェルは実 HOME と `/workspace/.agents` が書き込み制限付きだった。隔離 HOME での成功は現在のチャットへの適用を意味しない。
+管理されたセッションでは、環境のセットアップ段階で HOME に書き込み、次のセッションで利用する。検証時の通常シェルは実 HOME と `/workspace/.agents` が書き込み制限付きだった。隔離 HOME での成功は現在のチャットへの適用を意味しない。
 
 ## 実環境での確認
 
