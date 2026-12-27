@@ -44,6 +44,16 @@ Codex Cloud は `gh` の実行ファイルを固定した `codex-personal-merge`
 
 CLIが動くにはCloud側で `gh` の認証・ネットワーク・書き込み権限が必要。セットアップは認証情報を新規に配布しない。管理チャットの実行許可は別途ホストに依存する。
 
+マージを実行せずに、専用 CLI の配置と実行許可を確認できる。
+
+```sh
+command -v codex-personal-merge
+~/.local/share/dotfiles-cloud/current/check ~/.local/bin/codex-personal-merge
+```
+
+1 行目でセットアップ先の絶対パスを確認し、prefix を変更した場合は 2 行目にもそのパスを指定する。
+`rules: allow, hook: unmatched` は、実行ルールが許可し、PreToolUse に該当する制限がないことを示す。
+
 ### Codex Cloud の hook 信頼設定
 
 セットアップ前に `codex app-server` を使える Codex CLI を PATH に追加する。動作確認版は `0.172.0-alpha.2`。設定先は `~/.codex` で、セットアップ中に起動する App Server もこのディレクトリを使う。
