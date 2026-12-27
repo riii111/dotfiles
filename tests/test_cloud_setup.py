@@ -134,6 +134,14 @@ class CloudSetupTest(unittest.TestCase):
                 }
             },
         )
+        worker = (skills / "task-session-launch/references/worker.md").read_text()
+        reviewer = (skills / "task-review-cycle/references/reviewer.md").read_text()
+
+        self.assertIn("(../../task-worker/SKILL.md)", worker)
+        self.assertIn("(../../ai-code-review/SKILL.md)", reviewer)
+        self.assertIn("(../SKILL.md#レビュー時の確認事項)", reviewer)
+        self.assertIn("(reply-{reply_to}.md)", reviewer)
+
         self.assertIs(settings["includeCoAuthoredBy"], False)
         self.assertIs(settings["attribution"], False)
         self.assertIn("Edit", settings["permissions"]["allow"])
@@ -577,14 +585,22 @@ for line in sys.stdin:
         env = self.fake_codex()
         config = self.home / ".codex"
         config.mkdir()
-        command = ["python3", str(ROOT / "scripts/cloud-setup/codex-settings.py"), str(self.home)]
+        command = [
+            "python3",
+            str(ROOT / "scripts/cloud-setup/codex-settings.py"),
+            str(self.home),
+        ]
         subprocess.run(command[:-1] + [str(config / "hooks.json")], env=env, check=True)
         command.append("--trust-only")
-        mismatch = subprocess.run(command, env=dict(env, MISMATCH="1"), capture_output=True, text=True)
+        mismatch = subprocess.run(
+            command, env=dict(env, MISMATCH="1"), capture_output=True, text=True
+        )
         self.assertNotEqual(mismatch.returncode, 0)
         self.assertIn("expected one enabled", mismatch.stderr)
         self.assertFalse((config / "writes.json").exists())
-        failed = subprocess.run(command, env=dict(env, IGNORE_WRITE="1"), capture_output=True, text=True)
+        failed = subprocess.run(
+            command, env=dict(env, IGNORE_WRITE="1"), capture_output=True, text=True
+        )
         self.assertNotEqual(failed.returncode, 0)
         self.assertIn("after restart", failed.stderr)
         subprocess.run(command, env=env, check=True, capture_output=True)
@@ -628,8 +644,14 @@ for line in sys.stdin:
         )
         self.assertEqual(language.strip(), "en")
         skills = self.home / ".agents/skills"
-        local_only = set((ROOT / "scripts/cloud-setup/local-only-skills.list").read_text().splitlines())
-        expected = {p.parent.name for p in (ROOT / "dot_codex/skills").glob("*/SKILL.md")} - local_only
+        local_only = set(
+            (ROOT / "scripts/cloud-setup/local-only-skills.list")
+            .read_text()
+            .splitlines()
+        )
+        expected = {
+            p.parent.name for p in (ROOT / "dot_codex/skills").glob("*/SKILL.md")
+        } - local_only
         self.assertEqual({p.name for p in skills.iterdir()}, expected)
         for name in expected:
             self.assertEqual(
@@ -641,19 +663,32 @@ for line in sys.stdin:
         self.assertTrue((skills / "pr-review/references/pr-format-judge.txt").is_file())
         write = json.loads((self.home / ".codex/writes.json").read_text())
         self.assertTrue(write["reloadUserConfig"])
-        self.assertEqual(write["edits"], [{
-            "keyPath": "hooks.state",
-            "mergeStrategy": "upsert",
-            "value": {name: {"trusted_hash": "hash-" + name} for name in ("SessionStart", "PreToolUse", "PermissionRequest")},
-        }])
+        self.assertEqual(
+            write["edits"],
+            [
+                {
+                    "keyPath": "hooks.state",
+                    "mergeStrategy": "upsert",
+                    "value": {
+                        name: {"trusted_hash": "hash-" + name}
+                        for name in ("SessionStart", "PreToolUse", "PermissionRequest")
+                    },
+                }
+            ],
+        )
         settings = json.loads((self.home / ".codex/hooks.json").read_text())
         for event in ("PreToolUse", "PermissionRequest"):
             self.assertEqual(len(settings["hooks"][event]), 1)
         self.assertEqual((prefix / ".harnexus-crew.commit").read_text().strip(), rev)
         task = json.loads((self.home / ".config/harnexus/task.json").read_text())
-        self.assertEqual(Path(task["templates"]["reviewer"]), skills / "task-review-cycle/references/reviewer.md")
+        self.assertEqual(
+            Path(task["templates"]["reviewer"]),
+            skills / "task-review-cycle/references/reviewer.md",
+        )
         self.assertTrue(Path(task["templates"]["reviewer"]).is_file())
-        self.assertTrue(os.access(self.home / ".local/share/dotfiles-cloud/current/check", os.X_OK))
+        self.assertTrue(
+            os.access(self.home / ".local/share/dotfiles-cloud/current/check", os.X_OK)
+        )
         start = settings["hooks"]["SessionStart"][0]["hooks"][0]["command"]
         del env["DOTFILES_REPO"], env["HARNEXUS_CREW_REV"], env["HARNEXUS_CREW_REPO"]
         personal = skills / "personal"
@@ -662,7 +697,9 @@ for line in sys.stdin:
         self.commit(source, "worker", "updated")
         worker = skills / "task-worker/SKILL.md"
         original = worker.resolve()
-        (project / "json.py").write_text("raise RuntimeError('project module imported')\n")
+        (project / "json.py").write_text(
+            "raise RuntimeError('project module imported')\n"
+        )
         subprocess.run(start, shell=True, check=True, env=env, cwd=project)
         self.assertEqual(worker.read_text(), "updated")
         self.assertFalse((project / ".agents").exists())
@@ -670,7 +707,9 @@ for line in sys.stdin:
         self.assertFalse((skills / "explore").is_symlink())
         self.assertTrue((skills / "new/SKILL.md").is_file())
         self.assertTrue(personal.is_dir())
-        retry = dict(env, MISMATCH="1", HARNEXUS_CREW_REPO=str(repo), HARNEXUS_CREW_REV=rev)
+        retry = dict(
+            env, MISMATCH="1", HARNEXUS_CREW_REPO=str(repo), HARNEXUS_CREW_REV=rev
+        )
         failed = subprocess.run(command, env=retry, capture_output=True, text=True)
         self.assertNotEqual(failed.returncode, 0)
         self.assertIn("expected one enabled", failed.stderr)
