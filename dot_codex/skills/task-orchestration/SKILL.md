@@ -35,6 +35,10 @@ Codex Cloud分は登録手順へ進む。
 ## 進捗と相談
 
 監視済みのローカル案件で自分の判断待ちを調べるには `harnexus-crew monitor list --manifest FILE --state FILE --actor orchestrator --compact` を使う。
+同じ一覧の `reviewProgress` で、担当者の絞り込みにかかわらず各レビューの依頼回（`round`）、初回依頼からの累計秒数（`elapsedSeconds`）、直近の状態（`turn`）を確認する。
+再依頼が重なる、または作業規模に比べて長引く場合は、まず通常表示で前回からの対象版・判定・workerの進捗を照合する。
+修正や再レビューが進んでいれば担当に任せる。
+回数や時間だけで履歴を開かず、時間が不明でも停滞とみなさない。
 再開時は定期実行の設定から両ファイルを探し、現在の親と世代を照合する。
 旧版で未対応の場合や判断の根拠を読む場合は `--compact` を外す。
 全体の照合には `harnexus-crew monitor list --manifest FILE --state FILE --all` を使い、 `coverage`・`gaps` とタスク・PRの網羅性を確かめる。
@@ -47,7 +51,7 @@ T3 Codeでは`t3_thread_wait`・`t3_thread_read`・`t3_thread_send`を使う。
 新着報告を待ち、不足する進捗は最新のsnapshotとcursorで追う。
 idleやtimeoutだけで停止と判断せず、結果の受取方法を変えない。
 指摘対応はworkerとreviewerに任せ、[最終判定](references/merge-evidence.md#独立レビューの最終判定)の対象版を照合する。
-原文は記録の不足・矛盾、失敗調査、本人の詳細要求時だけ、最新1ターン・出力なしから読む。
+原文は一覧で原因が分からない停滞や同じ版での繰り返し、記録の不足・矛盾、失敗調査、本人の詳細要求時だけ、該当する相手の最新1ターン・出力なしから読む。
 レビュー返却の受理後もworkerの次のターンを確認する。
 起動に失敗したら、reviewerの最終回答とworkerのエラーを照合し、原因と復旧先のworker IDを管理元に記録する。
 モデル設定が原因なら、起動記録から変更前のモデルと推論強度を確認し、許可の範囲で同じworkerを元の設定で再開する。
