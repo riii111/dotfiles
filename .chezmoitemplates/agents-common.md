@@ -84,6 +84,7 @@
 - Conventional Commits 1.0.0（英語）。
   タイトルのみ、本文なし。
   issue番号は入れない
+- Codexで本人が `riii111` 所有PRのマージを明示委任した場合は、task-orchestrationの `references/merge.md` に従い `codex-personal-merge` を使う。
 - PRへのコメントは下書きをチャット内に返す。
   Conversationコメント、インラインレビューコメント、返信、レビュー送信を含む。
   例外は、ユーザーが `review-draft` を明示的に呼んだときのPendingレビューと、ローカルのpr-wakeが起動したworkerによる自分のPRのCodeRabbit指摘への `bot-review-reply` による返信に限る。

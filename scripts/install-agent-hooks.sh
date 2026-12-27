@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
-# Builds agent-hooks into the given folder for a cloud environment, which has no Nix.
+# Builds agent-hooks and, for Codex Cloud, codex-personal-merge without Nix.
 # The MoonBit release, its core library and the async package are pinned by version and SHA-256; keep them in sync with
 # nix/moonbit.nix and dot-tools/package.nix.
 set -euo pipefail
 
 dest=$1
 source_dir=$(cd "$(dirname "$0")/../dot-tools" && pwd)
+gh=
+if [[ ${2:-} == --personal-merge ]]; then
+	gh=$(type -P gh) || { echo 'install-agent-hooks: gh is required for codex-personal-merge' >&2; exit 1; }
+	gh=$(realpath "$gh")
+fi
 
 if [[ $(uname -sm) != "Linux x86_64" ]]; then
 	echo "install-agent-hooks: only Linux x86_64 is supported" >&2
@@ -16,9 +21,11 @@ fi
 stamp="$dest/.agent-hooks.src-hash"
 source_hash=$({
 	sha256sum <"$0"
+	printf '%s\n' "$gh"
 	cd "$source_dir" && find . -type f ! -path './_build/*' ! -path './.mooncakes/*' -print0 | sort -z | xargs -0 sha256sum
 } | sha256sum | cut -d' ' -f1)
-if [[ -x $dest/agent-hooks && $(cat "$stamp" 2>/dev/null) == "$source_hash" ]]; then
+if [[ -x $dest/agent-hooks && $(cat "$stamp" 2>/dev/null) == "$source_hash" &&
+	( -z $gh || -x $dest/codex-personal-merge ) ]]; then
 	exit 0
 fi
 
@@ -57,4 +64,18 @@ moon -C "$work/src" build --release --target native cmd/agent_hooks
 # A hook that starts during a background refresh must never find the binary missing or half written.
 install -m 0755 "$work/_build/native/release/build/riii111/dot-tools/cmd/agent_hooks/agent_hooks.exe" "$dest/.agent-hooks.new"
 mv -f "$dest/.agent-hooks.new" "$dest/agent-hooks"
+if [[ -n $gh ]]; then
+	# As in the Nix package, pin the gh executable at build time.
+	python3 -I - "$work/src/cmd/codex_personal_merge/main.mbt" "$gh" <<'PYSUB'
+import json
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+path.write_text(path.read_text().replace('"@gh@"', json.dumps(sys.argv[2])))
+PYSUB
+	moon -C "$work/src" build --release --target native cmd/codex_personal_merge
+	install -m 0755 "$work/_build/native/release/build/riii111/dot-tools/cmd/codex_personal_merge/codex_personal_merge.exe" "$dest/.codex-personal-merge.new"
+	mv -f "$dest/.codex-personal-merge.new" "$dest/codex-personal-merge"
+fi
 echo "$source_hash" >"$stamp"

@@ -16,6 +16,7 @@ export GIT_TERMINAL_PROMPT=0
 latest=$(git ls-remote --exit-code -- "$DOTFILES_REPO" HEAD | awk '$2 == "HEAD" { print $1 }')
 if [[ $latest == "$(cat "$state/current/revision")" ]]; then
 	complete=true
+	[[ -x $HARNEXUS_CREW_PREFIX/codex-personal-merge ]] || complete=false
 	for dir in "$state/current"/skills/*; do
 		[[ -f $HOME/.agents/skills/${dir##*/}/SKILL.md ]] || complete=false
 	done

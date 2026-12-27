@@ -40,6 +40,7 @@ for name in "${cloud_skills[@]}"; do
 	links["$skills/$name"]="skills/$name"
 done
 links["$prefix/agent-hooks"]=hooks/agent-hooks
+links["$prefix/codex-personal-merge"]=hooks/codex-personal-merge
 links["$HOME/.codex/AGENTS.md"]=AGENTS.md
 links["$HOME/.codex/hooks.json"]=hooks.json
 links["$HOME/.codex/rules/command-constraints.rules"]=command-constraints.rules
@@ -102,13 +103,20 @@ PY
 task_json "$stage/skills" >"$stage/config/harnexus/task.json"
 install_crew
 rm -rf "$stage/moon" "$stage/harnexus-crew"
-bash "${AGENT_HOOKS_INSTALLER:-$dotfiles/scripts/install-agent-hooks.sh}" "$stage/hooks"
+bash "${AGENT_HOOKS_INSTALLER:-$dotfiles/scripts/install-agent-hooks.sh}" "$stage/hooks" --personal-merge
+[[ -x $stage/hooks/codex-personal-merge ]]
 for name in pre-tool-use permission-request; do
 	printf '{}' | "$stage/hooks/agent-hooks" "$name" >/dev/null
 done
 task_json "$skills" >"$stage/config/harnexus/task.json"
 install -m 0600 "$dotfiles/private_dot_config/private_harnexus/models.json" "$stage/models.json"
 install -m 0644 "$dotfiles/dot_codex/rules/command-constraints.rules" "$stage/command-constraints.rules"
+python3 -I - "$prefix/codex-personal-merge" >>"$stage/command-constraints.rules" <<'PYRULE'
+import json
+import sys
+
+print(f'prefix_rule(pattern=[{json.dumps(sys.argv[1])}], decision="allow", justification="Explicitly scoped personal pull request merge")')
+PYRULE
 cat "$dotfiles/.chezmoitemplates/agents-common.md" "$own/codex-instructions.md" "$dotfiles/.chezmoitemplates/agents-issue.md" >"$stage/AGENTS.md"
 python3 -I "$own/codex-settings.py" "$stage/hooks.json"
 install -m 0755 "$own/codex-refresh.sh" "$stage/refresh.sh"
