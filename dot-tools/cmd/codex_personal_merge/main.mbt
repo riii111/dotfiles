@@ -29,7 +29,10 @@ let auto_query : String =
 let result_query : String =
   #|query($repo:String!, $number:Int!) {
   #|  repository(owner:"riii111", name:$repo) {
-  #|    nameWithOwner pullRequest(number:$number) { number state headRefOid baseRepository { nameWithOwner } }
+  #|    nameWithOwner pullRequest(number:$number) {
+  #|      number state headRefOid baseRepository { nameWithOwner }
+  #|      autoMergeRequest { mergeMethod }
+  #|    }
   #|  }
   #|}
 
@@ -142,6 +145,7 @@ async fn execute(
   let observed : Array[Json] = []
   let verification = try {
     let mut matched = true
+    let mut auto_confirmed = true
     for target in before.targets {
       let repo = send(Result(request, target)).field("data").field("repository")
       check_repo(repo, request.repo)
@@ -151,19 +155,30 @@ async fn execute(
         raise Refused("target repository changed")
       }
       let head = text(item, "headRefOid")
+      let state = text(item, "state")
+      let auto_merge = item.field("autoMergeRequest")
+      if request.operation == "auto" &&
+        state != "MERGED" &&
+        auto_merge.field("mergeMethod").text() !=
+        Some(request.merge_method.to_upper()) {
+        auto_confirmed = false
+      }
       observed.push({
         "number": target.number,
         "head": head,
-        "state": text(item, "state"),
+        "state": state,
+        "auto_merge": auto_merge,
       })
       if head != target.head {
         matched = false
       }
     }
-    if matched {
-      "matched"
-    } else {
+    if !matched {
       "failed: head changed"
+    } else if !auto_confirmed {
+      "failed: auto-merge not confirmed"
+    } else {
+      "matched"
     }
   } catch {
     Refused(message) => "failed: \{message}"

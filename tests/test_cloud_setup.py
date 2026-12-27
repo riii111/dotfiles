@@ -25,6 +25,10 @@ class CloudSetupTest(unittest.TestCase):
         self.installer = self.home / "fake-install-agent-hooks.sh"
         self.installer.write_text(
             'printf "#!/bin/sh\\ncat >/dev/null\\n" > "$1/agent-hooks" && chmod +x "$1/agent-hooks"\n'
+            'if [ "${2:-}" = --personal-merge ]; then\n'
+            '  printf "#!/bin/sh\\nexit 1\\n" > "$1/codex-personal-merge"\n'
+            '  chmod +x "$1/codex-personal-merge"\n'
+            'fi\n'
         )
         self.moon_installer = self.home / "fake-install-moon.sh"
         self.moon_installer.write_text(
@@ -610,6 +614,35 @@ for line in sys.stdin:
         self.assertNotEqual(changed.returncode, 0)
         self.assertIn("differs", changed.stderr)
 
+    def test_codex_check_passes_the_actual_pre_tool_use_event(self):
+        root = self.home / "policy"
+        hooks = root / "hooks"
+        hooks.mkdir(parents=True)
+        shutil.copy(ROOT / "scripts/cloud-setup/codex-check.py", root / "check")
+        codex = self.home / "codex"
+        codex.write_text("#!/bin/sh\necho '{\"decision\":\"allow\"}'\n")
+        codex.chmod(0o755)
+        hook = hooks / "agent-hooks"
+        hook.write_text(
+            "#!/usr/bin/env python3\n"
+            "import json, sys\n"
+            "from pathlib import Path\n"
+            "event = json.load(sys.stdin)\n"
+            "assert event['hook_event_name'] == 'PreToolUse'\n"
+            "assert event['cwd'] == str(Path.cwd())\n"
+            "assert event['tool_input']['command'] == 'git status'\n"
+            "print(json.dumps({'hookSpecificOutput': {'permissionDecision': 'deny'}}))\n"
+        )
+        hook.chmod(0o755)
+        result = subprocess.run(
+            ["python3", str(root / "check"), "git", "status"],
+            cwd=self.home,
+            env={**os.environ, "PATH": f"{self.home}:{os.environ['PATH']}"},
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 2, result.stderr)
+
     @needs_flock
     def test_codex_setup_installs_the_shared_skills_and_hook_config(self):
         repo, rev = self.crew_repo()
@@ -639,6 +672,15 @@ for line in sys.stdin:
         result = subprocess.run(command, env=env, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(os.access(link, os.X_OK))
+        merge = prefix / "codex-personal-merge"
+        self.assertTrue(os.access(merge, os.X_OK))
+        rules = (self.home / ".codex/rules/command-constraints.rules").read_text()
+        self.assertIn(
+            f'prefix_rule(pattern=[{json.dumps(str(merge))}], decision="allow"', rules
+        )
+        self.assertIn(
+            'prefix_rule(pattern=["gh", "pr", "merge"], decision="forbidden"', rules
+        )
         language = subprocess.check_output(
             ["git", "config", "--global", "pr.riii111.language"], env=env, text=True
         )
@@ -702,6 +744,7 @@ for line in sys.stdin:
         )
         subprocess.run(start, shell=True, check=True, env=env, cwd=project)
         self.assertEqual(worker.read_text(), "updated")
+        self.assertTrue(os.access(merge, os.X_OK))
         self.assertFalse((project / ".agents").exists())
         self.assertTrue(original.is_file())
         self.assertFalse((skills / "explore").is_symlink())

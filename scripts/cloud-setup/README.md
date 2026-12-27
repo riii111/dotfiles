@@ -38,6 +38,12 @@ hook の自動発火を前提にせず、履歴変更・削除・外部送信・
 
 MoonBit 版の CLI は、セットアップが固定ツールチェーンと core を GitHub Releases から取得し、SHA-256 を検証してビルドする。ネットワーク制限では `github.com` と `release-assets.githubusercontent.com` を許可する。既定の CLI commit は `crew.sh` に固定されている。Claude Code Cloud で新 CLI を使う場合も `HARNEXUS_CREW_TOOLCHAIN=moon` と同じ commit を指定する。Codex の更新には Linux の `flock` も必要。
 
+### 委任済みの個人PRマージ
+
+Codex Cloud は `gh` の実行ファイルを固定した `codex-personal-merge` もビルドし、`~/.local/bin`（または指定したprefix）に配置する。その絶対パスだけを実行ルールに追加する。localのNix版と同じ入力・SHA照合を使う。既存の汎用マージ禁止は維持する。
+
+CLIが動くにはCloud側で `gh` の認証・ネットワーク・書き込み権限が必要。セットアップは認証情報を新規に配布しない。管理チャットの実行許可は別途ホストに依存する。
+
 ### Codex Cloud の hook 信頼設定
 
 セットアップ前に `codex app-server` を使える Codex CLI を PATH に追加する。動作確認版は `0.172.0-alpha.2`。設定先は `~/.codex` で、セットアップ中に起動する App Server もこのディレクトリを使う。

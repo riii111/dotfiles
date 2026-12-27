@@ -18,7 +18,14 @@ def main(args):
     )
     response = subprocess.check_output(
         [root / "hooks/agent-hooks", "pre-tool-use", "--codex"],
-        input=json.dumps({"tool_name": "Bash", "tool_input": {"command": shlex.join(args)}}),
+        input=json.dumps(
+            {
+                "hook_event_name": "PreToolUse",
+                "cwd": str(Path.cwd()),
+                "tool_name": "Bash",
+                "tool_input": {"command": shlex.join(args)},
+            }
+        ),
         text=True,
     )
     rule = json.loads(policy).get("decision")

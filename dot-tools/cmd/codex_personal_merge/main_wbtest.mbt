@@ -37,10 +37,25 @@ fn response(head : String, owner : String, next : Bool) -> Json {
 }
 
 ///|
-fn result(target : Target, head : String) -> Json {
-  let fixture = "{\"data\":{\"repository\":{\"nameWithOwner\":\"riii111/example\",\"pullRequest\":{\"number\":\{target.number},\"state\":\"OPEN\",\"headRefOid\":\"\{head}\",\"baseRepository\":{\"nameWithOwner\":\"riii111/example\"}}}}}"
-  @json.parse(fixture) catch {
-    _ => abort("invalid test fixture")
+fn result(target : Target, head : String, auto : Bool) -> Json {
+  let auto_merge : Json = if auto {
+    { "mergeMethod": "SQUASH" }
+  } else {
+    Json::null()
+  }
+  {
+    "data": {
+      "repository": {
+        "nameWithOwner": "riii111/example",
+        "pullRequest": {
+          "number": target.number,
+          "state": "OPEN",
+          "headRefOid": head,
+          "baseRepository": { "nameWithOwner": "riii111/example" },
+          "autoMergeRequest": auto_merge,
+        },
+      },
+    },
   }
 }
 
@@ -70,7 +85,10 @@ test "stack checks all heads, owners and complete pagination" {
 ///|
 async test "merge and auto preserve the receipt and verify every head" {
   for mode in ["merge", "auto"] {
-    for failure in ["none", "changed", "offline", "before"] {
+    for failure in ["none", "changed", "offline", "before", "unconfirmed"] {
+      if mode == "merge" && failure == "unconfirmed" {
+        continue
+      }
       let req = request(mode)
       let mut sent : Array[String] = []
       let mut reads = 0
@@ -109,7 +127,7 @@ async test "merge and auto preserve the receipt and verify every head" {
             } else {
               target.head
             }
-            result(target, head)
+            result(target, head, mode == "auto" && failure != "unconfirmed")
           }
         }
       }
@@ -128,6 +146,7 @@ async test "merge and auto preserve the receipt and verify every head" {
           match failure {
             "none" => "matched"
             "changed" => "failed: head changed"
+            "unconfirmed" => "failed: auto-merge not confirmed"
             _ => "failed: offline"
           },
         ),
