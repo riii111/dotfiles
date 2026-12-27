@@ -36,7 +36,7 @@ hook の自動発火を前提にせず、履歴変更・削除・外部送信・
 
 両 Cloud は同じ PR 言語設定を使う。Claude の hook は MoonBit 本体と core を GitHub Releases から、async を固定 commit の `codeload.github.com` から取得する。各アーカイブの SHA-256 を照合し、ローカルの MoonBit workspace でビルドする。
 
-Claude の MoonBit 版 CLI は、セットアップが固定ツールチェーンと core を GitHub Releases から取得し、SHA-256 を検証してビルドする。既定の CLI commit は `crew.sh` に固定されている。Claude Code Cloud で新 CLI を使う場合も `HARNEXUS_CREW_TOOLCHAIN=moon` と同じ commit を指定する。Codex は main の Actions が固定入力からビルド・検査して公開した Linux x86_64 用バイナリを使用する。ネットワーク制限では `github.com` と `release-assets.githubusercontent.com` を許可する。Codex の更新には Linux の `flock` も必要。
+Claude の MoonBit 版 CLI は、セットアップが固定ツールチェーンと core を GitHub Releases から取得し、SHA-256 を検証してビルドする。既定の CLI commit は `crew.sh` に固定されている。Claude Code Cloud で新 CLI を使う場合も `HARNEXUS_CREW_TOOLCHAIN=moon` と同じ commit を指定する。Codex は main の Actions が固定入力からビルド・検査して公開した Linux x86_64 用バイナリを使用する。ビルド入力を変更する PR は Ready for review 後、読み取り専用の Actions で同じビルドを検証する。ネットワーク制限では `github.com` と `release-assets.githubusercontent.com` を許可する。Codex の更新には Linux の `flock` も必要。
 
 ### 委任済みの個人PRマージ
 

@@ -65,6 +65,10 @@ fingerprint() (
 		sort -z | xargs -0 sha256sum | sha256sum
 )
 previous=$(readlink "$current" || :)
+if [[ ${CODEX_CLOUD_EXPECTED_PREVIOUS+x} && $previous != "$CODEX_CLOUD_EXPECTED_PREVIOUS" ]]; then
+	echo 'codex-cloud-setup: installation changed during refresh; retry next session' >&2
+	exit 1
+fi
 if [[ -e $current || -L $current ]]; then
 	if [[ ${previous%/*} != "$state" || ! ${previous##*/} =~ ^version\.[a-zA-Z0-9]{8}$ ||
 		$(fingerprint "$current") != "$(cat "$current/.digest")" ]]; then

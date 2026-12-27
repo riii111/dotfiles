@@ -2,6 +2,7 @@ import fcntl
 import hashlib
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -646,27 +647,21 @@ for line in sys.stdin:
 
     @needs_flock
     def test_codex_setup_installs_the_shared_skills_and_hook_config(self):
-        repo, rev = self.crew_repo()
         project = self.home / "project"
         project.mkdir()
         prefix = self.home / "bin"
         env = {
             **self.fake_codex(),
             "GIT_CONFIG_NOSYSTEM": "1",
-            "AGENT_HOOKS_INSTALLER": str(self.installer),
-            "HARNEXUS_CREW_MOON_INSTALLER": str(self.moon_installer),
             "HARNEXUS_CREW_PREFIX": str(prefix),
-            "HARNEXUS_CREW_REPO": str(repo),
-            "HARNEXUS_CREW_REV": rev,
         }
         source = self.dotfiles_repo("dotfiles")
         crew_config = source / "scripts/cloud-setup/crew.sh"
-        crew_config.write_text(
-            crew_config.read_text()
-            .replace("https://github.com/riii111/harnexus-crew.git", str(repo))
-            .replace("f435b3f9290b1f5bb24ae6f4bde705283ae5740a", rev)
+        rev = subprocess.check_output(
+            ["bash", "-c", '. "$1"; printf %s "$crew_rev"', "bash", str(crew_config)],
+            env=env,
+            text=True,
         )
-        self.commit(source, "worker", "dotfiles-pinned")
         artifacts = self.home / "artifacts"
         artifacts.mkdir()
         (artifacts / "agent-hooks").write_text("#!/bin/sh\ncat >/dev/null\n")
@@ -685,8 +680,7 @@ for line in sys.stdin:
             'cp "$FIXTURE_DIR/${url##*/}" "$out"\n'
         )
         (self.home / "uname").write_text("#!/bin/sh\necho 'Linux x86_64'\n")
-        (self.home / "gh").write_text("#!/bin/sh\nexit 0\n")
-        for name in ("curl", "uname", "gh"):
+        for name in ("curl", "uname"):
             (self.home / name).chmod(0o755)
         env["FIXTURE_DIR"] = str(artifacts)
         env["DOTFILES_REPO"] = str(source)
@@ -764,7 +758,7 @@ for line in sys.stdin:
             os.access(self.home / ".local/share/dotfiles-cloud/current/check", os.X_OK)
         )
         start = settings["hooks"]["SessionStart"][0]["hooks"][0]["command"]
-        del env["DOTFILES_REPO"], env["HARNEXUS_CREW_REV"], env["HARNEXUS_CREW_REPO"]
+        del env["DOTFILES_REPO"]
         personal = skills / "personal"
         personal.mkdir()
         (source / "dot_codex/skills/explore").rename(source / "dot_codex/skills/new")
@@ -805,9 +799,7 @@ for line in sys.stdin:
         instructions.write_text("modified")
         self.assertNotEqual(subprocess.run(start, shell=True, env=env).returncode, 0)
         instructions.write_text(installed)
-        retry = dict(
-            env, MISMATCH="1", HARNEXUS_CREW_REPO=str(repo), HARNEXUS_CREW_REV=rev
-        )
+        retry = dict(env, MISMATCH="1")
         failed = subprocess.run(command, env=retry, capture_output=True, text=True)
         self.assertNotEqual(failed.returncode, 0)
         self.assertIn("expected one enabled", failed.stderr)
@@ -823,6 +815,54 @@ for line in sys.stdin:
         subprocess.run(start, shell=True, check=True, env=env)
         self.assertEqual(worker.read_text(), "broken")
         self.assertEqual(len((self.home / "downloads").read_text().splitlines()), 12)
+
+        self.commit(source, "worker", "race-old")
+        git = self.home / "git"
+        git.write_text(
+            "#!/bin/sh\n"
+            'if [ "$1" = clone ] && [ "${BLOCK_CLONE:-}" = 1 ]; then\n'
+            f'  {shlex.quote(shutil.which("git"))} "$@" || exit $?\n'
+            '  touch "$HOME/clone-finished"\n'
+            '  until [ -e "$HOME/continue-clone" ]; do sleep 0.05; done\n'
+            "  exit 0\nfi\n"
+            f'exec {shlex.quote(shutil.which("git"))} "$@"\n'
+        )
+        git.chmod(0o755)
+        refresh = subprocess.Popen(start, shell=True, env=dict(env, BLOCK_CLONE="1"))
+        try:
+            deadline = time.monotonic() + 30
+            while (
+                not (self.home / "clone-finished").exists()
+                and time.monotonic() < deadline
+            ):
+                if refresh.poll() is not None:
+                    break
+                time.sleep(0.05)
+            self.assertTrue((self.home / "clone-finished").exists())
+            stale_generation = os.readlink(current)
+            self.commit(source, "worker", "race-new")
+            direct_env = dict(env, DOTFILES_REPO=str(source))
+            newer = subprocess.run(
+                command, env=direct_env, capture_output=True, text=True
+            )
+            self.assertEqual(newer.returncode, 0, newer.stderr)
+            newer_generation = os.readlink(current)
+            self.assertNotEqual(newer_generation, stale_generation)
+        finally:
+            (self.home / "continue-clone").touch()
+            refresh_status = refresh.wait(timeout=30)
+        self.assertNotEqual(refresh_status, 0)
+        self.assertEqual(os.readlink(current), newer_generation)
+        self.assertEqual(worker.read_text(), "race-new")
+        stale = subprocess.run(
+            command,
+            env=dict(direct_env, CODEX_CLOUD_EXPECTED_PREVIOUS=stale_generation),
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(stale.returncode, 0)
+        self.assertIn("installation changed during refresh", stale.stderr)
+        self.assertEqual(os.readlink(current), newer_generation)
 
     def test_clones_the_dotfiles_when_piped_into_bash(self):
         settings = self.run_setup(

@@ -34,8 +34,12 @@ XDG_CONFIG_HOME="$stage/config" "$task_prefix/harnexus-crew" check
 for name in pre-tool-use permission-request; do
 	printf '{}' | "$stage/hooks/agent-hooks" "$name" >/dev/null
 done
-if printf 'invalid' | "$stage/hooks/codex-personal-merge"; then
-	echo 'cloud-prebuilt: merge command accepted invalid input' >&2
+set +e
+merge_result=$(printf 'invalid' | "$stage/hooks/codex-personal-merge" 2>&1)
+merge_status=$?
+set -e
+if [[ $merge_status != 1 || $merge_result != 'refused or result unknown: invalid JSON' ]]; then
+	echo 'cloud-prebuilt: merge command did not reject invalid input as expected' >&2
 	exit 1
 fi
 install -m 0755 "$task_prefix/harnexus-crew" "$output/harnexus-crew"

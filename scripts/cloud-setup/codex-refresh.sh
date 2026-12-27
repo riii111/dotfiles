@@ -43,6 +43,7 @@ is_complete() {
 	$complete
 }
 check_current
+started_generation=$(readlink "$state/current")
 if is_complete; then
 	if [[ $latest == "$(cat "$state/current/revision")" ]]; then exit 0; fi
 	if [[ -f $state/refresh-seen ]]; then
@@ -61,6 +62,10 @@ checkout_revision=$(git -C "$checkout" rev-parse HEAD)
 deployment_key=$(python3 -I "$checkout/scripts/cloud-setup/prebuilt-key.py" --deployment)
 flock 8
 check_current
+if [[ $(readlink "$state/current") != "$started_generation" ]]; then
+	echo 'codex-cloud-setup: installation changed during refresh; retry next session' >&2
+	exit 1
+fi
 if [[ $(sha256sum "$state/current/options") != "$options_hash" ]]; then
 	echo 'codex-cloud-setup: options changed during refresh; retry next session' >&2
 	exit 1
@@ -73,4 +78,5 @@ if is_complete && [[ -f $state/current/deployment-key &&
 	exit 0
 fi
 flock -u 8
-DOTFILES_DIR="$checkout" bash "$checkout/scripts/codex-cloud-setup.sh"
+DOTFILES_DIR="$checkout" CODEX_CLOUD_EXPECTED_PREVIOUS="$started_generation" \
+	bash "$checkout/scripts/codex-cloud-setup.sh"
