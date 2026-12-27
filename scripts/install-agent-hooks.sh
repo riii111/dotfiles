@@ -8,8 +8,13 @@ dest=$1
 source_dir=$(cd "$(dirname "$0")/../dot-tools" && pwd)
 gh=
 if [[ ${2:-} == --personal-merge ]]; then
-	gh=$(type -P gh) || { echo 'install-agent-hooks: gh is required for codex-personal-merge' >&2; exit 1; }
+	gh=$(type -P gh) || {
+		echo 'install-agent-hooks: gh is required for codex-personal-merge' >&2
+		exit 1
+	}
 	gh=$(realpath "$gh")
+elif [[ ${2:-} == --prebuilt-personal-merge ]]; then
+	gh=/usr/bin/gh
 fi
 
 if [[ $(uname -sm) != "Linux x86_64" ]]; then
@@ -25,7 +30,7 @@ source_hash=$({
 	cd "$source_dir" && find . -type f ! -path './_build/*' ! -path './.mooncakes/*' -print0 | sort -z | xargs -0 sha256sum
 } | sha256sum | cut -d' ' -f1)
 if [[ -x $dest/agent-hooks && $(cat "$stamp" 2>/dev/null) == "$source_hash" &&
-	( -z $gh || -x $dest/codex-personal-merge ) ]]; then
+(-z $gh || -x $dest/codex-personal-merge) ]]; then
 	exit 0
 fi
 

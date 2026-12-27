@@ -1,0 +1,39 @@
+name: Cloud prebuilt check
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - dot-tools/**
+      - scripts/install-agent-hooks.sh
+      - scripts/codex-cloud-setup.sh
+      - scripts/cloud-setup/build-prebuilt.sh
+      - scripts/cloud-setup/codex-refresh.sh
+      - scripts/cloud-setup/crew.sh
+      - scripts/cloud-setup/crew-moon.sh
+      - scripts/cloud-setup/install-prebuilt.sh
+      - scripts/cloud-setup/prebuilt-key.py
+      - tests/test_cloud_setup.py
+      - .github/workflows/cloud-prebuilt.yml
+      - .github/workflows/cloud-prebuilt-check.yml
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify and build
+        run: |
+          python3 -m unittest discover -s tests -p test_cloud_setup.py
+          bash scripts/cloud-setup/build-prebuilt.sh "$RUNNER_TEMP/cloud-prebuilt"
