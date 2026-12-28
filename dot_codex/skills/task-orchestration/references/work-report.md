@@ -74,8 +74,28 @@
 
 ## 閲覧と判断
 
-`harnexus-desk report --parent PARENT --generation GENERATION --desk DESK` が出力するURLで閲覧する。
-停止・期限切れの場合も元の親と世代を指定する。
+### 完了報告のリンク
+
+1. 停止・期限切れの後も、今回の起動記録から親IDと世代を特定する。
+   同じ親と世代の画面が応答すれば、再起動せずに既存の `[Deskで見る](URL)` を添えて終了する。
+2. 本人の端末で `harnexus-desk report --parent PARENT --generation GENERATION` をバックグラウンドで起動する。
+   Macでは `parent` と `generation` に照合した値を入れ、チャット終了後も使えるように起動する。
+   保存先の指定がある場合は `--desk DESK` を付ける。
+
+   ```sh
+   log=$(mktemp -t desk-report)
+   launchctl submit -l "local.harnexus.desk.$generation" -o "$log" -e "$log" -- \
+     /usr/bin/env PATH="$PATH" harnexus-desk report --parent "$parent" --generation "$generation"
+   echo "$log"
+   ```
+
+3. 初回の取得に時間がかかるため、出力を最大70秒待つ。
+   標準出力（Macでは `$log`）のローカルURLを末尾のスラッシュまで使い、画面の応答を確認して `[Deskで見る](URL)` を添える。
+   今回登録したジョブが起動に失敗したら、再試行を止めるために `launchctl remove "local.harnexus.desk.$generation"` を実行する。
+   起動や確認に失敗したらリンクを省き、理由と確認できた結果を伝える。
+
+### 照合と代替の報告
+
 Deskを開けない場合や親が照合する必要がある場合は、`harnexus-crew reports --parent PARENT --generation GENERATION` で照会する。
 Deskを開けない場合は、照会結果の目標・申告・確認結果・不足・質問・次の担当をチャットで伝える。
 照会自体が失敗した場合は失敗を明示し、既存の返却内容から分かる範囲を伝える。

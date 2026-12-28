@@ -72,6 +72,11 @@ harnexus-crew monitor accept TASK_ID --worker THREAD_ID --manifest FILE --state 
 受理操作が使えなければ判断を管理元に記録し、監視には未反映とする。
 Codexでのマージは本人の委任を確認し、[対象と実行結果の照合](references/merge.md)に従う。
 
+## 完了報告
+
+ローカルの自律委任では、初回も追加修正も、依頼分がすべて完了したら本人への報告に[Deskで見るリンク](references/work-report.md#完了報告のリンク)を添える。
+個別のPR更新や途中経過では省く。
+
 ## Claude CodeのCloud
 
 `harnexus-crew environment`が`"host":"claude"`を返す場合、このセッションのClaudeが統括役になる。
