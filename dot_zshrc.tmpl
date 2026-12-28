@@ -88,6 +88,8 @@ _dotfiles_place_nix_path
 # ==========================================
 [[ -o interactive ]] || return
 
+alias vi=nvim vim=nvim
+
 add-zsh-hook precmd _wezterm_set_tmux_inactive
 _wezterm_set_tmux_inactive
 
