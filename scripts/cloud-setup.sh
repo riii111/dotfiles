@@ -65,6 +65,7 @@ skills="$HOME/.codex/skills"
 claude_skills="$HOME/.claude/skills"
 config="${XDG_CONFIG_HOME:-$HOME/.config}/harnexus"
 discover_cloud_skills
+# shellcheck disable=SC2154 # stage-skill.sh populates cloud_skills.
 for name in "${cloud_skills[@]}"; do
 	# A refresh may introduce a skill name already used by a personal installation.
 	if [[ -e $skills/$name || -L $skills/$name || -e $claude_skills/$name || -L $claude_skills/$name ]]; then
@@ -168,7 +169,7 @@ if [[ $switch_set == yes ]]; then
 fi
 
 # The cloud harness adds attribution lines unless user instructions say otherwise; settings alone do not stop it.
-cat "$dotfiles/.chezmoitemplates/agents-common.md" - >"$HOME/.claude/CLAUDE.md" <<'MD'
+cat "$dotfiles/.chezmoitemplates/persona-claude.md" "$dotfiles/.chezmoitemplates/agents-common.md" - >"$HOME/.claude/CLAUDE.md" <<'MD'
 
 ## Claude Code Cloud
 
@@ -176,6 +177,7 @@ cat "$dotfiles/.chezmoitemplates/agents-common.md" - >"$HOME/.claude/CLAUDE.md" 
 MD
 
 if [[ -f $claude_skills/pr-review/references/pr-format-judge.txt ]]; then
+	# shellcheck disable=SC2016 # Preserve Markdown backticks in CLAUDE.md.
 	printf '%s\n' 'PR の作成・編集前は、`~/.claude/skills/pr-review/references/pr-format-judge.txt` の基準でタイトルと本文を確認する。' >>"$HOME/.claude/CLAUDE.md"
 fi
 
