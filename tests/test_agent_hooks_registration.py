@@ -2,6 +2,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,27 +18,27 @@ EVENTS = (
 )
 
 
-def render(state, data, path):
-    return json.loads(
-        subprocess.run(
-            [
-                "chezmoi",
-                "--config",
-                str(ROOT / f"tests/chezmoi/{data}.toml"),
-                "--source",
-                str(ROOT),
-                "--persistent-state",
-                str(Path(state) / "state.boltdb"),
-                "execute-template",
-                "--file",
-                str(ROOT / path),
-            ],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout
+def render_template(state, data, path):
+    return subprocess.check_output(
+        [
+            "chezmoi",
+            "--config",
+            ROOT / f"tests/chezmoi/{data}.toml",
+            "--source",
+            ROOT,
+            "--persistent-state",
+            Path(state) / "state.boltdb",
+            "execute-template",
+            "--file",
+            ROOT / path,
+        ],
+        cwd=ROOT,
+        text=True,
     )
+
+
+def render(state, data, path):
+    return json.loads(render_template(state, data, path))
 
 
 def commands(config):
@@ -123,6 +124,54 @@ class AgentHooksRegistrationTest(unittest.TestCase):
                     self.assertEqual(
                         set(table), {"PreToolUse", "PostToolUse", "PermissionRequest"}
                     )
+
+    def test_devin_keeps_user_settings_and_registers_hooks_once(self):
+        with tempfile.TemporaryDirectory() as state:
+            script = render_template(
+                state,
+                "personal",
+                "private_dot_config/devin/modify_private_config.json.tmpl",
+            )
+
+        def modify(config):
+            return json.loads(
+                subprocess.check_output(
+                    [sys.executable, "-c", script], input=json.dumps(config), text=True
+                )
+            )
+
+        custom = {"hooks": [{"type": "command", "command": "custom"}]}
+        result = modify(
+            {
+                "read_config_from": {"claude": True, "cursor": False},
+                "permissions": {"ask": ["Read(.env)"]},
+                "hooks": {"PreToolUse": [custom]},
+                "mcpServers": {"local": {"command": "server"}},
+            }
+        )
+
+        self.assertEqual(modify(result), result)
+        self.assertEqual(
+            result["read_config_from"],
+            {"claude": False, "codex": True, "cursor": False},
+        )
+        self.assertEqual(result["mcpServers"]["local"]["command"], "server")
+
+        self.assertIn("Read(.env)", result["permissions"]["ask"])
+        self.assertIn("Exec(git tag --delete)", result["permissions"]["ask"])
+        self.assertIn("Exec(gh pr review)", result["permissions"].get("deny", []))
+
+        command = '"$HOME/.nix-profile/bin/agent-hooks" devin'
+        self.assertIn(custom, result["hooks"]["PreToolUse"])
+        for event, matcher, expected in [
+            ("PreToolUse", "^(exec|mcp__.*)$", command + " || exit 2"),
+            ("PostToolUse", "^exec$", command),
+            ("PermissionRequest", "^exec$", command),
+        ]:
+            with self.subTest(event=event):
+                group = result["hooks"][event][-1]
+                self.assertEqual(group["matcher"], matcher)
+                self.assertEqual(group["hooks"][0]["command"], expected)
 
     def test_claude_autonomy_send_bypasses_sandbox_only(self):
         with tempfile.TemporaryDirectory() as state:
