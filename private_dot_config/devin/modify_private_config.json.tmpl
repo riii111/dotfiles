@@ -29,14 +29,19 @@ for event, matcher, timeout in [
     ("PostToolUse", "^exec$", 15),
     ("PermissionRequest", "^exec$", 5),
 ]:
-    command = '"$HOME/.nix-profile/bin/python3" -I "$HOME/.config/devin/agent_hook.py"'
+    legacy = '"$HOME/.nix-profile/bin/python3" -I "$HOME/.config/devin/agent_hook.py"'
+    command = '"$HOME/.nix-profile/bin/agent-hooks" devin'
     if event == "PreToolUse":
+        legacy += " || exit 2"
         command += " || exit 2"
     group = {
         "matcher": matcher,
         "hooks": [{"type": "command", "command": command, "timeout": timeout}],
     }
     groups = hooks.setdefault(event, [])
+    previous = {"matcher": matcher, "hooks": [{"type": "command", "command": legacy, "timeout": timeout}]}
+    if previous in groups:
+        groups.remove(previous)
     if group not in groups:
         groups.append(group)
 

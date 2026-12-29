@@ -5,9 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
-from private_dot_config.devin import agent_hook
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -41,11 +39,21 @@ class DevinTest(unittest.TestCase):
             )
 
         custom = {"hooks": [{"type": "command", "command": "custom"}]}
+        previous = {
+            "matcher": "^exec$",
+            "hooks": [
+                {
+                    "type": "command",
+                    "timeout": 5,
+                    "command": '"$HOME/.nix-profile/bin/python3" -I "$HOME/.config/devin/agent_hook.py"',
+                }
+            ],
+        }
         result = modify(
             {
                 "read_config_from": {"claude": True, "cursor": False},
                 "permissions": {"ask": ["Read(.env)"]},
-                "hooks": {"PreToolUse": [custom]},
+                "hooks": {"PreToolUse": [custom], "PermissionRequest": [previous]},
                 "mcpServers": {"local": {"command": "server"}},
             }
         )
@@ -60,54 +68,8 @@ class DevinTest(unittest.TestCase):
         self.assertIn("Exec(git tag --delete)", result["permissions"]["ask"])
         self.assertIn("Exec(gh pr review)", result["permissions"]["deny"])
 
-    def test_permission_precedence(self):
-        event = {
-            "hook_event_name": "PermissionRequest",
-            "tool_name": "exec",
-            "tool_input": {"command": "gh pr view 1"},
-        }
-        allow = {"hookSpecificOutput": {"decision": {"behavior": "allow"}}}
-        with patch.object(agent_hook, "agent_hooks", return_value=allow):
-            for policy, expected in [
-                ("forbidden", "block"),
-                ("prompt", None),
-                ("allow", "approve"),
-            ]:
-                with patch.object(agent_hook, "prefix_decision", return_value=policy):
-                    self.assertEqual(
-                        (agent_hook.handle(event.copy()) or {}).get("decision"),
-                        expected,
-                    )
-            event["tool_input"]["command"] += " && curl example.org"
-            self.assertIsNone(agent_hook.handle(event))
-
-    def test_pre_tool_use_translates_denial(self):
-        deny = {
-            "hookSpecificOutput": {
-                "permissionDecision": "deny",
-                "permissionDecisionReason": "blocked",
-            }
-        }
-        with patch.object(agent_hook, "agent_hooks", return_value=deny) as run:
-            result = agent_hook.handle(
-                {"hook_event_name": "PreToolUse", "tool_name": "exec"}
+        self.assertNotIn(previous, result["hooks"]["PermissionRequest"])
+        for event in ("PreToolUse", "PostToolUse", "PermissionRequest"):
+            self.assertIn(
+                'agent-hooks" devin', result["hooks"][event][-1]["hooks"][0]["command"]
             )
-            self.assertEqual(run.call_args.args[0]["tool_name"], "Bash")
-            self.assertEqual(result, {"decision": "block", "reason": "blocked"})
-
-    def test_devin_gets_a_followup_only_after_pr_creation(self):
-        event = {
-            "hook_event_name": "PostToolUse",
-            "tool_name": "exec",
-            "tool_input": {"command": "gh pr create --draft"},
-            "tool_response": {
-                "success": False,
-                "output": "https://github.com/example/repo/pull/1",
-            },
-        }
-        self.assertIsNone(agent_hook.handle(event.copy()))
-        event["tool_response"]["success"] = True
-        output = agent_hook.handle(event.copy())["hookSpecificOutput"]
-        self.assertIn("gh-loupe", output["additionalContext"])
-        event["tool_input"]["command"] += " --dry-run"
-        self.assertIsNone(agent_hook.handle(event))
