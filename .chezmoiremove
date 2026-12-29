@@ -91,4 +91,3 @@ bin/git-tree
 .codex/skills/task-orchestration/references/dispatch-check.py
 .codex/skills/task-orchestration/references/codex-cloud-worker.py
 .codex/skills/task-orchestration/scripts/record-rework.py
-.config/devin/agent_hook.py

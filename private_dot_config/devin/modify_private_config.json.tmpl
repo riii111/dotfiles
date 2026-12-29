@@ -10,13 +10,16 @@ config.setdefault("read_config_from", {}).update(claude=False, codex=True)
 # 許可は削除後に残らないよう、PermissionRequest のたびに Codex に照会する。
 permissions = config.setdefault("permissions", {})
 rules = {{ include "dot_codex/rules/command-constraints.rules" | toJson }}
+
 for statement in ast.parse(rules).body:
     call = statement.value
     if call.func.id != "prefix_rule":
         raise ValueError("unsupported command constraint")
+
     args = {kw.arg: ast.literal_eval(kw.value) for kw in call.keywords}
     key = {"forbidden": "deny", "prompt": "ask"}[args["decision"]]
     entries = permissions.setdefault(key, [])
+
     choices = [[word] if isinstance(word, str) else word for word in args["pattern"]]
     for prefix in itertools.product(*choices):
         rule = f"Exec({' '.join(prefix)})"
@@ -29,19 +32,15 @@ for event, matcher, timeout in [
     ("PostToolUse", "^exec$", 15),
     ("PermissionRequest", "^exec$", 5),
 ]:
-    legacy = '"$HOME/.nix-profile/bin/python3" -I "$HOME/.config/devin/agent_hook.py"'
     command = '"$HOME/.nix-profile/bin/agent-hooks" devin'
     if event == "PreToolUse":
-        legacy += " || exit 2"
         command += " || exit 2"
+
     group = {
         "matcher": matcher,
         "hooks": [{"type": "command", "command": command, "timeout": timeout}],
     }
     groups = hooks.setdefault(event, [])
-    previous = {"matcher": matcher, "hooks": [{"type": "command", "command": legacy, "timeout": timeout}]}
-    if previous in groups:
-        groups.remove(previous)
     if group not in groups:
         groups.append(group)
 
