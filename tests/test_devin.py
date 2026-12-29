@@ -78,9 +78,8 @@ class DevinTest(unittest.TestCase):
                         (agent_hook.handle(event.copy()) or {}).get("decision"),
                         expected,
                     )
-        self.assertIsNone(
-            agent_hook.prefix_decision("gh pr view 1 && curl example.org")
-        )
+            event["tool_input"]["command"] += " && curl example.org"
+            self.assertIsNone(agent_hook.handle(event))
 
     def test_pre_tool_use_translates_denial(self):
         deny = {
@@ -96,22 +95,19 @@ class DevinTest(unittest.TestCase):
             self.assertEqual(run.call_args.args[0]["tool_name"], "Bash")
             self.assertEqual(result, {"decision": "block", "reason": "blocked"})
 
-    def test_only_successful_pr_output_reaches_watcher_without_codex_identity(self):
+    def test_devin_gets_a_followup_only_after_pr_creation(self):
         event = {
             "hook_event_name": "PostToolUse",
             "tool_name": "exec",
-            "session_id": "devin",
-            "tool_response": {"success": False, "output": "url"},
+            "tool_input": {"command": "gh pr create --draft"},
+            "tool_response": {
+                "success": False,
+                "output": "https://github.com/example/repo/pull/1",
+            },
         }
-        with (
-            patch.dict("os.environ", CODEX_THREAD_ID="parent"),
-            patch.object(agent_hook, "agent_hooks") as run,
-        ):
-            agent_hook.handle(event.copy())
-            run.assert_not_called()
-            event["tool_response"]["success"] = True
-            agent_hook.handle(event)
-            payload, name = run.call_args.args
-            self.assertEqual(name, "watch-created-pr")
-            self.assertEqual(payload["tool_response"], "url")
-            self.assertNotIn("session_id", payload)
+        self.assertIsNone(agent_hook.handle(event.copy()))
+        event["tool_response"]["success"] = True
+        output = agent_hook.handle(event.copy())["hookSpecificOutput"]
+        self.assertIn("gh-loupe", output["additionalContext"])
+        event["tool_input"]["command"] += " --dry-run"
+        self.assertIsNone(agent_hook.handle(event))

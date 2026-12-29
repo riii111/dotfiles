@@ -22,7 +22,7 @@ def agent_hooks(event, *args):
 def prefix_decision(command):
     # execpolicy は argv を受け取るため、シェルによる解釈が必要な入力は承認しない。
     if not re.fullmatch(r"[a-zA-Z0-9_./:@%+,= -]+", command) or not command.strip():
-        return None
+        return "prompt"
     rules = HOME / ".codex/rules"
     result = subprocess.run(
         [
@@ -65,12 +65,23 @@ def handle(event):
             return {"decision": "approve"}
     elif name == "PostToolUse":
         response = event["tool_response"]
-        if response["success"]:
-            event["tool_response"] = response["output"]
-            # Devin のセッション ID を Codex の通知先として登録しない。
-            event.pop("session_id", None)
-            os.environ.pop("CODEX_THREAD_ID", None)
-            return agent_hooks(event, "watch-created-pr")
+        if not response["success"]:
+            return
+        command = event["tool_input"]["command"].split()
+        if command[:3] != ["gh", "pr", "create"] or "--dry-run" in command:
+            return
+        # pr-wake は Devin に通知できないため、作成したセッションに確認を促す。
+        if re.search(
+            r"^https://github\.com/[\w.-]+/[\w.-]+/pull/[0-9]+$",
+            response["output"],
+            re.M,
+        ):
+            return {
+                "hookSpecificOutput": {
+                    "hookEventName": name,
+                    "additionalContext": "Devin には pr-wake の通知が届きません。作成した PR の CI とレビュー指摘を gh-loupe で確認してください。",
+                }
+            }
 
 
 if __name__ == "__main__":
