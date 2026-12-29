@@ -8,6 +8,7 @@
 # nixpkgs has no MoonBit, so this pins the official release and its core library by hash.
 # Keep the version and hashes in sync with scripts/install-agent-hooks.sh, which builds the agent-hooks command in cloud sessions.
 let
+  mirror = "https://github.com/moonbit-community/moonbit-overlay/releases/download/v0.10.17%2Bd971670cd%2B3778465";
   releases = {
     aarch64-darwin = {
       archive = "darwin-aarch64";
@@ -29,11 +30,17 @@ stdenv.mkDerivation (
     pname = "moonbit";
     version = "0.10.17+d971670cd";
     src = fetchurl {
-      url = "https://cli.moonbitlang.com/binaries/${lib.escapeURL attrs.version}/moonbit-${release.archive}.tar.gz";
+      urls = [
+        "https://cli.moonbitlang.com/binaries/${lib.escapeURL attrs.version}/moonbit-${release.archive}.tar.gz"
+        "${mirror}/moonbit-${release.archive}.tar.gz"
+      ];
       inherit (release) hash;
     };
     core = fetchurl {
-      url = "https://cli.moonbitlang.com/cores/core-${lib.escapeURL attrs.version}.tar.gz";
+      urls = [
+        "https://cli.moonbitlang.com/cores/core-${lib.escapeURL attrs.version}.tar.gz"
+        "${mirror}/moonbit-core.tar.gz"
+      ];
       hash = "sha256-LYN+y+9ZM8CXJtY2gqdpUSPWIuau4TUl+8mMS0lDNxQ=";
     };
 
