@@ -22,6 +22,7 @@ if sys.argv[1:] == ["--deployment"]:
         [
             "dot_codex/skills",
             "dot_codex/rules/command-constraints.rules",
+            ".chezmoitemplates/persona-codex.md",
             ".chezmoitemplates/agents-common.md",
             ".chezmoitemplates/agents-issue.md",
             "private_dot_config/private_harnexus/models.json",

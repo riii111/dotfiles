@@ -26,7 +26,9 @@ class ReplyReminderRulesTest(unittest.TestCase):
 
     def test_named_sections_and_quoted_rules_exist(self):
         source = REMINDER.read_text()
-        table = sections(RULES.read_text())
+        table = sections(
+            RULES.with_name("persona-claude.md").read_text() + RULES.read_text()
+        )
         names = re.findall(r"「([^」]+)」", source)
         self.assertTrue(names)
         for name in names:

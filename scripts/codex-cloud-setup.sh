@@ -143,7 +143,7 @@ import sys
 
 print(f'prefix_rule(pattern=[{json.dumps(sys.argv[1])}], decision="allow", justification="Explicitly scoped personal pull request merge")')
 PYRULE
-cat "$dotfiles/.chezmoitemplates/agents-common.md" "$own/codex-instructions.md" "$dotfiles/.chezmoitemplates/agents-issue.md" >"$stage/AGENTS.md"
+cat "$dotfiles/.chezmoitemplates/persona-codex.md" "$dotfiles/.chezmoitemplates/agents-common.md" "$own/codex-instructions.md" "$dotfiles/.chezmoitemplates/agents-issue.md" >"$stage/AGENTS.md"
 python3 -I "$own/codex-settings.py" "$stage/hooks.json"
 install -m 0755 "$own/codex-refresh.sh" "$stage/refresh.sh"
 install -m 0755 "$own/codex-check.py" "$stage/check"

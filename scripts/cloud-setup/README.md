@@ -25,7 +25,7 @@ Cloud のセットアップには Linux x86_64、Git、Python と GitHub への�
 )
 ```
 
-「設定 → パーソナライズ → カスタム指示 → Codex」に [agents-common.md](../../.chezmoitemplates/agents-common.md) の内容と以下を追加する。既存の指示は残す。個人設定は VM の更新とは別に保存され、原文を変更したときは再反映が必要。
+「設定 → パーソナライズ → カスタム指示 → Codex」に [persona-codex.md](../../.chezmoitemplates/persona-codex.md)、[agents-common.md](../../.chezmoitemplates/agents-common.md) の内容と以下を追加する。既存の指示は残す。個人設定は VM の更新とは別に保存され、原文を変更したときは再反映が必要。
 
 ```text
 Cloud では作業前に ~/.agents/skills の該当する SKILL.md を読み、明示呼び出し専用の指定を守る。

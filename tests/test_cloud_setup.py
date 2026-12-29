@@ -157,7 +157,10 @@ class CloudSetupTest(unittest.TestCase):
         self.assertIn("Bash(gh pr comment*)", settings["permissions"]["deny"])
         memory = (self.home / ".claude/CLAUDE.md").read_text()
         self.assertTrue(
-            memory.startswith((ROOT / ".chezmoitemplates/agents-common.md").read_text())
+            memory.startswith(
+                (ROOT / ".chezmoitemplates/persona-claude.md").read_text()
+                + (ROOT / ".chezmoitemplates/agents-common.md").read_text()
+            )
         )
         self.assertIn("Co-Authored-By", memory)
         language = subprocess.run(
@@ -796,6 +799,12 @@ for line in sys.stdin:
         self.assertEqual(os.readlink(current), generation)
         instructions = current / "AGENTS.md"
         installed = instructions.read_text()
+        self.assertTrue(
+            installed.startswith(
+                (source / ".chezmoitemplates/persona-codex.md").read_text()
+                + (source / ".chezmoitemplates/agents-common.md").read_text()
+            )
+        )
         instructions.write_text("modified")
         self.assertNotEqual(subprocess.run(start, shell=True, env=env).returncode, 0)
         instructions.write_text(installed)
