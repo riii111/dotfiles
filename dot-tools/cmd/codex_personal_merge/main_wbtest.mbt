@@ -171,3 +171,27 @@ async test "merge and auto preserve the receipt and verify every head" {
     }
   }
 }
+
+///|
+test "only explicit dotfiles admin merges bypass rules and pin the head" {
+  for mode in ["merge", "admin"] {
+    let req = parse_request({
+      "repo": "riii111/dotfiles",
+      "operation": mode,
+      "method": "squash",
+      "targets": [{ "number": 1, "head": a }],
+    })
+    let args = gh_args(Merge(req))
+    assert_true(args.contains("repos/riii111/dotfiles/pulls/1/merge-async"))
+    assert_true(args.contains("sha=\{a}"))
+    assert_true(
+      args.contains(
+        if mode == "admin" {
+          "bypass_rules=true"
+        } else {
+          "bypass_rules=false"
+        },
+      ),
+    )
+  }
+}

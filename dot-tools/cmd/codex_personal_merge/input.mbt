@@ -49,7 +49,10 @@ fn parse_request(value : Json) -> Request raise Failure {
     raise Refused("only an explicit riii111 repository is allowed")
   }
   guard value.field("operation").text() is Some(operation) &&
-    ["merge", "auto"].contains(operation) &&
+    (
+      ["merge", "auto"].contains(operation) ||
+      (operation == "admin" && repo == "riii111/dotfiles")
+    ) &&
     value.field("method").text() is Some(merge_method) &&
     ["merge", "squash", "rebase"].contains(merge_method) else {
     raise Refused("invalid operation or merge method")

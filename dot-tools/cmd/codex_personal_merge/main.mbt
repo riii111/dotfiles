@@ -92,7 +92,8 @@ fn gh_args(operation : Operation) -> Array[String] {
       args.push("-f")
       args.push("merge_action=default")
       args.push("-F")
-      args.push("bypass_rules=false")
+      let bypass = request.operation == "admin"
+      args.push("bypass_rules=\{bypass}")
     }
   }
   args
