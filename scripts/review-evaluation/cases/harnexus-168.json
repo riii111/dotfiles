@@ -1,0 +1,9 @@
+{
+  "id": "harnexus-168",
+  "repository": "https://github.com/riii111/harnexus",
+  "base": "ea3d805a7344efcba2a2d980d70359c668458357",
+  "head": "5fd719b9579c4925043b52303e586f95bbddaaf5",
+  "paths": [
+    "src/bootstrap/task/environment.test.ts"
+  ]
+}
