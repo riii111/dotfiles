@@ -252,7 +252,11 @@ async fn execute(
       "incomplete"
     },
     "remaining": remaining,
-    "note": "Submission is not completion. Do not resend; inspect GitHub. Lower stack heads are not atomically fixed.",
+    "note": if complete {
+      "Lower stack heads are not atomically fixed."
+    } else {
+      "Do not resend; inspect remaining pull requests. Lower stack heads are not atomically fixed."
+    },
   }
   (result, complete)
 }

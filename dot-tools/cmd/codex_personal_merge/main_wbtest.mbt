@@ -125,6 +125,10 @@ async test "only pending targets are polled and the submission is sent once" {
     let (output, complete) = execute(req, op => send(op), () => pauses += 1)
     assert_true(complete)
     assert_eq(output.field("completion").text(), Some("complete"))
+    assert_eq(
+      output.field("note").text(),
+      Some("Lower stack heads are not atomically fixed."),
+    )
     assert_true(output.field("remaining") is Array([]))
     assert_eq(snapshots, 2)
     assert_eq(submissions, 1)
@@ -186,6 +190,12 @@ async test "unconfirmed, changed, reserved and timed out targets stay incomplete
     let (output, complete) = execute(req, op => send(op), () => pauses += 1)
     assert_false(complete)
     assert_eq(output.field("completion").text(), Some("incomplete"))
+    assert_eq(
+      output.field("note").text(),
+      Some(
+        "Do not resend; inspect remaining pull requests. Lower stack heads are not atomically fixed.",
+      ),
+    )
     guard output.field("observed") is Array(items) &&
       output.field("remaining") is Array(remaining) else {
       abort("missing results")
