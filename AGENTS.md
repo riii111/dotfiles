@@ -1,5 +1,7 @@
 # dotfiles の作業規約
 
+- Skill の作成・変更には標準の `skill-creator` と [設計原則](docs/skill-design.md)を使う。
+  CLI・hook などへ指示の責務を移す変更も含む。
 - chezmoi の管理元を編集し、適用は変更対象に限定する。適用後は実ファイルと `chezmoi diff` を確認する。
 - 変更後は `nix develop .#test -c ./bin/executable_dotctl test` を実行する。文書のみの変更では不要。
   `tests/ondemand/` はこれに含まれない。対象を変えたら `./bin/executable_dotctl test --ondemand <テスト>` で実行する（対応は `scripts/ci/selection.py`）。
