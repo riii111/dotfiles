@@ -19,20 +19,24 @@
    新たに対象PRが確定したら親が `expectedPullRequests` を更新する。
 2. 担当は登録を待って既存の相談・完了を止めず、指定された返却経路で伝える。
    親は登録後にその報告を確認し、担当が進捗を記録できるようにする。
-3. 担当は親・世代・タスク・担当を照合し、自分のスレッドから `harnexus-crew report-write --input FILE` で進捗、成果物、検証、停止理由、質問と次の担当を申告する。
-   親だけのタスクは親が同じコマンドで担当を `null` として登録し、`selfReport` に進捗を記録する。
+3. 担当は自分のスレッドから進捗、成果物、検証、停止理由、質問と次の担当を申告する。
+   親だけのタスクは親が担当を `null` として登録し、`selfReport` に進捗を記録する。
    質問は表示用であり、Deskに表示しても送信されず、権限も付与されない。
-4. 親と担当が更新する前に、`harnexus autonomy report-list` に親と元の世代をJSONで渡して保存済みの記録を取得する。
-   例えば標準入力は `{"parentThreadId":"example-parent","generation":"example-generation"}` とする。
+4. 親と担当は `harnexus-crew report-patch --help` で差分更新への対応を確認する。
+   対応版では `harnexus-crew report-patch --input FILE` に変更する欄だけを渡す。
+   親・元の世代・タスク・担当と新しい `eventId` を指定する。
+   配列やオブジェクトを指定すると欄全体が置き換わるため、残す要素も含める。
+   担当の初回更新には `progress` と `claimed` を含める。
+   入力ファイルと隣接する journal を保存する。
+   結果が不明なら、同じ入力で同じコマンドを再実行して元の操作を照合する。
+   確定した版の競合は、同じ入力ファイルの `eventId` だけを変更して `--retry` を使う。
+   `--retry` の結果が不明なら、同じ入力で `--retry` を外して元の操作を照合する。
+   保存後の担当不整合や照合不能は自動再送せず、保存内容・起動記録・世代を調べ、親へ伝える。
+5. 差分更新に未対応のCrewでは、更新前に `harnexus autonomy report-list` に親と元の世代をJSONで渡して記録を取得する。
    対象の `taskId`・`workerThreadId` と起動記録を照合し、保存された数値の `revision` を `expectedRevision` に使う。
-   Deskの既読用の版は書き込みに使えない。
-   取得できない場合や担当が一致しない場合は更新を止め、親へ相談する。
-   別の更新には新しい `eventId` を使う。
-   結果不明の同一操作は、同じIDと内容で再試行する。
-   版の競合は記録を再取得し、親と担当の最新情報を照合してから新しいIDで更新を作る。
-   自分の既存の記録を確認し、残す項目を更新後の `payload` に含める。
-   保存後に担当の不整合を検出した場合は更新を止め、自動再送せず保存内容・起動記録・世代を調べる。
-   未対応・保存失敗・照合不能は親へ既存の経路で伝え、正常に記録できたとみなさない。
+   自分の既存の記録から残す項目を含む `payload` を作り、`harnexus-crew report-write --input FILE` で更新する。
+   別の更新には新しい `eventId` を使い、結果不明の操作は同じIDと内容を維持する。
+   取得失敗・担当不一致・保存後の担当不整合は更新を止めて調べ、親へ伝える。
 
 ## 到達目標の根拠
 
@@ -58,17 +62,13 @@
 }
 ```
 
-登録が `revision: 1` を返した場合の担当による更新例。
+差分更新に対応したCrewでの担当による初回更新例。
 
 ```json
 {
   "parentThreadId": "example-parent", "generation": "example-generation", "taskId": "R1",
-  "eventId": "R1-progress-1", "expectedRevision": 1, "workerThreadId": "example-worker",
-  "payload": {
-    "progress": "Comparing options", "artifacts": [], "validation": [],
-    "blocker": "", "nextActor": "worker", "claimed": "In progress", "complete": false,
-    "questions": [], "pullRequests": [], "heads": {}
-  }
+  "eventId": "R1-progress-1", "workerThreadId": "example-worker",
+  "changes": {"progress": "Comparing options", "claimed": "In progress"}
 }
 ```
 
