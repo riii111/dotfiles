@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="700" height="218" viewBox="0 0 700 218">
+<title>技術用語9語の登録前後を比較した結果</title>
+<style>text{font:17px sans-serif;fill:#22364b}.head{font-weight:bold}.old{fill:#78899e}.new{fill:#00776b}.bg{fill:#f5f8fc}.track{fill:#dce5ef}@media(prefers-color-scheme:dark){.bg{fill:#172333}text{fill:#edf4ff}.track{fill:#33465c}.new{fill:#55d5ba}.old{fill:#97a9c2}}</style>
+<rect class="bg" width="700" height="218" rx="12"/>
+<g transform="translate(24,0)">
+<text class="head" y="31">英字表記を保てた箇所</text>
+<g transform="translate(0,53)">
+<text y="6">登録前</text>
+<rect class="track" x="82" y="-8" width="468" height="16" rx="3"/>
+<rect class="old" x="82" y="-8" width="273" height="16" rx="3"/>
+<text x="570" y="6">7 / 12</text></g>
+<g transform="translate(0,85)">
+<text y="6">登録後</text>
+<rect class="track" x="82" y="-8" width="468" height="16" rx="3"/>
+<rect class="new" x="82" y="-8" width="468" height="16" rx="3"/>
+<text x="570" y="6">12 / 12</text></g></g>
+<g transform="translate(24,99)">
+<text class="head" y="31">入力途中に日本語が崩れた回数</text>
+<g transform="translate(0,53)">
+<text y="6">登録前</text>
+<rect class="track" x="82" y="-8" width="468" height="16" rx="3"/>
+<rect class="old" x="82" y="-8" width="468" height="16" rx="3"/>
+<text x="570" y="6">4 回</text></g>
+<g transform="translate(0,85)">
+<text y="6">登録後</text>
+<rect class="track" x="82" y="-8" width="468" height="16" rx="3"/>
+<rect class="new" x="82" y="-8" width="234" height="16" rx="3"/>
+<text x="570" y="6">2 回</text></g></g></svg>
