@@ -172,7 +172,11 @@ async test "unconfirmed, changed, reserved and timed out targets stay incomplete
               } else {
                 b
               },
-              "OPEN",
+              if failure == "changed" {
+                "MERGED"
+              } else {
+                "OPEN"
+              },
               failure == "reserved",
             )
           }
