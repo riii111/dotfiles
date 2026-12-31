@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="270" viewBox="0 0 680 270">
+<title>ペイン移動後に先頭の g が移動先に届かなかった回数。各条件30回</title>
+<style>text{font:18px sans-serif;fill:#233449}.strong{font-weight:bold}.bg{fill:#f5f8fb}.bar{fill:#166c9a}.wait{fill:#128070}.track{fill:#dde5ed}@media(prefers-color-scheme:dark){.bg{fill:#14212f}text{fill:#eef5ff}.bar{fill:#7dc6ff}.wait{fill:#59d9bb}.track{fill:#34465b}}</style>
+<rect class="bg" width="680" height="270" rx="12"/>
+<text x="22" y="33" class="strong">移動先に先頭の文字が届かなかった回数</text>
+<text x="22" y="62">各条件30回</text>
+<text x="234" y="62" class="strong">直後に入力</text>
+<text x="466" y="62" class="strong">50 ms 後に入力</text>
+<g transform="translate(22,98)"><text y="6">ABC固定・連携なし</text><g transform="translate(212,0)"><rect class="track" y="-8" width="138" height="16" rx="3"/><rect class="bar" y="-8" width="59.8" height="16" rx="3"/><text x="150" y="6" class="strong">13回</text></g><g transform="translate(444,0)"><text y="6">未測定</text></g></g>
+<g transform="translate(22,145)"><text y="6">フォーク版のみ</text><g transform="translate(212,0)"><rect class="track" y="-8" width="138" height="16" rx="3"/><rect class="bar" y="-8" width="69.0" height="16" rx="3"/><text x="150" y="6" class="strong">15回</text></g><g transform="translate(444,0)"><rect class="track" y="-8" width="138" height="16" rx="3"/><rect class="wait" y="-8" width="0.0" height="16" rx="3"/><text x="150" y="6" class="strong">0回</text></g></g>
+<g transform="translate(22,192)"><text y="6">＋ Neovim連携</text><g transform="translate(212,0)"><rect class="track" y="-8" width="138" height="16" rx="3"/><rect class="bar" y="-8" width="69.0" height="16" rx="3"/><text x="150" y="6" class="strong">15回</text></g><g transform="translate(444,0)"><rect class="track" y="-8" width="138" height="16" rx="3"/><rect class="wait" y="-8" width="0.0" height="16" rx="3"/><text x="150" y="6" class="strong">0回</text></g></g>
+<g transform="translate(22,239)"><text y="6">＋ ペイン監視</text><g transform="translate(212,0)"><rect class="track" y="-8" width="138" height="16" rx="3"/><rect class="bar" y="-8" width="133.4" height="16" rx="3"/><text x="150" y="6" class="strong">29回</text></g><g transform="translate(444,0)"><rect class="track" y="-8" width="138" height="16" rx="3"/><rect class="wait" y="-8" width="105.8" height="16" rx="3"/><text x="150" y="6" class="strong">23回</text></g></g></svg>
