@@ -141,6 +141,8 @@ async test "workflow changes are independent of proposals and evidence link rota
   for
     (key, value) in [
       ("operation", "ran-no-advice"),
+      ("operation", "unavailable"),
+      ("operation", "ran-no-advice"),
       ("operation", "failed"),
       ("operation", "recovered"),
       ("assessment", "effective"),
@@ -148,6 +150,7 @@ async test "workflow changes are independent of proposals and evidence link rota
     ] {
     fields(patrol)[key] = Json::string(value)
     assert_eq(@json.parse(run(path, args[:], status.stringify())), update)
+    assert_eq(@json.parse(run(path, args[:], status.stringify())), quiet)
   }
   assert_eq(@json.parse(run(path, args[:], "{}")), quiet)
   fields(patrol)["source"] = "local:new"

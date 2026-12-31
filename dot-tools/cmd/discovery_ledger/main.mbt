@@ -8,7 +8,8 @@ let usage =
   #|{"id":"a","category":"product","hypothesis":"cause","falsification":"counterexample","origin":"logs","check":"unknown","assessment":"initial","evidence":[{"occurrence":"event","source":"local:link"}]}
   #|category: product (default) or harness. origin: logs or owner. check: unknown, duplicate, resolved, rejected or clear.
   #|propose accepts cleared candidates with two independent occurrences (owner: one), up to three IDs per category per ISO week. Only changed assessments are returned.
-  #|--with-status reads a workflow map on stdin and returns {status, proposals}. Use {} if unavailable. Omission does not retire a workflow.
+  #|--with-status reads a workflow map on stdin and returns {status, proposals}. Omitted workflows keep their previous state.
+  #|If records cannot be fetched, keep the workflow ID and set operation to unavailable with a local source for the failed check.
   #|{"patrol":{"revision":"v1-configured","operation":"ran-no-advice","assessment":"pending","source":"local:run-42"}}
   #|Use stable IDs and state keys. Only revision, operation or assessment changes trigger a report.
 
