@@ -125,9 +125,78 @@ fn target_json(target : Target) -> Json {
 }
 
 ///|
+priv struct Observation {
+  target : Target
+  mut status : String
+  mut observed : Json
+  mut error : String?
+}
+
+///|
+async fn observe(
+  request : Request,
+  observations : Array[Observation],
+  send : async (Operation) -> Json raise Failure,
+  pause : async () -> Unit,
+) -> Unit {
+  for round in 0..<10 {
+    for entry in observations {
+      if entry.status != "pending" {
+        continue
+      }
+      try {
+        let repo = send(Result(request, entry.target))
+          .field("data")
+          .field("repository")
+        check_repo(repo, request.repo)
+        let item = repo.field("pullRequest")
+        check_repo(item.field("baseRepository"), request.repo)
+        if number(item, "number") != entry.target.number {
+          raise Refused("target repository changed")
+        }
+        let head = text(item, "headRefOid")
+        let state = text(item, "state")
+        let auto_merge = item.field("autoMergeRequest")
+        entry.observed = {
+          "head": head,
+          "state": state,
+          "auto_merge": auto_merge,
+        }
+        entry.status = if head != entry.target.head {
+          "head_changed"
+        } else if state == "MERGED" {
+          "merged"
+        } else if state == "OPEN" &&
+          request.operation == "auto" &&
+          auto_merge.field("mergeMethod").text() ==
+          Some(request.merge_method.to_upper()) {
+          "reserved"
+        } else if state == "OPEN" {
+          "pending"
+        } else {
+          "unconfirmed"
+        }
+      } catch {
+        Refused(message) => {
+          entry.status = "unconfirmed"
+          entry.error = Some(message)
+        }
+      }
+    }
+    if !observations.iter().any(entry => entry.status == "pending") {
+      return
+    }
+    if round < 9 {
+      pause()
+    }
+  }
+}
+
+///|
 async fn execute(
   request : Request,
   send : async (Operation) -> Json raise Failure,
+  pause : async () -> Unit,
 ) -> (Json, Bool) raise Failure {
   let before = parse_snapshot(send(Snapshot(request)).field("data"), request)
   if parse_snapshot(send(Snapshot(request)).field("data"), request) != before {
@@ -143,55 +212,49 @@ async fn execute(
   } else {
     send(Merge(request))
   }
-  let observed : Array[Json] = []
-  let verification = try {
-    let mut matched = true
-    let mut auto_confirmed = true
-    for target in before.targets {
-      let repo = send(Result(request, target)).field("data").field("repository")
-      check_repo(repo, request.repo)
-      let item = repo.field("pullRequest")
-      check_repo(item.field("baseRepository"), request.repo)
-      if number(item, "number") != target.number {
-        raise Refused("target repository changed")
-      }
-      let head = text(item, "headRefOid")
-      let state = text(item, "state")
-      let auto_merge = item.field("autoMergeRequest")
-      if request.operation == "auto" &&
-        state != "MERGED" &&
-        auto_merge.field("mergeMethod").text() !=
-        Some(request.merge_method.to_upper()) {
-        auto_confirmed = false
-      }
-      observed.push({
-        "number": target.number,
-        "head": head,
-        "state": state,
-        "auto_merge": auto_merge,
-      })
-      if head != target.head {
-        matched = false
-      }
-    }
-    if !matched {
-      "failed: head changed"
-    } else if !auto_confirmed {
-      "failed: auto-merge not confirmed"
-    } else {
-      "matched"
-    }
-  } catch {
-    Refused(message) => "failed: \{message}"
+  let observations = before.targets.map(target => {
+    target,
+    status: "pending",
+    observed: Json::null(),
+    error: None,
+  })
+  let _ = @async.with_timeout_opt(10000, () => {
+    observe(request, observations, send, pause)
+  }) catch {
+    _ => raise Refused("observation failed")
   }
+  for entry in observations {
+    if entry.status == "pending" {
+      entry.status = "timed_out"
+    }
+  }
+  let complete = observations.iter().all(entry => entry.status == "merged")
+  let observed : Array[Json] = observations.map(entry => {
+    "number": entry.target.number,
+    "expected_head": entry.target.head,
+    "status": entry.status,
+    "observation": entry.observed,
+    "error": match entry.error {
+      Some(message) => Json::string(message)
+      None => Json::null()
+    },
+  })
+  let remaining = observations
+    .filter(entry => entry.status != "merged")
+    .map(entry => target_json(entry.target))
   let result : Json = {
     "request": outcome,
     "targets": before.targets.map(target_json),
     "observed": observed,
-    "verification": verification,
+    "completion": if complete {
+      "complete"
+    } else {
+      "incomplete"
+    },
+    "remaining": remaining,
     "note": "Submission is not completion. Do not resend; inspect GitHub. Lower stack heads are not atomically fixed.",
   }
-  (result, verification == "matched")
+  (result, complete)
 }
 
 ///|
@@ -208,7 +271,7 @@ async fn main {
       _ => raise Refused("invalid JSON")
     }
     let request = parse_request(value)
-    let (result, matched) = execute(request, gh_send)
+    let (result, matched) = execute(request, gh_send, () => @async.sleep(1000))
     @stdio.stdout.write(result.stringify() + "\n")
     if matched {
       0

@@ -42,8 +42,8 @@ JSON
 
 ## 実行後
 
-通常マージでは、CLIの `verification: matched` は対象のheadが一致したことを示す。
-受付後にキューで待っている場合もある。
-GitHubのPR読み取り（連携または `gh pr view`）で、対象全件のheadがレビュー済みSHAと一致し、状態が `MERGED` になったことを確認して完了とする。
-自動マージは対象全件の予約またはマージ済み状態を確認し、予約とマージ完了を区別する。
+CLIの `completion: complete` は対象全件が指定headでマージ済みであることを示す。
+`incomplete` の `remaining` は監視に引き継ぎ、各対象の `status` と最後の観測を確認する。
+予約、head変更、取得不能、時間切れは完了ではない。
+旧CLIには `completion` がなく、`verification: matched` はheadの一致だけを示すため、GitHubのPR読み取りで全件の状態を確認する。
 結果不明なら再送せずGitHubを確認する。
