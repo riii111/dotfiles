@@ -29,7 +29,7 @@ harnexus-crew review --request <worktree>/.reviewctl/request.json
   Cursorは `harnexus cursor models --json` の `cursor-` 付きIDを使い、対応する思考量が明示された場合だけ渡す。
   Claude workerのreviewerはCodexモデルに限り、Claudeモデルを指定されたら選び直しを求める。
 - 初回は新しい担当、以後は同じ担当に依頼する。
-  同じheadは再送せず、失敗時は理由を報告し、作成・送信ツールを直接呼ばない。
+  同じheadは再送せず、失敗時は[理由を報告](references/metrics.md#レビュー判定と指摘)し、作成・送信ツールを直接呼ばない。
   結果不明・モデル不一致なら[再開](#再開)に従う。
 
 ## 結果の受取
