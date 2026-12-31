@@ -72,8 +72,14 @@ class ReviewEvaluationTest(unittest.TestCase):
                 )
             answers = root / "answers"
             answers.mkdir()
+            expected = {
+                "A": {"improvement": False, "bug": True},
+                "B": {"improvement": True, "bug": False},
+                "D": {"improvement": True, "bug": True},
+            }
             for trial in plan["trials"]:
-                (answers / (trial["id"] + ".txt")).write_text("answer")
+                answer = {"id": trial["id"], **expected[trial["condition"]]}
+                (answers / (trial["id"] + ".txt")).write_text(json.dumps(answer))
             blind = root / "blind"
             subprocess.run(
                 [
@@ -91,7 +97,9 @@ class ReviewEvaluationTest(unittest.TestCase):
             )
             scores = json.loads((blind / "score-template.json").read_text())
             for score in scores:
-                score.update(improvement=True, bug=False)
+                answer = json.loads((blind / (score["id"] + ".txt")).read_text())
+                self.assertEqual(answer["id"], score["id"])
+                score.update(improvement=answer["improvement"], bug=answer["bug"])
             (blind / "score-template.json").write_text(json.dumps(scores))
             metrics_path = output / "private-metrics.json"
             metrics = json.loads(metrics_path.read_text())
@@ -111,12 +119,16 @@ class ReviewEvaluationTest(unittest.TestCase):
                 ],
                 text=True,
             )
-            result = json.loads(report)["totals"][0]
-            self.assertEqual(result["improvement_with_bug_missed"], 6)
+            results = json.loads(report)["totals"]
+            result = results[0]
+            self.assertEqual(result["improvement_with_bug_missed"], 0)
+            self.assertEqual(result["bug"]["detected"], 6)
             self.assertEqual(result["tokens"], {"total": None, "measured": 0})
             self.assertEqual(result["seconds"], {"total": 12, "measured": 6})
             self.assertEqual(result["cases"], 1)
-            split = json.loads(report)["totals"][2]
+            self.assertEqual(results[1]["improvement_with_bug_missed"], 6)
+            split = results[2]
+            self.assertEqual(split["both_detected"], 6)
             self.assertEqual(split["seconds"], {"total": 24, "measured": 6})
 
 
