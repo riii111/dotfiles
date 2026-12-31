@@ -33,7 +33,13 @@ Name external files that influence the test with repeated `--input FILE` options
 
 ## 4. Decide and report
 
-Before removing or combining cases, select an input and expected result from a case that would disappear and identify a realistic regression. Consider how each case reaches the behavior and under what configuration. Run the relevant tests before and after the proposed change on the original implementation; if either fails, hold the comparison. Replay the same mutation against both versions and inspect the assertion and diagnostic. If the original case fails for the intended reason and the remaining tests pass, report the lost guarantee and its user-visible effect. If both fail for the intended reason, identify the remaining assertion and do not require restoring the removed case for that regression. If the original case does not catch it, investigate the existing gap. A build error, timeout, empty selection or unrelated failure is not detection. A deletion recommendation without a replay must distinguish its evidence from what remains unverified. Keep distinct guarantees; one replay does not prove equivalence for untried regressions.
+Before removing or combining cases, select an input and expected result from a case that would disappear and identify a realistic regression. Consider how each case reaches the behavior and under what configuration. Run the relevant tests before and after the proposed change on the original implementation; if either fails, hold the comparison. Replay the same mutation against both versions and inspect the assertion and diagnostic:
+
+- If the original case fails for the intended reason and the remaining tests pass, report the lost guarantee and its user-visible effect.
+- If both fail for the intended reason, identify the remaining assertion and do not require restoring the removed case for that regression.
+- If the original case does not catch it, investigate the existing gap.
+
+A build error, timeout, empty selection or unrelated failure is not detection. A deletion recommendation without a replay must distinguish its evidence from what remains unverified. Keep distinct guarantees; one replay does not prove equivalence for untried regressions.
 
 Open the report with the total test-code change if the recommendations are adopted, for example `+30 / -450 lines (estimated)`. Show additions and deletions separately. Count shared edits once and exclude production mutations and trial-only patches. Use the test diff when available, label estimates, and mark an unknown count explicitly. If the recommendations have already been applied, label the measured total as actual.
 
