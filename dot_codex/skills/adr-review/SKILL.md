@@ -19,7 +19,7 @@ description: |
 
 ADRと、関連するEpic・要件・業務規則・過去の決定を読む。
 不足する文脈は未確認として扱う。
-[調査の分担](../ai-code-review/references/review-delegation.md)に従い、独立して検証できる主張や調査先ごとに分担する。
+[レビュー共通の分担方針](../ai-code-review/references/review-delegation.md#レビュー共通)に従う。
 
 ## 2. 主張と証拠
 
