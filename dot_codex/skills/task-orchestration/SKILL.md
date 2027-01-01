@@ -44,6 +44,8 @@ Codex Cloud分は登録手順へ進む。
 全体の照合には `harnexus-crew monitor list --manifest FILE --state FILE --all` を使い、 `coverage`・`gaps` とタスク・PRの網羅性を確かめる。
 `prs_unconfirmed` でもworkerの観測を続ける。
 不足は未確認とし、一覧を使えない場合も管理元・起動記録・実スレッド・GitHubのPRで補う。
+担当がCI待機と許可済みの再試行を担っている間は、同じCIを重ねて待たない。
+監視できない対象や異常は確認し、定められた予備確認とマージ前の証拠確認は維持する。
 
 harnexus内のClaudeは起動したworkerを追う。
 `mcp__codex_link__` の `wait_threads`・`read_thread`・`send_message_to_thread` を使う。
@@ -75,6 +77,8 @@ Codexでのマージは本人の委任を確認し、[対象と実行結果の�
 ## 完了報告
 
 ローカルの自律委任では、初回も追加修正も、依頼分がすべて完了したら本人への報告に[Deskで見るリンク](references/work-report.md#完了報告のリンク)を添える。
+依頼達成後に必須でない追加検査だけが残る場合は、監視の引き継ぎを確認できたら、結果が未確認であることと次の確認担当を添えて先に報告する。
+必須の検査は結果を待ち、引き継ぎを確認できない場合は監視を続ける。
 個別のPR更新や途中経過では省く。
 
 ## Claude CodeのCloud
