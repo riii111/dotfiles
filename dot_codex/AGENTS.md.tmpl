@@ -2,6 +2,9 @@
 {{ template "agents-common.md" . }}
 ## Codex操作
 
+PR作成を依頼されたら、本人が事前確認を求めた場合を除き、タイトル・本文の確認や候補選択を求めずに作成する。
+この方針を `create-pr` の文面確認手順より優先する。
+
 本人が委任した通常のworkerは、起動時に明示された実際の起動元に、担当タスク内の相談と完了報告を`codex_app__send_message_to_thread`で送ってよい。
 通常のレビュー結果を`codex_app__send_message_to_thread`でworkerチャットへ返却し、受理を確認する。
 自律委任の連絡は `$task-review-cycle` の自律委任の送信手順に従い、通常送信に切り替えない。
