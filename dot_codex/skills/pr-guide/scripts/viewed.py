@@ -31,7 +31,7 @@ def main():
         if args.mark:
             result = mark_selected(url, args.mark, json.load(sys.stdin))
         else:
-            result = snapshot(url)
+            result = describe_files(url)
     except ERRORS as error:
         sys.exit(str(error))
 
@@ -39,6 +39,18 @@ def main():
     return int(
         bool(result.get("remaining") or "unverified" in result or "error" in result)
     )
+
+
+def describe_files(url):
+    result = snapshot(url)
+    result["files"] = {
+        path: {
+            "state": state,
+            "diffUrl": f"{url}/files#diff-{hashlib.sha256(path.encode()).hexdigest()}",
+        }
+        for path, state in result["files"].items()
+    }
+    return result
 
 
 def mark_selected(url, version, paths):
